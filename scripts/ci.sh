@@ -150,6 +150,13 @@ do_diagnose() {
     unset CFLAGS CXXFLAGS LDFLAGS OPT_CFLAGS PKG_CONFIG_LIBDIR PKG_CONFIG_PATH PKG_CONFIG_SYSROOT_DIR SDKROOT || true
     if [ "$(uname -s)" = Darwin ]; then
         export CC=/usr/bin/clang CXX=/usr/bin/clang++ AR=/usr/bin/ar RANLIB=/usr/bin/ranlib
+        # dynarmic runs plain `mig` at configure time; without the macOS
+        # SDKROOT it cannot find mach/std_types.defs. Route mig via xcrun.
+        export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+        mkdir -p build/wrappers-host
+        printf '#!/bin/sh\nexec /usr/bin/xcrun --sdk macosx mig "$@"\n' > build/wrappers-host/mig
+        chmod +x build/wrappers-host/mig
+        export PATH="$ROOT/build/wrappers-host:$PATH"
     else
         unset CC CXX AR RANLIB STRIP NM LIPO || true
     fi
