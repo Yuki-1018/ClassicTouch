@@ -18,6 +18,7 @@
 #import "ios_guest_tools.h"
 #import "ios_winrt_media_probe.h"
 #import "ios_winrt_qcow2.h"
+#import "ios5s_bridge.h"
 #include <sys/stat.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <QuartzCore/QuartzCore.h>
@@ -248,7 +249,7 @@ static UIViewController *TopPresentedViewController(UIViewController *root) {
     c.productType = dict[@"productType"] ?: @"";
     c.version = dict[@"version"] ?: @"";
     c.build = dict[@"build"] ?: @"";
-    c.platform = dict[@"platform"] ?: ([c.baseId hasPrefix:@"winrt-"] ? @"winrt" : ([c.baseId hasPrefix:@"chromeos-"] ? @"chromeos" : ([c.baseId hasPrefix:@"ut-virt-"] ? @"ubuntutouch" : ([c.baseId hasPrefix:@"fxos-"] ? @"firefoxos" : ([c.baseId hasPrefix:@"android-"] ? @"android" : @"ios")))));
+    c.platform = dict[@"platform"] ?: ([c.baseId hasPrefix:@"ios5s-"] ? @"ios5s" : ([c.baseId hasPrefix:@"winrt-"] ? @"winrt" : ([c.baseId hasPrefix:@"chromeos-"] ? @"chromeos" : ([c.baseId hasPrefix:@"ut-virt-"] ? @"ubuntutouch" : ([c.baseId hasPrefix:@"fxos-"] ? @"firefoxos" : ([c.baseId hasPrefix:@"android-"] ? @"android" : @"ios"))))));
     c.ramMB = [dict[@"ramMB"] integerValue];
     c.lcdDensity = [dict[@"lcdDensity"] integerValue];
     c.gpuMode = [dict[@"gpuMode"] integerValue];
@@ -296,6 +297,10 @@ static UIViewController *TopPresentedViewController(UIViewController *root) {
 @property (nonatomic, assign) int64_t gonkBytes;
 @property (nonatomic, copy, nullable) NSArray<NSString *> *overlayUrls;
 @property (nonatomic, assign) int64_t overlayBytes;
+@property (nonatomic, copy, nullable) NSString *rootfsKey;
+@property (nonatomic, copy, nullable) NSString *dtKey;
+@property (nonatomic, copy, nullable) NSString *dtIV;
+@property (nonatomic, copy, nullable) NSString *fsType;
 @end
 
 @implementation CatalogEntry
@@ -791,6 +796,8 @@ static UIViewController *TopPresentedViewController(UIViewController *root) {
                 cell.detailTextLabel.text = @"ARMv7 Virt (OSMesa Desktop)";
             } else if ([self isUbuntuTouchVirtContainer]) {
                 cell.detailTextLabel.text = @"ARMv7 Virt (Mir + QtUbuntu)";
+            } else if ([self.container.platform isEqualToString:@"ios5s"] || [self.container.baseId hasPrefix:@"ios5s-"]) {
+                cell.detailTextLabel.text = @"A7 64-bit • EAGL2 GPU • Wi-Fi • Audio";
             } else if ([self.container.platform isEqualToString:@"firefoxos"] || [self.container.baseId hasPrefix:@"fxos-"]) {
                 cell.detailTextLabel.text = @"Boot to Gecko (B2G)";
             } else if ([self.container.platform isEqualToString:@"android"]) {
@@ -1636,6 +1643,7 @@ static UIViewController *TopPresentedViewController(UIViewController *root) {
         @{@"title": L(@"device_iphone_3gs_desc"), @"type": @"iPhone2,1"},
         @{@"title": L(@"device_iphone_4_desc"), @"type": @"iPhone3,1"},
         @{@"title": L(@"device_iphone_5_desc"), @"type": @"iPhone5,2"},
+        @{@"title": @"iPhone 5s (A7 64-bit / iOS 7.0–12.5.8)", @"type": @"iPhone6,1"},
         @{@"title": L(@"device_ipod_1g_desc"), @"type": @"iPod1,1"},
         @{@"title": L(@"device_ipod_3g_desc"), @"type": @"iPod3,1"},
         @{@"title": L(@"device_ipod_4g_desc"), @"type": @"iPod4,1"},
@@ -1679,7 +1687,43 @@ static UIViewController *TopPresentedViewController(UIViewController *root) {
             [filtered addObject:ce];
         }
     }
+    if ([prodType isEqualToString:@"iPhone6,1"] && filtered.count > 20) {
+        [self presentCatalogDownloadMajorGroupPickerForEntries:filtered deviceTitle:deviceTitle sourceCell:sourceCell];
+        return;
+    }
+    [self presentCatalogDownloadVersionSheetForEntries:filtered deviceTitle:deviceTitle sourceCell:sourceCell];
+}
 
+- (void)presentCatalogDownloadMajorGroupPickerForEntries:(NSArray<CatalogEntry *> *)entries deviceTitle:(NSString *)deviceTitle sourceCell:(nullable UITableViewCell *)sourceCell {
+    NSMutableOrderedSet<NSString *> *majors = [NSMutableOrderedSet orderedSet];
+    NSMutableDictionary<NSString *, NSMutableArray<CatalogEntry *> *> *groups = [NSMutableDictionary dictionary];
+    for (CatalogEntry *ce in entries) {
+        NSString *maj = [ce.version componentsSeparatedByString:@"."].firstObject ?: @"12";
+        [majors addObject:maj];
+        if (!groups[maj]) groups[maj] = [NSMutableArray array];
+        [groups[maj] addObject:ce];
+    }
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:L(@"select_os_title"), deviceTitle]
+                                                                   message:@"Select iOS Major Version (7.0.1 – 12.5.8)"
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+    for (NSString *maj in majors) {
+        NSArray<CatalogEntry *> *g = groups[maj];
+        NSString *latest = g.firstObject.version ?: maj;
+        NSString *oldest = g.lastObject.version ?: maj;
+        NSString *title = [NSString stringWithFormat:@"iOS %@.x (%@ – %@, %lu builds)", maj, latest, oldest, (unsigned long)g.count];
+        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [self presentCatalogDownloadVersionSheetForEntries:g deviceTitle:[NSString stringWithFormat:@"iPhone 5s • iOS %@.x", maj] sourceCell:sourceCell];
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:L(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
+    if (sheet.popoverPresentationController) {
+        sheet.popoverPresentationController.sourceView = sourceCell ?: self.tableView;
+        sheet.popoverPresentationController.sourceRect = sourceCell ? sourceCell.bounds : self.tableView.bounds;
+    }
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)presentCatalogDownloadVersionSheetForEntries:(NSArray<CatalogEntry *> *)filtered deviceTitle:(NSString *)deviceTitle sourceCell:(nullable UITableViewCell *)sourceCell {
     UIAlertController *versionSelect = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:L(@"select_os_title"), deviceTitle]
                                                                            message:L(@"download_catalog_version_msg")
                                                                     preferredStyle:UIAlertControllerStyleActionSheet];
@@ -1815,7 +1859,7 @@ static UIViewController *TopPresentedViewController(UIViewController *root) {
             ce.productType = f.productType;
             ce.version = f.version;
             ce.build = f.build;
-            ce.platform = f.platform ?: ([f.entryId hasPrefix:@"chromeos-"] ? @"chromeos" : ([f.entryId hasPrefix:@"ut-virt-"] ? @"ubuntutouch" : ([f.entryId hasPrefix:@"fxos-"] ? @"firefoxos" : ([f.entryId hasPrefix:@"android-"] ? @"android" : @"ios"))));
+            ce.platform = f.platform ?: ([f.entryId hasPrefix:@"ios5s-"] ? @"ios5s" : ([f.entryId hasPrefix:@"chromeos-"] ? @"chromeos" : ([f.entryId hasPrefix:@"ut-virt-"] ? @"ubuntutouch" : ([f.entryId hasPrefix:@"fxos-"] ? @"firefoxos" : ([f.entryId hasPrefix:@"android-"] ? @"android" : @"ios")))));
         }
         MainViewController *mainVC = self.mainVC;
         [self dismissToMainAndRun:^{
@@ -2409,6 +2453,38 @@ static __weak MainViewController *sCurrentMainVC = nil;
         }
     }
 
+    NSString *ios5sCatalogPath = [[NSBundle mainBundle] pathForResource:@"ios5s-catalog" ofType:@"json"];
+    if (!ios5sCatalogPath) {
+        ios5sCatalogPath = [[[NSBundle mainBundle] bundlePath] stringByAppendingPathComponent:@"ios5s-catalog.json"];
+    }
+    NSData *i5sData = ios5sCatalogPath ? [NSData dataWithContentsOfFile:ios5sCatalogPath] : nil;
+    NSDictionary *i5sRoot = i5sData ? [NSJSONSerialization JSONObjectWithData:i5sData options:0 error:nil] : nil;
+    NSArray *i5sEntries = [i5sRoot isKindOfClass:[NSDictionary class]] ? i5sRoot[@"entries"] : nil;
+    if ([i5sEntries isKindOfClass:[NSArray class]]) {
+        for (NSDictionary *d in i5sEntries) {
+            if (![d isKindOfClass:[NSDictionary class]]) continue;
+            CatalogEntry *ce = [[CatalogEntry alloc] init];
+            ce.entryId = d[@"id"] ?: @"ios5s-12.5.8-16H88";
+            ce.board = d[@"board"] ?: @"n51ap";
+            ce.productType = d[@"product_type"] ?: @"iPhone6,1";
+            ce.version = d[@"version"] ?: @"12.5.8";
+            ce.build = d[@"build"] ?: @"16H88";
+            ce.platform = @"ios5s";
+            ce.cpu = d[@"cpu"] ?: @"cyclone-arm64";
+            ce.ramMB = [d[@"ram_mb"] intValue] > 0 ? [d[@"ram_mb"] intValue] : 1024;
+            ce.lcdWidth = [d[@"width"] intValue] > 0 ? [d[@"width"] intValue] : 640;
+            ce.lcdHeight = [d[@"height"] intValue] > 0 ? [d[@"height"] intValue] : 1136;
+            ce.url = [d[@"url"] isKindOfClass:[NSString class]] ? d[@"url"] : nil;
+            ce.sha1 = [d[@"sha1"] isKindOfClass:[NSString class]] ? d[@"sha1"] : nil;
+            ce.bytes = [d[@"bytes"] longLongValue];
+            ce.rootfsKey = [d[@"rootfs_key"] isKindOfClass:[NSString class]] ? d[@"rootfs_key"] : nil;
+            ce.dtKey = [d[@"dt_key"] isKindOfClass:[NSString class]] ? d[@"dt_key"] : nil;
+            ce.dtIV = [d[@"dt_iv"] isKindOfClass:[NSString class]] ? d[@"dt_iv"] : nil;
+            ce.fsType = [d[@"fs_type"] isKindOfClass:[NSString class]] ? d[@"fs_type"] : nil;
+            [list addObject:ce];
+        }
+    }
+
     NSLog(@"[MainViewController] Loaded %lu catalog entries", (unsigned long)list.count);
     return [list copy];
 }
@@ -2651,7 +2727,7 @@ static __weak MainViewController *sCurrentMainVC = nil;
             ff.filePath = full;
             ff.entryId = entryId;
             ff.fileSizeBytes = (isTarGz && matched.bytes > 0) ? matched.bytes : attrs.fileSize;
-            ff.platform = matched.platform ?: ([entryId hasPrefix:@"chromeos-"] ? @"chromeos" : ([entryId hasPrefix:@"ut-virt-"] ? @"ubuntutouch" : ([entryId hasPrefix:@"fxos-"] ? @"firefoxos" : ([entryId hasPrefix:@"android-"] ? @"android" : @"ios"))));
+            ff.platform = matched.platform ?: ([entryId hasPrefix:@"ios5s-"] ? @"ios5s" : ([entryId hasPrefix:@"chromeos-"] ? @"chromeos" : ([entryId hasPrefix:@"ut-virt-"] ? @"ubuntutouch" : ([entryId hasPrefix:@"fxos-"] ? @"firefoxos" : ([entryId hasPrefix:@"android-"] ? @"android" : @"ios")))));
             if (matched) {
                 ff.version = matched.version;
                 ff.build = matched.build;
@@ -2780,6 +2856,10 @@ static __weak MainViewController *sCurrentMainVC = nil;
     }
     NSString *base = [[self basesDirectory] stringByAppendingPathComponent:entryId];
     NSFileManager *fm = [NSFileManager defaultManager];
+    if ([entryId hasPrefix:@"ios5s-"]) {
+        return [fm fileExistsAtPath:[base stringByAppendingPathComponent:@"rootfs/sbin/launchd"]] &&
+               [fm fileExistsAtPath:[base stringByAppendingPathComponent:@"DeviceTree.bin"]];
+    }
     if ([entryId hasPrefix:@"ut-virt-"]) {
         return [fm fileExistsAtPath:[base stringByAppendingPathComponent:@"rootfs.ext4"]] &&
                [fm fileExistsAtPath:[base stringByAppendingPathComponent:@"virt-metadata.json"]];
@@ -2940,6 +3020,7 @@ static __weak MainViewController *sCurrentMainVC = nil;
     if ([sub containsString:@"iPhone2,1"] || [sub containsString:@"n88ap"]) return L(@"device_iphone_3gs");
     if ([sub containsString:@"iPhone3,1"] || [sub containsString:@"n90ap"]) return L(@"device_iphone_4");
     if ([sub containsString:@"iPhone5,2"] || [sub containsString:@"iPhone5,1"] || [sub containsString:@"n42ap"]) return L(@"device_iphone_5");
+    if ([sub containsString:@"iPhone6,1"] || [sub containsString:@"iPhone6,2"] || [sub containsString:@"n51ap"] || [sub containsString:@"n53ap"] || [sub hasPrefix:@"ios5s-"]) return @"iPhone 5s";
     if ([sub containsString:@"iPod1,1"] || [sub containsString:@"n45ap"]) return L(@"device_ipod_1g");
     if ([sub containsString:@"iPod3,1"] || [sub containsString:@"n18ap"]) return L(@"device_ipod_3g");
     if ([sub containsString:@"iPod4,1"] || [sub containsString:@"n81ap"]) return L(@"device_ipod_4g");
@@ -2957,6 +3038,7 @@ static __weak MainViewController *sCurrentMainVC = nil;
     if ([sub containsString:@"iPhone2,1"] || [sub containsString:@"n88ap"]) return @"iPhone2,1";
     if ([sub containsString:@"iPhone3,1"] || [sub containsString:@"n90ap"]) return @"iPhone3,1";
     if ([sub containsString:@"iPhone5,2"] || [sub containsString:@"iPhone5,1"] || [sub containsString:@"n42ap"]) return @"iPhone5,2";
+    if ([sub containsString:@"iPhone6,1"] || [sub containsString:@"iPhone6,2"] || [sub containsString:@"n51ap"] || [sub containsString:@"n53ap"] || [sub hasPrefix:@"ios5s-"]) return @"iPhone6,1";
     if ([sub containsString:@"iPod1,1"] || [sub containsString:@"n45ap"]) return @"iPod1,1";
     if ([sub containsString:@"iPod3,1"] || [sub containsString:@"n18ap"]) return @"iPod3,1";
     if ([sub containsString:@"iPod4,1"] || [sub containsString:@"n81ap"]) return @"iPod4,1";
@@ -2966,7 +3048,8 @@ static __weak MainViewController *sCurrentMainVC = nil;
 #pragma mark - Step-by-Step Creation Wizard (端末 -> OS -> コンテナ名)
 
 - (BOOL)supportsCydiaForEntry:(CatalogEntry *)entry {
-    if ([entry.platform isEqualToString:@"android"] || [entry.platform isEqualToString:@"firefoxos"] ||
+    if ([entry.platform isEqualToString:@"ios5s"] ||
+        [entry.platform isEqualToString:@"android"] || [entry.platform isEqualToString:@"firefoxos"] ||
         [entry.platform isEqualToString:@"winrt"] || [entry.platform isEqualToString:@"chromeos"] ||
         [entry.platform isEqualToString:@"ubuntutouch"]) {
         return NO;
@@ -3010,6 +3093,7 @@ static __weak MainViewController *sCurrentMainVC = nil;
         L(@"device_iphone_3gs_desc"): @"iPhone2,1",
         L(@"device_iphone_4_desc"): @"iPhone3,1",
         L(@"device_iphone_5_desc"): @"iPhone5,2",
+        @"iPhone 5s (A7 64-bit / iOS 7.0–12.5.8)": @"iPhone6,1",
         L(@"device_ipod_1g_desc"): @"iPod1,1",
         L(@"device_ipod_3g_desc"): @"iPod3,1",
         L(@"device_ipod_4g_desc"): @"iPod4,1",
@@ -3026,6 +3110,7 @@ static __weak MainViewController *sCurrentMainVC = nil;
         L(@"device_iphone_3gs_desc"),
         L(@"device_iphone_4_desc"),
         L(@"device_iphone_5_desc"),
+        @"iPhone 5s (A7 64-bit / iOS 7.0–12.5.8)",
         L(@"device_ipod_1g_desc"),
         L(@"device_ipod_3g_desc"),
         L(@"device_ipod_4g_desc"),
@@ -3073,6 +3158,49 @@ static __weak MainViewController *sCurrentMainVC = nil;
         }
     }
 
+    if ([prodType isEqualToString:@"iPhone6,1"] && filtered.count > 20) {
+        [self showMajorVersionGroupPickerForEntries:filtered deviceTitle:deviceTitle];
+        return;
+    }
+    [self showVersionSheetForEntries:filtered deviceTitle:deviceTitle backHandler:^{
+        [self presentDeviceCreationWizard:nil];
+    }];
+}
+
+- (void)showMajorVersionGroupPickerForEntries:(NSArray<CatalogEntry *> *)entries deviceTitle:(NSString *)deviceTitle {
+    NSMutableOrderedSet<NSString *> *majors = [NSMutableOrderedSet orderedSet];
+    NSMutableDictionary<NSString *, NSMutableArray<CatalogEntry *> *> *groups = [NSMutableDictionary dictionary];
+    for (CatalogEntry *ce in entries) {
+        NSString *maj = [ce.version componentsSeparatedByString:@"."].firstObject ?: @"12";
+        [majors addObject:maj];
+        if (!groups[maj]) groups[maj] = [NSMutableArray array];
+        [groups[maj] addObject:ce];
+    }
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:L(@"wizard_select_os_title")
+                                                                   message:@"iPhone 5s • iOS 7.0.1 – 12.5.8"
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+    for (NSString *maj in majors) {
+        NSArray<CatalogEntry *> *g = groups[maj];
+        NSString *latest = g.firstObject.version ?: maj;
+        NSString *oldest = g.lastObject.version ?: maj;
+        NSString *title = [NSString stringWithFormat:@"iOS %@.x (%@ – %@, %lu builds)", maj, latest, oldest, (unsigned long)g.count];
+        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [self showVersionSheetForEntries:g deviceTitle:[NSString stringWithFormat:@"iPhone 5s • iOS %@.x", maj] backHandler:^{
+                [self showMajorVersionGroupPickerForEntries:entries deviceTitle:deviceTitle];
+            }];
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:L(@"back_to_device_select") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        [self presentDeviceCreationWizard:nil];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:L(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
+    if (sheet.popoverPresentationController) {
+        sheet.popoverPresentationController.barButtonItem = self.navigationItem.rightBarButtonItems.firstObject;
+    }
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)showVersionSheetForEntries:(NSArray<CatalogEntry *> *)filtered deviceTitle:(NSString *)deviceTitle backHandler:(void (^)(void))backHandler {
     UIAlertController *versionSelect = [UIAlertController alertControllerWithTitle:L(@"wizard_select_os_title")
                                                                            message:[NSString stringWithFormat:L(@"wizard_select_os_prompt_fmt"), deviceTitle]
                                                                     preferredStyle:UIAlertControllerStyleActionSheet];
@@ -3109,7 +3237,8 @@ static __weak MainViewController *sCurrentMainVC = nil;
     }
 
     [versionSelect addAction:[UIAlertAction actionWithTitle:L(@"back_to_device_select") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        [self presentDeviceCreationWizard:nil];
+        if (backHandler) backHandler();
+        else [self presentDeviceCreationWizard:nil];
     }]];
     [versionSelect addAction:[UIAlertAction actionWithTitle:L(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
     if (versionSelect.popoverPresentationController) {
@@ -4155,13 +4284,18 @@ static void firmware_progress_callback(int pct, const char *step_name) {
     }
 
     self.isPreparingBase = YES;
-    BOOL isFirefoxOS = ([entry.platform isEqualToString:@"firefoxos"] || [entry.entryId hasPrefix:@"fxos-"]);
-    BOOL isAndroid = isFirefoxOS || ([entry.platform isEqualToString:@"android"] || [entry.entryId hasPrefix:@"android-"]);
-    NSString *baseId = (!isAndroid && installCydia) ? [NSString stringWithFormat:@"%@-jb", entry.entryId] : entry.entryId;
-    NSString *progressTitle = isAndroid
-        ? L(@"building_android_storage")
-        : (installCydia ? L(@"building_device_storage_cydia") : L(@"building_device_storage"));
-    NSString *progressDetail = isAndroid ? L(@"extracting_android_images") : L(@"decrypting_rootfs_nand");
+    BOOL isIOS5s = ([entry.platform isEqualToString:@"ios5s"] || [entry.entryId hasPrefix:@"ios5s-"]);
+    BOOL isFirefoxOS = !isIOS5s && ([entry.platform isEqualToString:@"firefoxos"] || [entry.entryId hasPrefix:@"fxos-"]);
+    BOOL isAndroid = !isIOS5s && (isFirefoxOS || ([entry.platform isEqualToString:@"android"] || [entry.entryId hasPrefix:@"android-"]));
+    NSString *baseId = (!isAndroid && !isIOS5s && installCydia) ? [NSString stringWithFormat:@"%@-jb", entry.entryId] : entry.entryId;
+    NSString *progressTitle = isIOS5s
+        ? @"iPhone 5s (iOS 12.5.8) イメージを構築中"
+        : (isAndroid
+            ? L(@"building_android_storage")
+            : (installCydia ? L(@"building_device_storage_cydia") : L(@"building_device_storage")));
+    NSString *progressDetail = isIOS5s
+        ? @"APFS ルートファイルシステムを展開中..."
+        : (isAndroid ? L(@"extracting_android_images") : L(@"decrypting_rootfs_nand"));
     [self showProgress:progressTitle detail:progressDetail];
     self.cancelButton.hidden = YES;
     self.progressBar.progress = 0.0f;
@@ -4188,7 +4322,30 @@ static void firmware_progress_callback(int pct, const char *step_name) {
 
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         int ret = 0;
-        if (isFirefoxOS) {
+        __block NSError *ios5sErr = nil;
+        if (isIOS5s) {
+            NSString *board = entry.board.length > 0 ? entry.board : @"n51ap";
+            NSString *defStage = ([entry.fsType isEqualToString:@"hfs"] || entry.rootfsKey.length > 0)
+                ? @"Decrypting & Extracting HFS+..."
+                : @"Extracting APFS...";
+            BOOL ok = [ClassicIOS5sBridge prepareIPSWAtPathOrURL:ipswURL.path
+                                                     intoBaseDir:outDir
+                                                           board:board
+                                                       rootfsKey:entry.rootfsKey
+                                                           dtKey:entry.dtKey
+                                                            dtIV:entry.dtIV
+                                                        progress:^BOOL(NSString *stage, uint64_t done, uint64_t total) {
+                int pct = (total > 0) ? (int)((done * 100ULL) / total) : 0;
+                if (pct > 100) pct = 100;
+                NSString *stCopy = [stage copy];
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    self.progressBar.progress = (float)pct / 100.0f;
+                    self.progressDetailLabel.text = [NSString stringWithFormat:@"%@ (%d%%)", stCopy.length > 0 ? stCopy : defStage, pct];
+                });
+                return YES;
+            } error:&ios5sErr];
+            ret = ok ? 0 : -1;
+        } else if (isFirefoxOS) {
             ret = lighttouch_firefoxos_prepare(
                 (gonkZipPath ?: @"").UTF8String,
                 (b2gTarPath ?: @"").UTF8String,
@@ -4273,7 +4430,9 @@ static void firmware_progress_callback(int pct, const char *step_name) {
             } else {
                 [self->_notifyHaptic notificationOccurred:UINotificationFeedbackTypeError];
                 const char *lastErr = lighttouch_firmware_last_error();
-                NSString *detailMsg = (lastErr && strlen(lastErr) > 0) ? [NSString stringWithUTF8String:lastErr] : L(@"unknown_error_details");
+                NSString *detailMsg = (isIOS5s && ios5sErr.localizedDescription.length > 0)
+                    ? ios5sErr.localizedDescription
+                    : ((lastErr && strlen(lastErr) > 0) ? [NSString stringWithUTF8String:lastErr] : L(@"unknown_error_details"));
 
                 NSString *fullMsg = [NSString stringWithFormat:L(@"firmware_build_err_fmt"), ret, detailMsg];
                 UIAlertController *fail = [UIAlertController alertControllerWithTitle:L(@"storage_build_failed")
@@ -4294,7 +4453,7 @@ static void firmware_progress_callback(int pct, const char *step_name) {
     c.productType = entry.productType ?: [self productTypeForId:baseId];
     c.version = entry.version ?: @"";
     c.build = entry.build ?: @"";
-    c.platform = entry.platform.length > 0 ? entry.platform : ([baseId hasPrefix:@"fxos-"] ? @"firefoxos" : ([baseId hasPrefix:@"android-"] ? @"android" : @"ios"));
+    c.platform = entry.platform.length > 0 ? entry.platform : ([baseId hasPrefix:@"ios5s-"] ? @"ios5s" : ([baseId hasPrefix:@"fxos-"] ? @"firefoxos" : ([baseId hasPrefix:@"android-"] ? @"android" : @"ios")));
     if ([c.platform isEqualToString:@"android"] || [c.platform isEqualToString:@"firefoxos"]) {
         c.ramMB = entry.ramMB > 0 ? entry.ramMB : ([c.platform isEqualToString:@"firefoxos"] ? 768 : 512);
         c.lcdDensity = entry.lcdDensity > 0 ? entry.lcdDensity : 320;
@@ -4594,9 +4753,9 @@ static void firmware_progress_callback(int pct, const char *step_name) {
 
                             NSMutableSet<NSString *> *supportedBoards = [NSMutableSet set];
                             for (CatalogEntry *ce in catalogSnapshot) {
-                                if ([ce.platform isEqualToString:@"ios"] && ce.productType.length > 0) {
-                                    // Map productType via board prefix or catalog entry
-                                    if ([ce.entryId containsString:@"-" ]) {
+                                if (([ce.platform isEqualToString:@"ios"] || [ce.platform isEqualToString:@"ios5s"]) && ce.productType.length > 0) {
+                                    if (ce.board.length > 0) [supportedBoards addObject:ce.board.lowercaseString];
+                                    if ([ce.entryId containsString:@"-"]) {
                                         NSString *b = [[ce.entryId componentsSeparatedByString:@"-"] firstObject];
                                         if (b.length > 0) [supportedBoards addObject:b.lowercaseString];
                                     }
@@ -4615,23 +4774,27 @@ static void firmware_progress_callback(int pct, const char *step_name) {
                             }
                             CatalogEntry *templateEntry = nil;
                             for (CatalogEntry *ce in catalogSnapshot) {
-                                if ([ce.platform isEqualToString:@"ios"] &&
-                                    ((pickedBoard.length > 0 && [ce.entryId hasPrefix:[pickedBoard stringByAppendingString:@"-"]]) ||
+                                if (([ce.platform isEqualToString:@"ios"] || [ce.platform isEqualToString:@"ios5s"]) &&
+                                    ((pickedBoard.length > 0 && ([ce.board.lowercaseString isEqualToString:pickedBoard] || [ce.entryId hasPrefix:[pickedBoard stringByAppendingString:@"-"]])) ||
                                      (prodType.length > 0 && [ce.productType isEqualToString:prodType]))) {
                                     templateEntry = ce;
                                     break;
                                 }
                             }
                             if (templateEntry) {
-                                NSString *tagBoard = pickedBoard ?: [[templateEntry.entryId componentsSeparatedByString:@"-"] firstObject];
+                                BOOL isIOS5sTemplate = [templateEntry.platform isEqualToString:@"ios5s"];
+                                NSString *tagBoard = pickedBoard ?: (templateEntry.board.length > 0 ? templateEntry.board : [[templateEntry.entryId componentsSeparatedByString:@"-"] firstObject]);
                                 NSCharacterSet *badChars = [[NSCharacterSet alphanumericCharacterSet] invertedSet];
                                 NSString *cleanVer = [[ver componentsSeparatedByCharactersInSet:badChars] componentsJoinedByString:@"_"];
                                 NSString *cleanBld = [[bld componentsSeparatedByCharactersInSet:badChars] componentsJoinedByString:@"_"];
-                                NSString *customId = [NSString stringWithFormat:@"custom-%@-%@-%@", tagBoard, cleanVer, cleanBld];
+                                NSString *customId = isIOS5sTemplate
+                                    ? [NSString stringWithFormat:@"ios5s-%@-%@", cleanVer, cleanBld]
+                                    : [NSString stringWithFormat:@"custom-%@-%@-%@", tagBoard, cleanVer, cleanBld];
 
                                 CatalogEntry *ce = [[CatalogEntry alloc] init];
                                 ce.entryId = customId;
-                                ce.platform = @"ios";
+                                ce.platform = isIOS5sTemplate ? @"ios5s" : @"ios";
+                                ce.board = tagBoard;
                                 ce.productType = templateEntry.productType.length > 0 ? templateEntry.productType : prodType;
                                 ce.version = ver;
                                 ce.build = bld;
@@ -4641,7 +4804,8 @@ static void firmware_progress_callback(int pct, const char *step_name) {
                                 matched = ce;
                                 customMetaDict = @{
                                     @"id": customId,
-                                    @"platform": @"ios",
+                                    @"platform": ce.platform,
+                                    @"board": tagBoard ?: @"",
                                     @"product_type": ce.productType ?: @"",
                                     @"version": ver,
                                     @"build": bld,
@@ -4980,10 +5144,11 @@ static void firmware_progress_callback(int pct, const char *step_name) {
     }
 
     // Auto-upgrade any pre-v5 base affected by v3/v4 OpenGLES / sandbox_patch / N42 restore helper updates
+    BOOL isIOS5s = ([container.platform isEqualToString:@"ios5s"] || [container.baseId hasPrefix:@"ios5s-"]);
     BOOL isWinRT = ([container.platform isEqualToString:@"winrt"] || [container.baseId hasPrefix:@"winrt-"] ||
                     [container.platform isEqualToString:@"chromeos"] || [container.baseId hasPrefix:@"chromeos-"] ||
                     [container.platform isEqualToString:@"ubuntutouch"] || [container.baseId hasPrefix:@"ut-virt-"]);
-    if (!isWinRT && container.baseId.length > 0) {
+    if (!isWinRT && !isIOS5s && container.baseId.length > 0) {
         NSString *baseDir = [container basePathWithRoot:[self basesDirectory]];
         NSString *stateDir = [container statePathWithRoot:[self containersDirectory]];
         NSFileManager *fm = [NSFileManager defaultManager];
