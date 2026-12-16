@@ -16,7 +16,10 @@ MODE="${1:-build}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 export JOBS="${JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)}"
-step() { echo "=== STEP $1 $(date +%H:%M:%S) ==="; }
+step() { echo "=== STEP $1 $(date +%H:%M:%S) ==="; echo "::notice::STEP $1"; }
+# On failure, surface the tail as annotations (job logs need auth to read;
+# annotations are public). Keep to the last lines, which hold the real error.
+trap 'rc=$?; if [ $rc -ne 0 ] && [ -f ci.log ]; then tail -15 ci.log | while IFS= read -r l; do echo "::error::$l"; done; fi' EXIT
 
 # Pinned upstream refs (gitlinks in the repo have no .gitmodules, so clone here
 # and apply patches/; local modifications are kept as patches, not forks).
