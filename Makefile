@@ -24,6 +24,7 @@ ClassicTouch_FILES = \
 	src/ios_ipa_installer.mm \
 	src/ios_guest_tools.m \
 	src/ios_jit_helper.c \
+	src/ios5s_bridge.mm \
 	src/henge-brk.S
 
 ClassicTouch_CFLAGS = \
@@ -60,6 +61,7 @@ ClassicTouch_FRAMEWORKS = \
 	CoreFoundation \
 	Metal \
 	MetalKit \
+	IOSurface \
 	QuartzCore \
 	AudioToolbox \
 	CoreAudio \
@@ -76,6 +78,7 @@ ClassicTouch_INSTALL_PATH = /Applications
 ClassicTouch_BUNDLE_RESOURCES = \
 	Info.plist \
 	Resources/firmware-catalog.json \
+	Resources/ios5s-catalog.json \
 	Resources/guest-tools \
 	Resources/Settings.bundle \
 	Resources/LICENSE.txt \

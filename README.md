@@ -6,6 +6,9 @@ ClassicTouch is a native, high-performance ARM virtualization and emulation app 
 
 ## 1. Supported Guest Platforms & Hardware
 
+### iPhone 5s 64-bit iOS 12 Engine (`libios5s.dylib`)
+- **iPhone 5s (`iPhone6,1` / `n51ap`)**: iOS 12.5.8 (`16H88`, primary) and iOS 12.5.7 (`16H81`) on a completely isolated Purplish-derived usermode Darwin/XNU + Dynarmic A64 engine (`dlopen`ed with `RTLD_LOCAL`, exporting only `_ios5s_*`). Includes hardware EAGL2 GPU acceleration (`OpenGLES-arm64.gz`), dual-mapped/flip/MAP_JIT shared code cache + persistent JIT cache, soft-table COW memory, 79-daemon lightweight pruning, Wi-Fi (`en0`), and host `AudioUnit` / AAC sound.
+
 ### Classic iOS (Apple SoC Engine — `libqemu-arm.dylib`)
 The built-in catalog (`firmware-catalog.json`) supports **329+ official firmware builds**, plus custom and beta IPSW support with automated MobileGestalt / `data_ark.plist` activation fallbacks:
 
@@ -66,8 +69,11 @@ The build produces three ready-to-deploy distribution artifacts in `dist/`:
 
 ## 4. Build Scripts Reference
 
+When the iPhone 5s catalog is bundled, run `scripts/build_ios5s_engine.sh` before `scripts/build_app.sh`; packaging now fails clearly if `libios5s.dylib` is missing.
+
 - `scripts/build_app.sh`: Compiles the Objective-C / C++ / Metal sources, links with all engines and libraries, and packages into `.ipa`, `.tipa`, and `.deb`.
 - `scripts/package_app.sh`: Assembles the application bundle, packs guest tools and Virt boot assets, signs with entitlements, and outputs `.ipa`, `.tipa`, and `.deb`.
+- `scripts/build_ios5s_engine.sh`: Cross-compiles the isolated 64-bit iPhone 5s (iOS 12.5.8 / 12.5.7) engine into `build/Frameworks/libios5s.dylib` and the arm64 guest GPU bridge `build/ios5s/OpenGLES-arm64`.
 - `scripts/build_engine.sh`: Cross-compiles the native arm64 iOS Apple SoC QEMU engine into `build/Frameworks/libqemu-arm.dylib`.
 - `scripts/build_android_engine.sh`: Cross-compiles the Goldfish ARM32 QEMU engine (Android / Firefox OS) into `build/Frameworks/libqemu-android.dylib`.
 - `scripts/build_winrt_engine.sh`: Cross-compiles the Virt ARM32 QEMU engine (Windows RT, Chrome OS, Ubuntu Touch) into `build/Frameworks/libqemu-winrt.dylib`.

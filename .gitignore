@@ -17,3 +17,7 @@ __pycache__/
 *.dSYM/
 refs/*/target/
 *~
+.sakana/
+*.ipsw
+engines/ios5s/native/ipsw/bootstrap/apt7-lib_0.7.25.3-16.tar.gz
+engines/ios5s/native/gles/guest/prebuilt/OpenGLES-armv6-armv7
