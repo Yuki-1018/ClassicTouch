@@ -12,7 +12,7 @@ mkdir -p "$QEMU_BUILD" "$OUT_FRAMEWORKS"
 
 cd "$QEMU_BUILD"
 unset CC CXX CFLAGS CXXFLAGS LDFLAGS
-export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export PATH="/opt/homebrew/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
 export CC_FOR_BUILD=/usr/bin/cc
 export CXX_FOR_BUILD=/usr/bin/c++
 
@@ -111,5 +111,5 @@ print("Linking:", out_dylib)
 subprocess.check_call(new_args, cwd=qemu_build)
 PY
 
-"$TC/ldid" -S "$OUT_FRAMEWORKS/libqemu-winrt.dylib"
+"$LDID" -S "$OUT_FRAMEWORKS/libqemu-winrt.dylib"
 echo "=== Built $OUT_FRAMEWORKS/libqemu-winrt.dylib ==="

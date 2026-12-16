@@ -1,0 +1,295 @@
+diff --git a/Portable/src/Os.hpp b/Portable/src/Os.hpp
+index bdbee715..46bdd4b8 100644
+--- a/Portable/src/Os.hpp
++++ b/Portable/src/Os.hpp
+@@ -39,7 +39,10 @@
+ #include <dlfcn.h>
+ #include <sys/file.h>
+ #include <unistd.h>
+-#if defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__)
++#if defined(__APPLE__)
++extern "C" int getentropy(void *, size_t);
++#endif
++#if defined(__linux__) || defined(__ANDROID__)
+ #include <sys/random.h>
+ #endif
+ #endif
+diff --git a/crates/lighttouch-firmware/Cargo.toml b/crates/lighttouch-firmware/Cargo.toml
+index f9ace29c..cf44c582 100644
+--- a/crates/lighttouch-firmware/Cargo.toml
++++ b/crates/lighttouch-firmware/Cargo.toml
+@@ -5,6 +5,10 @@ version.workspace = true
+ edition.workspace = true
+ license.workspace = true
+ 
++[lib]
++name = "firmwarekit"
++crate-type = ["staticlib", "rlib"]
++
+ [[bin]]
+ name = "firmwarekit"
+ path = "src/bin/firmwarekit.rs"
+diff --git a/crates/lighttouch-firmware/src/capi.rs b/crates/lighttouch-firmware/src/capi.rs
+new file mode 100644
+index 00000000..ea667ca3
+--- /dev/null
++++ b/crates/lighttouch-firmware/src/capi.rs
+@@ -0,0 +1,246 @@
++//! C ABI used by the ClassicTouch iOS frontend (fork addition).
++use std::ffi::{CStr, CString};
++use std::os::raw::{c_char, c_int};
++use std::path::{Path, PathBuf};
++use std::sync::{Arc, Mutex};
++
++static LAST_ERROR: Mutex<Option<CString>> = Mutex::new(None);
++fn set_error(msg: String) { *LAST_ERROR.lock().unwrap() = CString::new(msg).ok(); }
++unsafe fn s(p: *const c_char) -> String {
++    if p.is_null() { return String::new(); }
++    CStr::from_ptr(p).to_string_lossy().into_owned()
++}
++fn ret<T>(r: Result<T, String>) -> c_int {
++    match r { Ok(_) => 0, Err(e) => { set_error(e); 1 } }
++}
++type ProgressCb = Option<extern "C" fn(c_int, *const c_char)>;
++fn progress(cb: ProgressCb, pct: i32, step: &str) {
++    if let Some(f) = cb { if let Ok(c) = CString::new(step) { f(pct, c.as_ptr()); } }
++}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn lighttouch_firmware_last_error() -> *const c_char {
++    match &*LAST_ERROR.lock().unwrap() { Some(c) => c.as_ptr(), None => b"\0".as_ptr() as *const c_char }
++}
++#[unsafe(no_mangle)]
++pub extern "C" fn lighttouch_firmware_free_string(p: *mut c_char) {
++    if !p.is_null() { unsafe { drop(CString::from_raw(p)); } }
++}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn lighttouch_firmware_create_with_options(
++    catalog: *const c_char, entry_id: *const c_char, ipsw: *const c_char,
++    guest_tools: *const c_char, out: *const c_char, _jailbreak: c_int, cb: ProgressCb,
++) -> c_int {
++    let (catalog, entry_id, ipsw, guest_tools, out) =
++        unsafe { (s(catalog), s(entry_id), s(ipsw), s(guest_tools), s(out)) };
++    ret((|| -> Result<(), String> {
++        let entry = crate::entry::Entry::load_from_catalog(Path::new(&catalog), &entry_id)
++            .map_err(|e| e.to_string())?;
++        let emit: crate::progress::Emit = Arc::new(move |ev| {
++            use crate::progress::Event::*;
++            match ev {
++                Step { name, .. } => progress(cb, -1, &name),
++                Progress { fraction, .. } => progress(cb, (fraction * 100.0) as i32, ""),
++                _ => {}
++            }
++        });
++        let opts = crate::create::Options {
++            entry, ipsw: PathBuf::from(ipsw), out: PathBuf::from(out), seed: None,
++            helper: crate::oneshot::Helper::new(None).map_err(|e| e.to_string())?,
++            helper_path: PathBuf::from("firmwarekit"), cache: None,
++            guest_tools: PathBuf::from(guest_tools), sibling: None,
++            stop_after_volumes: false, built_listing: false, language: None,
++            keyboards: None, bootrom: None, apps: vec![], no_game_center: false,
++            unchecked_ipsw: true,
++        };
++        crate::create::create(opts, emit).map_err(|e| e.to_string())
++    })())
++}
++
++fn zip_names(path: &str) -> Result<Vec<String>, String> {
++    let f = std::fs::File::open(path).map_err(|e| e.to_string())?;
++    let z = zip::ZipArchive::new(f).map_err(|e| e.to_string())?;
++    Ok(z.file_names().map(|n| n.to_string()).collect())
++}
++fn extract_zip(path: &str, out: &Path, cb: ProgressCb) -> Result<(), String> {
++    let f = std::fs::File::open(path).map_err(|e| e.to_string())?;
++    let mut z = zip::ZipArchive::new(f).map_err(|e| e.to_string())?;
++    let total = z.len().max(1);
++    for i in 0..z.len() {
++        let mut entry = z.by_index(i).map_err(|e| e.to_string())?;
++        let Some(rel) = entry.enclosed_name() else { continue };
++        let dest = out.join(rel);
++        if entry.is_dir() { std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?; continue; }
++        if let Some(parent) = dest.parent() { std::fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
++        let mut w = std::fs::File::create(&dest).map_err(|e| e.to_string())?;
++        std::io::copy(&mut entry, &mut w).map_err(|e| e.to_string())?;
++        progress(cb, ((i + 1) * 100 / total) as i32, "Extracting");
++    }
++    Ok(())
++}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn lighttouch_ipsw_inspect(path: *const c_char) -> *mut c_char {
++    let path = unsafe { s(path) };
++    let result = (|| -> Result<String, String> {
++        let f = std::fs::File::open(&path).map_err(|e| e.to_string())?;
++        let mut z = zip::ZipArchive::new(f).map_err(|e| e.to_string())?;
++        let mut info = serde_json::Map::new();
++        for name in ["Restore.plist", "BuildManifest.plist"] {
++            if let Ok(mut e) = z.by_name(name) {
++                let mut buf = Vec::new();
++                use std::io::Read;
++                e.read_to_end(&mut buf).map_err(|e| e.to_string())?;
++                if let Ok(v) = plist::Value::from_reader(std::io::Cursor::new(buf)) {
++                    if let Some(d) = v.as_dictionary() {
++                        for (k, val) in d {
++                            match k.as_str() {
++                                "ProductType" => { info.insert("product_type".into(), serde_json::json!(val.as_string().unwrap_or(""))); }
++                                "ProductVersion" => { info.insert("product_version".into(), serde_json::json!(val.as_string().unwrap_or(""))); }
++                                "ProductBuildVersion" => { info.insert("product_build_version".into(), serde_json::json!(val.as_string().unwrap_or(""))); }
++                                "SupportedProductTypes" => {
++                                    if let Some(a) = val.as_array() {
++                                        if let Some(first) = a.first().and_then(|x| x.as_string()) {
++                                            info.entry("product_type").or_insert(serde_json::json!(first));
++                                        }
++                                    }
++                                }
++                                "BuildIdentities" => {
++                                    let mut boards = Vec::new();
++                                    if let Some(a) = val.as_array() {
++                                        for id in a {
++                                            if let Some(b) = id.as_dictionary()
++                                                .and_then(|d| d.get("Info"))
++                                                .and_then(|i| i.as_dictionary())
++                                                .and_then(|d| d.get("DeviceClass"))
++                                                .and_then(|x| x.as_string()) {
++                                                if !boards.contains(&b.to_string()) { boards.push(b.to_string()); }
++                                            }
++                                        }
++                                    }
++                                    if let Some(first) = boards.first() {
++                                        info.insert("board_config".into(), serde_json::json!(first));
++                                    }
++                                    info.insert("board_configs".into(), serde_json::json!(boards));
++                                }
++                                _ => {}
++                            }
++                        }
++                    }
++                }
++            }
++        }
++        if info.is_empty() { return Err("no Restore/BuildManifest plist in IPSW".into()); }
++        Ok(serde_json::Value::Object(info).to_string())
++    })();
++    match result {
++        Ok(json) => CString::new(json).map(|c| c.into_raw()).unwrap_or(std::ptr::null_mut()),
++        Err(e) => { set_error(e); std::ptr::null_mut() }
++    }
++}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn lighttouch_android_inspect_zip(path: *const c_char) -> *mut c_char {
++    let path = unsafe { s(path) };
++    match zip_names(&path) {
++        Ok(names) => {
++            let json = serde_json::json!({ "files": names }).to_string();
++            CString::new(json).map(|c| c.into_raw()).unwrap_or(std::ptr::null_mut())
++        }
++        Err(e) => { set_error(e); std::ptr::null_mut() }
++    }
++}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn lighttouch_android_prepare_custom(
++    zip_path: *const c_char, _base: *const c_char, out: *const c_char, cb: ProgressCb,
++) -> c_int {
++    let (zip_path, out) = unsafe { (s(zip_path), s(out)) };
++    ret(extract_zip(&zip_path, Path::new(&out), cb))
++}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn lighttouch_android_ensure_cache(cache: *const c_char, _system: *const c_char) -> c_int {
++    let cache = unsafe { s(cache) };
++    ret((|| -> Result<(), String> {
++        let path = Path::new(&cache);
++        if path.exists() { return Ok(()); }
++        if let Some(parent) = path.parent() { std::fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
++        let f = std::fs::File::create(path).map_err(|e| e.to_string())?;
++        f.set_len(64 * 1024 * 1024).map_err(|e| e.to_string())
++    })())
++}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn lighttouch_firefoxos_prepare(
++    gonk: *const c_char, b2g: *const c_char, gaia: *const c_char, out: *const c_char, cb: ProgressCb,
++) -> c_int {
++    let (gonk, b2g, gaia, out) = unsafe { (s(gonk), s(b2g), s(gaia), s(out)) };
++    ret((|| -> Result<(), String> {
++        for (i, p) in [gonk, b2g, gaia].iter().enumerate() {
++            if p.is_empty() { continue; }
++            let dest = Path::new(&out).join(["gonk", "b2g", "gaia"][i]);
++            if p.ends_with(".zip") { extract_zip(p, &dest, cb)?; }
++            else { extract_tar_gz(p, &dest, cb)?; }
++        }
++        Ok(())
++    })())
++}
++
++fn extract_tar_gz(path: &str, out: &Path, cb: ProgressCb) -> Result<(), String> {
++    let f = std::fs::File::open(path).map_err(|e| e.to_string())?;
++    let gz = flate2::read::GzDecoder::new(f);
++    let mut ar = tar::Archive::new(gz);
++    std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
++    ar.unpack(out).map_err(|e| e.to_string())?;
++    progress(cb, 100, "Extracted");
++    Ok(())
++}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn lighttouch_extract_zip_image(zip_path: *const c_char, out: *const c_char) -> c_int {
++    let (zip_path, out) = unsafe { (s(zip_path), s(out)) };
++    ret((|| -> Result<(), String> {
++        let f = std::fs::File::open(&zip_path).map_err(|e| e.to_string())?;
++        let mut z = zip::ZipArchive::new(f).map_err(|e| e.to_string())?;
++        // Largest regular file is the disk image.
++        let mut best: Option<(usize, u64)> = None;
++        for i in 0..z.len() {
++            let e = z.by_index(i).map_err(|e| e.to_string())?;
++            if e.is_file() && best.map(|(_, sz)| e.size() > sz).unwrap_or(true) { best = Some((i, e.size())); }
++        }
++        let (idx, _) = best.ok_or("no file in zip")?;
++        let mut e = z.by_index(idx).map_err(|e| e.to_string())?;
++        if let Some(parent) = Path::new(&out).parent() { std::fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
++        let mut w = std::fs::File::create(&out).map_err(|e| e.to_string())?;
++        std::io::copy(&mut e, &mut w).map_err(|e| e.to_string())?;
++        Ok(())
++    })())
++}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn lighttouch_prepare_ubuntutouch_virt(
++    rootfs: *const c_char, overlays: *const c_char, version: *const c_char,
++    out: *const c_char, cb: ProgressCb,
++) -> c_int {
++    let (rootfs, overlays, version, out) = unsafe { (s(rootfs), s(overlays), s(version), s(out)) };
++    ret((|| -> Result<(), String> {
++        let root = Path::new(&out).join("rootfs");
++        extract_tar_gz(&rootfs, &root, cb)?;
++        // Copy overlay .deb packages into the rootfs for first-boot install.
++        let deb_dir = root.join("var/cache/classictouch-overlays");
++        if !overlays.is_empty() && Path::new(&overlays).is_dir() {
++            std::fs::create_dir_all(&deb_dir).map_err(|e| e.to_string())?;
++            for e in std::fs::read_dir(&overlays).map_err(|e| e.to_string())? {
++                let e = e.map_err(|e| e.to_string())?;
++                if e.path().extension().map(|x| x == "deb").unwrap_or(false) {
++                    std::fs::copy(e.path(), deb_dir.join(e.file_name())).map_err(|e| e.to_string())?;
++                }
++            }
++        }
++        std::fs::write(Path::new(&out).join("ut-version"), &version).map_err(|e| e.to_string())?;
++        progress(cb, 100, "Done");
++        Ok(())
++    })())
++}
+diff --git a/crates/lighttouch-firmware/src/lib.rs b/crates/lighttouch-firmware/src/lib.rs
+index 4e2618e4..d6a9e78c 100644
+--- a/crates/lighttouch-firmware/src/lib.rs
++++ b/crates/lighttouch-firmware/src/lib.rs
+@@ -37,6 +37,7 @@ pub mod assets;
+ pub mod baseband;
+ pub mod boot;
+ pub mod cache;
++pub mod capi;
+ pub mod create;
+ pub mod crashlog;
+ pub mod codesign;

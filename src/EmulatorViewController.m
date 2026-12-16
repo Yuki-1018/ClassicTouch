@@ -22,6 +22,7 @@
 #import "ios_ipa_installer.h"
 #import "adb/ADBClient.h"
 #import "ios_guest_tools.h"
+#import "ios5s_bridge.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -172,6 +173,8 @@ typedef NS_ENUM(NSInteger, ClassicMenuPositionMode) {
     BOOL _isWinRTMode;
     BOOL _isChromeOSMode;
     BOOL _isUbuntuTouchVirtMode;
+    BOOL _isIOS5sMode;
+    ClassicIOS5sBridge *_ios5sBridge;
     void *_winrtEngineHandle;
     _Atomic BOOL _winrtQemuExited;
     FILE *_winrtSerialFile;
@@ -292,7 +295,7 @@ typedef NS_ENUM(NSInteger, ClassicMenuPositionMode) {
 
 @end
 
-static void s_frame_pixel_listener(void *opaque, const lt_frame_info *info, const void *pixels);
+static void s_frame_listener(void *opaque, uint64_t sequence);
 static void s_direct_iosurface_listener(void *opaque, void *iosurface_ref, int w, int h);
 static void *emulator_worker_thread(void *arg);
 static void *emulator_winrt_worker(EmulatorViewController *vc);
@@ -1113,14 +1116,21 @@ static int ClassicWinRTQCodeForHIDUsage(UIKeyboardHIDUsage code) {
     self.view.backgroundColor = [UIColor blackColor];
     [self setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
 
-    _isChromeOSMode = [self.platform isEqualToString:@"chromeos"] ||
-                      [self.baseDirPath.lastPathComponent hasPrefix:@"chromeos-"];
-    _isUbuntuTouchVirtMode = [self.platform isEqualToString:@"ubuntutouch"] ||
-                             [self.baseDirPath.lastPathComponent hasPrefix:@"ut-virt-"];
-    _isWinRTMode = _isChromeOSMode || _isUbuntuTouchVirtMode ||
-                   [self.platform isEqualToString:@"winrt"] ||
-                   [self.baseDirPath.lastPathComponent hasPrefix:@"winrt-"];
-    _isAndroidMode = !_isWinRTMode &&
+    // Use explicit platform/base identity only. Legacy iOS base directories can
+    // also contain rootfs/sbin/launchd and must stay on the existing engine.
+    _isIOS5sMode = [self.platform isEqualToString:@"ios5s"] ||
+                   [self.baseDirPath.lastPathComponent hasPrefix:@"ios5s-"];
+    _isChromeOSMode = !_isIOS5sMode &&
+                      ([self.platform isEqualToString:@"chromeos"] ||
+                       [self.baseDirPath.lastPathComponent hasPrefix:@"chromeos-"]);
+    _isUbuntuTouchVirtMode = !_isIOS5sMode &&
+                             ([self.platform isEqualToString:@"ubuntutouch"] ||
+                              [self.baseDirPath.lastPathComponent hasPrefix:@"ut-virt-"]);
+    _isWinRTMode = !_isIOS5sMode &&
+                   (_isChromeOSMode || _isUbuntuTouchVirtMode ||
+                    [self.platform isEqualToString:@"winrt"] ||
+                    [self.baseDirPath.lastPathComponent hasPrefix:@"winrt-"]);
+    _isAndroidMode = !_isIOS5sMode && !_isWinRTMode &&
                      [[NSFileManager defaultManager] fileExistsAtPath:[self.baseDirPath stringByAppendingPathComponent:@"kernel-qemu"]];
     for (int i = 0; i < 5; i++) {
         _androidTouchSlots[i] = -1;
@@ -1131,7 +1141,10 @@ static int ClassicWinRTQCodeForHIDUsage(UIKeyboardHIDUsage code) {
     }
     _winrtCursorX = 0.5f;
     _winrtCursorY = 0.5f;
-    if (_isUbuntuTouchVirtMode && (_screenWidth <= 0 || _screenHeight <= 0 || (_screenWidth == 320 && _screenHeight == 480))) {
+    if (_isIOS5sMode) {
+        _screenWidth = 640;
+        _screenHeight = 1136;
+    } else if (_isUbuntuTouchVirtMode && (_screenWidth <= 0 || _screenHeight <= 0 || (_screenWidth == 320 && _screenHeight == 480))) {
         _screenWidth = 432;
         _screenHeight = 768;
     } else if (_isWinRTMode && (_screenWidth <= 0 || _screenHeight <= 0 || (_screenWidth == 320 && _screenHeight == 480))) {
@@ -2962,6 +2975,11 @@ static UIImage *ClassicHardwareSymbolImage(NSString *symbolName, UIImageSymbolCo
     _homePressActive = YES;
     _homeLongPressSent = NO;
     _homePressGen++;
+    if (_isIOS5sMode && _ios5sBridge) {
+        [_ios5sBridge sendTouchIDFingerDown:YES known:YES];
+        [_ios5sBridge sendButton:0 /* Home */ down:YES];
+        return;
+    }
     if (_isAndroidMode && _pfnAndroidButton) {
         _pfnAndroidButton(102 /* KEY_HOME */, 1);
         return;
@@ -2977,6 +2995,11 @@ static UIImage *ClassicHardwareSymbolImage(NSString *symbolName, UIImageSymbolCo
     _homePressActive = NO;
     _homeLongPressSent = NO;
     _homePressGen++;
+    if (_isIOS5sMode && _ios5sBridge) {
+        [_ios5sBridge sendButton:0 /* Home */ down:NO];
+        [_ios5sBridge sendTouchIDFingerDown:NO known:YES];
+        return;
+    }
     if (_isAndroidMode && _pfnAndroidButton) {
         _pfnAndroidButton(102 /* KEY_HOME */, 0);
         return;
@@ -2992,6 +3015,11 @@ static UIImage *ClassicHardwareSymbolImage(NSString *symbolName, UIImageSymbolCo
     _homePressActive = NO;
     _homeLongPressSent = NO;
     _homePressGen++;
+    if (_isIOS5sMode && _ios5sBridge) {
+        [_ios5sBridge sendButton:0 /* Home */ down:NO];
+        [_ios5sBridge sendTouchIDFingerDown:NO known:YES];
+        return;
+    }
     if (_isAndroidMode && _pfnAndroidButton) {
         _pfnAndroidButton(102 /* KEY_HOME */, 0);
         return;
@@ -3030,6 +3058,10 @@ static UIImage *ClassicHardwareSymbolImage(NSString *symbolName, UIImageSymbolCo
 
 - (void)powerButtonDown:(id)sender {
     [_haptic impactOccurred];
+    if (_isIOS5sMode && _ios5sBridge) {
+        [_ios5sBridge sendButton:1 /* Power */ down:YES];
+        return;
+    }
     if (_isAndroidMode && _pfnAndroidButton) {
         _pfnAndroidButton(116 /* KEY_POWER */, 1);
         return;
@@ -3041,6 +3073,10 @@ static UIImage *ClassicHardwareSymbolImage(NSString *symbolName, UIImageSymbolCo
 }
 
 - (void)powerButtonUp:(id)sender {
+    if (_isIOS5sMode && _ios5sBridge) {
+        [_ios5sBridge sendButton:1 /* Power */ down:NO];
+        return;
+    }
     if (_isAndroidMode && _pfnAndroidButton) {
         _pfnAndroidButton(116 /* KEY_POWER */, 0);
         return;
@@ -3053,6 +3089,10 @@ static UIImage *ClassicHardwareSymbolImage(NSString *symbolName, UIImageSymbolCo
 
 - (void)volUpButtonDown:(id)sender {
     [_haptic impactOccurred];
+    if (_isIOS5sMode && _ios5sBridge) {
+        [_ios5sBridge sendButton:2 /* VolUp */ down:YES];
+        return;
+    }
     if (_isAndroidMode && _pfnAndroidButton) {
         _pfnAndroidButton(115 /* KEY_VOLUMEUP */, 1);
         return;
@@ -3064,6 +3104,10 @@ static UIImage *ClassicHardwareSymbolImage(NSString *symbolName, UIImageSymbolCo
 }
 
 - (void)volUpButtonUp:(id)sender {
+    if (_isIOS5sMode && _ios5sBridge) {
+        [_ios5sBridge sendButton:2 /* VolUp */ down:NO];
+        return;
+    }
     if (_isAndroidMode && _pfnAndroidButton) {
         _pfnAndroidButton(115 /* KEY_VOLUMEUP */, 0);
         return;
@@ -3076,6 +3120,10 @@ static UIImage *ClassicHardwareSymbolImage(NSString *symbolName, UIImageSymbolCo
 
 - (void)volDownButtonDown:(id)sender {
     [_haptic impactOccurred];
+    if (_isIOS5sMode && _ios5sBridge) {
+        [_ios5sBridge sendButton:3 /* VolDown */ down:YES];
+        return;
+    }
     if (_isAndroidMode && _pfnAndroidButton) {
         _pfnAndroidButton(114 /* KEY_VOLUMEDOWN */, 1);
         return;
@@ -3087,6 +3135,10 @@ static UIImage *ClassicHardwareSymbolImage(NSString *symbolName, UIImageSymbolCo
 }
 
 - (void)volDownButtonUp:(id)sender {
+    if (_isIOS5sMode && _ios5sBridge) {
+        [_ios5sBridge sendButton:3 /* VolDown */ down:NO];
+        return;
+    }
     if (_isAndroidMode && _pfnAndroidButton) {
         _pfnAndroidButton(114 /* KEY_VOLUMEDOWN */, 0);
         return;
@@ -3362,6 +3414,14 @@ static UIImage *ClassicHardwareSymbolImage(NSString *symbolName, UIImageSymbolCo
 }
 
 - (void)handleTouchId:(int)touchId phase:(int)phase x:(float)x y:(float)y {
+    if (_isIOS5sMode && _ios5sBridge) {
+        int w = (int)(_screenWidth > 0 ? _screenWidth : 640);
+        int h = (int)(_screenHeight > 0 ? _screenHeight : 1136);
+        int px = (int)lroundf(fminf(fmaxf(x, 0.0f), 1.0f) * (float)(w - 1));
+        int py = (int)lroundf(fminf(fmaxf(y, 0.0f), 1.0f) * (float)(h - 1));
+        [_ios5sBridge sendTouchId:((uint64_t)(uint32_t)touchId) | 1ULL phase:phase x:px y:py];
+        return;
+    }
     if (_isUbuntuTouchVirtMode && _pfnWinrtTouch) {
         [self handleUbuntuTouchVirtTouchId:touchId phase:phase x:x y:y];
         return;
@@ -3572,10 +3632,19 @@ static UIImage *ClassicHardwareSymbolImage(NSString *symbolName, UIImageSymbolCo
 
 #pragma mark - Frame Rendering Callback
 
-static void s_frame_pixel_listener(void *opaque, const lt_frame_info *info, const void *pixels) {
+static void s_frame_listener(void *opaque, uint64_t sequence) {
     EmulatorViewController *vc = (__bridge EmulatorViewController *)opaque;
-    if (!vc || !__atomic_load_n(&vc->_isEmulating, __ATOMIC_ACQUIRE) || !info || !pixels) return;
-    [vc renderPublishedFrame:info pixels:pixels];
+    if (!vc || !__atomic_load_n(&vc->_isEmulating, __ATOMIC_ACQUIRE) || !vc->_runtime) return;
+    // Upstream LightTouch publishes sequence only; copy pixels via copy_frame.
+    static void *buf = NULL; static uint64_t cap = 0; static uint64_t since = 0;
+    lt_frame_info info = LT_INIT(lt_frame_info); lt_error err = LT_INIT(lt_error);
+    if (lt_runtime_frame_metadata(vc->_runtime, since, &info, &err) != LT_OK) return;
+    uint64_t need = (uint64_t)info.stride * info.height;
+    if (need > cap) { void *nb = realloc(buf, need); if (!nb) return; buf = nb; cap = need; }
+    uint64_t seq = since;
+    if (lt_runtime_copy_frame(vc->_runtime, buf, cap, &seq, &info, &err) != LT_OK) return;
+    since = seq;
+    [vc renderPublishedFrame:&info pixels:buf];
 }
 
 static void s_direct_iosurface_listener(void *opaque, void *iosurface_ref, int w, int h) {
@@ -5246,7 +5315,7 @@ static void *emulator_worker_thread(void *arg) {
     }
 
     // 4. Attach direct pixel listener + zero-copy GPU IOSurface -> Metal callback
-    lt_runtime_set_frame_pixel_listener(runtime, s_frame_pixel_listener, (__bridge void *)vc, &err);
+    lt_runtime_set_frame_listener(runtime, s_frame_listener, (__bridge void *)vc, &err);
     emulator_set_direct_iosurface_cb(s_direct_iosurface_listener, (__bridge void *)vc);
 
     if (vc.onEngineProcessConsumed) {
@@ -5518,7 +5587,7 @@ cleanup:
     // 7. Cleanup
     NSLog(@"[EmulatorVC] Tearing down runtime...");
     emulator_set_direct_iosurface_cb(NULL, NULL);
-    lt_runtime_set_frame_pixel_listener(runtime, NULL, NULL, &err);
+    lt_runtime_set_frame_listener(runtime, NULL, NULL, &err);
     lt_runtime_set_frame_listener(runtime, NULL, NULL, &err);
     lt_runtime_request_shutdown(runtime, &err);
     lt_runtime_status rstat_stop = LT_INIT(lt_runtime_status);
@@ -5624,6 +5693,88 @@ cleanup:
         [UIApplication sharedApplication].idleTimerDisabled = YES;
     });
 
+    // Isolated iPhone 5s / iOS 7.0.1-12.5.8 engine (Frameworks/libios5s.dylib):
+    // Owns its own AudioUnit + EAGL2 GPU bridge + Wi-Fi en0 + Touch ID + dual-mapped Dynarmic A64 JIT.
+    if (_isIOS5sMode) {
+        NSString *rootDir = [self.baseDirPath stringByAppendingPathComponent:@"rootfs"];
+        NSString *dtPath = [self.baseDirPath stringByAppendingPathComponent:@"DeviceTree.bin"];
+        NSString *overlayDir = [self.stateDirPath stringByAppendingPathComponent:@"overlay"];
+        [[NSFileManager defaultManager] createDirectoryAtPath:overlayDir withIntermediateDirectories:YES attributes:nil error:nil];
+
+        // Auto-detect exact iOS 7.0.1-12.5.8 version from rootfs SystemVersion.plist; empty spec falls back to libios5s auto-detect.
+        NSString *board = ([self.baseDirPath containsString:@"n53ap"] || [self.baseDirPath containsString:@"iPhone6,2"])
+            ? @"n53ap" : @"n51ap";
+        NSString *sysVerPath = [rootDir stringByAppendingPathComponent:@"System/Library/CoreServices/SystemVersion.plist"];
+        NSDictionary *sysVer = [NSDictionary dictionaryWithContentsOfFile:sysVerPath];
+        NSString *prodVer = [sysVer[@"ProductVersion"] isKindOfClass:[NSString class]] ? sysVer[@"ProductVersion"] : nil;
+        NSString *profileSpec = prodVer.length > 0
+            ? [NSString stringWithFormat:@"ios%@:%@", prodVer, board]
+            : @"";
+        ClassicIOS5sBridge *bridge = [[ClassicIOS5sBridge alloc] init];
+        _ios5sBridge = bridge;
+        __weak typeof(self) weakSelf = self;
+        NSError *startErr = nil;
+        BOOL ok = [bridge startWithRootDir:rootDir
+                                overlayDir:overlayDir
+                            devicetreePath:[[NSFileManager defaultManager] fileExistsAtPath:dtPath] ? dtPath : nil
+                               profileSpec:profileSpec
+                                  enableGL:YES
+                                 enableNet:YES
+                          iosurfaceHandler:^(void *iosurfaceRef, int width, int height) {
+            __strong typeof(weakSelf) s = weakSelf;
+            if (!s || !s->_iosMetalView || !iosurfaceRef) return;
+            s->_screenWidth = width;
+            s->_screenHeight = height;
+            [s->_iosMetalView updateFrameIOSurface:iosurfaceRef width:width height:height];
+        } frameHandler:^(const uint32_t *bgraPixels, int width, int height, int stridePixels) {
+            __strong typeof(weakSelf) s = weakSelf;
+            if (!s || !s->_iosMetalView) return;
+            s->_screenWidth = width;
+            s->_screenHeight = height;
+            [s->_iosMetalView updateFramePixels:bgraPixels width:width height:height stride:stridePixels * 4];
+        } exitHandler:^(int exitCode) {
+            __strong typeof(weakSelf) s = weakSelf;
+            if (!s) return;
+            fprintf(stderr, "[EmulatorVC] iPhone 5s engine exited with code %d\n", exitCode);
+            __atomic_store_n(&s->_isEmulating, NO, __ATOMIC_RELEASE);
+            __atomic_store_n(&s->_threadExited, YES, __ATOMIC_RELEASE);
+            [UIApplication sharedApplication].idleTimerDisabled = NO;
+            [[NSFileManager defaultManager] removeItemAtPath:flagPath error:nil];
+            if (s.onEngineProcessConsumed) s.onEngineProcessConsumed();
+            if (s->_shutdownCompletion) {
+                void (^done)(void) = s->_shutdownCompletion;
+                s->_shutdownCompletion = nil;
+                done();
+            }
+        } error:&startErr];
+        if (!ok) {
+            fprintf(stderr, "[EmulatorVC] iPhone 5s engine failed to start: %s\n", startErr.localizedDescription.UTF8String ?: "unknown");
+            __atomic_store_n(&_isEmulating, NO, __ATOMIC_RELEASE);
+            __atomic_store_n(&_threadExited, YES, __ATOMIC_RELEASE);
+            [[NSFileManager defaultManager] removeItemAtPath:flagPath error:nil];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [UIApplication sharedApplication].idleTimerDisabled = NO;
+                UIAlertController *errAlert = [UIAlertController alertControllerWithTitle:@"iPhone 5s 起動エラー"
+                                                                                  message:startErr.localizedDescription ?: @"libios5s.dylib を読み込めませんでした。"
+                                                                           preferredStyle:UIAlertControllerStyleAlert];
+                [errAlert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                    [self dismissViewControllerAnimated:YES completion:nil];
+                }]];
+                [self presentViewController:errAlert animated:YES completion:nil];
+            });
+        } else {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                UIDevice *dev = [UIDevice currentDevice];
+                dev.batteryMonitoringEnabled = YES;
+                int pct = dev.batteryLevel >= 0.0f ? (int)lroundf(dev.batteryLevel * 100.0f) : 100;
+                BOOL charging = (dev.batteryState == UIDeviceBatteryStateCharging || dev.batteryState == UIDeviceBatteryStateFull);
+                BOOL ext = (dev.batteryState == UIDeviceBatteryStateCharging || dev.batteryState == UIDeviceBatteryStateFull);
+                [bridge setBatteryPercent:pct charging:charging externalPower:ext];
+            });
+        }
+        return;
+    }
+
     // Start AudioUnit off main thread AFTER _isEmulating = YES so it never races out early.
     IOSAudioBridge *audio = self.audioBridge ?: [IOSAudioBridge sharedBridge];
     self.audioBridge = audio;
@@ -5666,6 +5817,9 @@ cleanup:
     });
     if (!__atomic_load_n(&_isEmulating, __ATOMIC_ACQUIRE)) return;
     __atomic_store_n(&_isEmulating, NO, __ATOMIC_RELEASE);
+    if (_isIOS5sMode && _ios5sBridge) {
+        [_ios5sBridge stop];
+    }
     if (_isWinRTMode && _pfnWinrtQuit) {
         _pfnWinrtQuit();
     }
@@ -5701,6 +5855,10 @@ cleanup:
 - (void)handleAppDidEnterBackground:(NSNotification *)note {
     [self setQemuGlesAllowed:NO];
     self.metalView.paused = YES;
+    if (_isIOS5sMode && _ios5sBridge) {
+        [_ios5sBridge setAppActive:NO];
+        [_ios5sBridge notifyMemoryPressure:@"background"];
+    }
     if (_isWinRTMode) {
         [self releaseWinRTStickyModifiers];
         [self.winrtKeyInputView resignFirstResponder];
@@ -5723,6 +5881,9 @@ cleanup:
     [self setQemuGlesAllowed:YES];
     self.metalView.paused = NO;
     [self.metalView setNeedsDisplay];
+    if (_isIOS5sMode && _ios5sBridge) {
+        [_ios5sBridge setAppActive:YES];
+    }
     lt_runtime *rt = __atomic_load_n(&_runtime, __ATOMIC_ACQUIRE);
     if (rt && __atomic_load_n(&_isEmulating, __ATOMIC_ACQUIRE)) {
         [UIApplication sharedApplication].idleTimerDisabled = YES;
@@ -5752,6 +5913,9 @@ cleanup:
 - (void)didReceiveMemoryWarning {
     [super didReceiveMemoryWarning];
     [self.metalView purgeTextureCaches];
+    if (_isIOS5sMode && _ios5sBridge) {
+        [_ios5sBridge notifyMemoryPressure:@"didReceiveMemoryWarning"];
+    }
 }
 
 - (void)viewWillDisappear:(BOOL)animated {

@@ -11,6 +11,11 @@ DEB_DIR="$DIST/deb"
 
 echo "=== Packaging $APP_NAME for iOS ==="
 
+if [ -f "$ROOT/Resources/ios5s-catalog.json" ] && [ ! -f "$ROOT/build/Frameworks/libios5s.dylib" ]; then
+    echo "ERROR: iPhone 5s catalog is present but libios5s.dylib is missing. Run scripts/build_ios5s_engine.sh first." >&2
+    exit 1
+fi
+
 rm -rf "$DIST"
 mkdir -p "$BUNDLE" "$DIST/Payload"
 
@@ -28,6 +33,13 @@ cp -f "$ROOT/Resources/firefoxos-catalog.json" "$BUNDLE/firefoxos-catalog.json"
 cp -f "$ROOT/Resources/winrt-catalog.json" "$BUNDLE/winrt-catalog.json"
 cp -f "$ROOT/Resources/chromeos-catalog.json" "$BUNDLE/chromeos-catalog.json"
 cp -f "$ROOT/Resources/ubuntutouch-catalog.json" "$BUNDLE/ubuntutouch-catalog.json"
+if [ -f "$ROOT/Resources/ios5s-catalog.json" ]; then
+    cp -f "$ROOT/Resources/ios5s-catalog.json" "$BUNDLE/ios5s-catalog.json"
+fi
+if [ -f "$ROOT/build/ios5s/OpenGLES-arm64" ]; then
+    # Store guest arm64 OpenGLES override gzip-compressed so sideloaders never try to re-sign it as a host Mach-O
+    gzip -9 -c "$ROOT/build/ios5s/OpenGLES-arm64" > "$BUNDLE/OpenGLES-arm64.gz"
+fi
 if [ ! -f "$ROOT/Resources/linux-virt/vmlinuz-virt-armhf" ] || [ ! -f "$ROOT/Resources/linux-virt/initrd-virt-armhf.cpio.gz" ]; then
     echo "error: Missing Resources/linux-virt boot files; run scripts/build_linux_virt_boot.sh first" >&2
     exit 1
@@ -94,7 +106,7 @@ cp -rf "$ROOT/build/Frameworks"/* "$BUNDLE/Frameworks/"
 chmod -R 755 "$BUNDLE/Frameworks"
 
 # Sign with ldid (-Cadhoc sets CS_ADHOC on CodeDirectory)
-LDID="${LDID:-${THEOS:-$HOME/theos}/toolchain/linux/iphone/bin/ldid}"
+if [ "$(uname -s)" = Darwin ]; then LDID="${LDID:-$(command -v ldid || echo ldid)}"; else LDID="${LDID:-${THEOS:-$HOME/theos}/toolchain/linux/iphone/bin/ldid}"; fi
 find "$BUNDLE/Frameworks" -type f \( -name "*.dylib" -o -name "OpenGL" \) -exec "$LDID" -Cadhoc -S {} +
 "$LDID" -Cadhoc -S"$ROOT/entitlements.plist" "$BUNDLE/$APP_NAME"
 
@@ -121,7 +133,7 @@ EOF
 chmod 755 "$DEB_DIR/DEBIAN/postinst"
 
 APP_VER="$(grep '^Version:' "$ROOT/control" | awk '{print $2}' || echo "2.0.0")"
-dpkg-deb -Zgzip --root-owner-group -b "$DEB_DIR" "$DIST/${APP_NAME}_${APP_VER}_iphoneos-arm64.deb"
+if command -v dpkg-deb >/dev/null; then dpkg-deb -Zgzip --root-owner-group -b "$DEB_DIR" "$DIST/${APP_NAME}_${APP_VER}_iphoneos-arm64.deb"; else echo "dpkg-deb not found; skipping .deb"; fi
 
 # Clean temporary packaging directories
 rm -rf "$DIST/Payload" "$DEB_DIR"

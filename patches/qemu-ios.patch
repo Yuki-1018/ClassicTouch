@@ -1,0 +1,50 @@
+diff --git a/hw/arm/gles-host.c b/hw/arm/gles-host.c
+index 860c3acac7..c70d34bf11 100644
+--- a/hw/arm/gles-host.c
++++ b/hw/arm/gles-host.c
+@@ -114,6 +114,14 @@ extern bool it_profile_on;
+ #else
+ #include <OpenGLES/ES1/gl.h>
+ #include <OpenGLES/ES1/glext.h>
++#include <OpenGLES/ES2/gl.h>
++#include <OpenGLES/ES2/glext.h>
++#include <OpenGLES/ES3/gl.h>
++#define GL_UNSIGNED_INT_8_8_8_8 0x8035
++#define GL_UNSIGNED_INT_8_8_8_8_REV 0x8367
++#define GL_RED 0x1903
++#define GL_UNPACK_ROW_LENGTH 0x0CF2
++static inline void glClipPlane(GLenum plane, const double *eq){ float f[4]={(float)eq[0],(float)eq[1],(float)eq[2],(float)eq[3]}; glClipPlanef(plane,f); }
+ #endif
+ 
+ /* Framebuffer objects are core in ES 1.1's OES form. Same tokens, same
+diff --git a/tcg/region.c b/tcg/region.c
+index 526f059891..8e94270d39 100644
+--- a/tcg/region.c
++++ b/tcg/region.c
+@@ -642,6 +642,8 @@ extern kern_return_t mach_vm_remap(vm_map_t target_task,
+ #if TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
+ #include <sys/types.h>
+ #include <sys/sysctl.h>
++#include <sys/utsname.h>
++static int ios26_or_later(void){ struct utsname u; if(uname(&u)!=0) return 0; return atoi(u.release)>=25; }
+ 
+ /*
+  * iOS has no JIT entitlement a development certificate can carry, so the only
+@@ -698,7 +700,7 @@ static int alloc_code_gen_buffer_splitwx_vmremap(size_t size, Error **errp)
+     int orig_prot = PROT_READ | PROT_WRITE;
+ 
+ #if TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
+-    if (__builtin_available(iOS 26, visionOS 26, watchOS 26, tvOS 26, *)) {
++    if (ios26_or_later()) {
+         /*
+          * Refuse early without a debugger. The mappings below would all
+          * SUCCEED -- measured on an A19: rx and rwx both map fine with
+@@ -756,7 +758,7 @@ static int alloc_code_gen_buffer_splitwx_vmremap(size_t size, Error **errp)
+     }
+ 
+ #if TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
+-    if (__builtin_available(iOS 26, visionOS 26, watchOS 26, tvOS 26, *)) {
++    if (ios26_or_later()) {
+         if (is_debugger_attached()) {
+             /* Only the debugger may bless this range; ask it to. */
+             break_prepare_jit_region(buf_rx, size);

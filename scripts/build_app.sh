@@ -3,8 +3,13 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 THEOS="${THEOS:-$HOME/theos}"
-CLANG="$THEOS/toolchain/linux/iphone/bin/clang"
-SDK="$THEOS/sdks/iPhoneOS16.5.sdk"
+if [ "$(uname -s)" = Darwin ]; then
+    CLANG="$(xcrun -f clang)"
+    SDK="${SDK:-$(xcrun --sdk iphoneos --show-sdk-path)}"
+else
+    CLANG="$THEOS/toolchain/linux/iphone/bin/clang"
+    SDK="$THEOS/sdks/iPhoneOS16.5.sdk"
+fi
 MIN_IOS="${MIN_IOS:-15.0}"
 TRIPLE="arm64-apple-ios$MIN_IOS"
 SYSROOT="$ROOT/build/sysroot"
@@ -41,7 +46,8 @@ for src in \
     "$ROOT/src/ios_ipa_installer.mm" \
     "$ROOT/src/ios_guest_tools.m" \
     "$ROOT/src/ios_jit_helper.c" \
-    "$ROOT/src/ios_winrt_qcow2.c"
+    "$ROOT/src/ios_winrt_qcow2.c" \
+    "$ROOT/src/ios5s_bridge.mm"
 do
     obj="$OBJ_DIR/$(basename "${src%.*}").o"
     echo "  Compiling $(basename "$src")..."
@@ -84,6 +90,7 @@ $CLANG -target "$TRIPLE" -isysroot "$SDK" \
     -framework CoreFoundation \
     -framework Metal \
     -framework MetalKit \
+    -framework IOSurface \
     -framework QuartzCore \
     -framework AudioToolbox \
     -framework CoreAudio \

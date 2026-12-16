@@ -28,6 +28,9 @@ SOURCES=(
   "$PORTABLE_DIR/src/GuestPackage.cpp"
   "$PORTABLE_DIR/src/Library.cpp"
   "$PORTABLE_DIR/src/Screenshot.cpp"
+  "$PORTABLE_DIR/src/States.cpp"
+  "$PORTABLE_DIR/src/Transfer.cpp"
+  "$PORTABLE_DIR/src/Zip.cpp"
   "$PORTABLE_DIR/network/Network.cpp"
 )
 
