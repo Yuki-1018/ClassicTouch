@@ -39,6 +39,7 @@ clone_pinned() { # url rev dir patch?
     git -C "$dir" fetch -q origin "$rev" 2>/dev/null || git -C "$dir" fetch -q origin
     git -C "$dir" checkout -q -f "$rev"
     git -C "$dir" clean -qfd
+    git -C "$dir" submodule update -q --init --recursive 2>/dev/null || true
     if [ -n "$patch" ] && [ -s "$patch" ]; then
         git -C "$dir" apply "$ROOT/$patch"
         echo "applied $patch to $dir"
