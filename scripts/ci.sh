@@ -56,7 +56,7 @@ prepare_common() {
     step refs
     clone_pinned "$LIGHTTOUCH_URL" "$LIGHTTOUCH_REV" refs/LightTouch patches/lighttouch.patch
     clone_pinned "$QEMU_IOS_URL" "$QEMU_IOS_REV" refs/qemu-ios-blake patches/qemu-ios.patch
-    clone_pinned "$DYNARMIC_URL" "$DYNARMIC_REV" build/dynarmic
+    clone_pinned "$DYNARMIC_URL" "$DYNARMIC_REV" build/dynarmic patches/dynarmic.patch
     export DYNARMIC_SRC="$ROOT/build/dynarmic"
     decode_b64 engines/ios5s/native/ipsw/bootstrap/apt7-lib_0.7.25.3-16.tar.gz.b64
     decode_b64 engines/ios5s/native/gles/guest/prebuilt/OpenGLES-armv6-armv7.b64
@@ -85,12 +85,42 @@ prepare_toolchain() {
     cargo --version; clang --version | head -1; echo "SDK=$SDK JOBS=$JOBS"
 }
 
+# Cache correctness: the workflow restores build/sysroot by prefix even when
+# scripts changed, and the dep scripts skip work when outputs merely exist.
+# Stamp the sysroot with a hash of the scripts that produce it; on mismatch
+# wipe it so changes always take effect. Stamp is written only after the
+# sysroot is fully built, so a failed run never marks a partial sysroot good.
+sysroot_stamp() {
+    cat scripts/build_deps.sh scripts/build_portable.sh scripts/build_firmwarekit.sh \
+        scripts/env.sh patches/qemu-ios.patch patches/lighttouch.patch 2>/dev/null \
+        | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1 || true
+}
+
 do_build() {
     prepare_common
     prepare_toolchain
+    STAMP="$(sysroot_stamp)"
+    if [ "$(cat build/sysroot/.ci-stamp 2>/dev/null)" != "$STAMP" ]; then
+        echo "sysroot stamp mismatch; wiping cached sysroot"
+        rm -rf build/sysroot
+        mkdir -p build/sysroot/lib/pkgconfig build/sysroot/include
+    else
+        echo "sysroot stamp OK; reusing cached deps"
+    fi
     step deps;        sh scripts/build_deps.sh
     step portable;    sh scripts/build_portable.sh
     step firmwarekit; sh scripts/build_firmwarekit.sh
+    echo "$STAMP" > build/sysroot/.ci-stamp
+    # Same for qemu configure: cached build dirs skip configure when
+    # build.ninja exists, so force reconfigure when engine scripts change.
+    ESTAMP="$(cat scripts/build_engine.sh scripts/build_android_engine.sh \
+        scripts/build_winrt_engine.sh scripts/env.sh 2>/dev/null \
+        | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1 || true)"
+    if [ "$(cat build/qemu-ios/.engine-stamp 2>/dev/null)" != "$ESTAMP" ]; then
+        echo "engine stamp mismatch; forcing qemu reconfigure"
+        rm -f build/qemu-ios/build.ninja build/qemu-android/build.ninja build/qemu-winrt/build.ninja
+        mkdir -p build/qemu-ios && echo "$ESTAMP" > build/qemu-ios/.engine-stamp
+    fi
     step engine-ios;     sh scripts/build_engine.sh
     step engine-android; sh scripts/build_android_engine.sh
     step engine-winrt;   sh scripts/build_winrt_engine.sh
