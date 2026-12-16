@@ -1,0 +1,92 @@
+name: ClassicTouch
+
+# Stable by design: all logic lives in scripts/ci.sh so this file rarely changes.
+# Pushes to work/** build the unsigned IPA; diagnose (iOS 12 boot test) runs on
+# manual dispatch or when the commit message contains [diagnose].
+
+on:
+  push:
+    branches: ["work/**"]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "build / diagnose / both"
+        type: choice
+        options: [build, diagnose, both]
+        default: both
+
+permissions:
+  contents: read
+
+concurrency:
+  group: classictouch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          brew install meson ninja pkg-config boost ldid dpkg || true
+          meson --version; ninja --version; ldid 2>&1 | head -1 || true
+
+      - name: Cache build outputs
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/sysroot
+            build/src
+            build/dynarmic
+            build/diagnose-cache
+            refs/LightTouch/target
+          key: ct-${{ runner.os }}-${{ hashFiles('scripts/*.sh', 'patches/*.patch', 'Resources/ios5s-catalog.json') }}
+          restore-keys: |
+            ct-${{ runner.os }}-
+
+      - name: Run ci.sh
+        id: ci
+        run: |
+          MODE="${{ inputs.mode }}"
+          if [ -z "$MODE" ]; then
+            case "${{ github.event.head_commit.message }}" in
+              *"[diagnose]"*) MODE=both ;;
+              *) MODE=build ;;
+            esac
+          fi
+          echo "mode=$MODE"
+          set -o pipefail
+          sh scripts/ci.sh "$MODE" 2>&1 | tee ci.log
+
+      - name: Error summary
+        if: failure()
+        run: |
+          # Annotations are capped; emit only error lines (Mikan lesson).
+          grep -E "error:|ERROR|FAILED|fatal error" ci.log | head -20 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
+          tail -50 ci.log
+
+      - name: Upload IPA
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClassicTouch-ipa
+          path: |
+            dist/ClassicTouch.ipa
+            dist/ClassicTouch.tipa
+          if-no-files-found: ignore
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClassicTouch-logs
+          path: |
+            ci.log
+            build/diagnose/boot.log
+            build/ios5s-leaked-symbols.txt
+          if-no-files-found: ignore
