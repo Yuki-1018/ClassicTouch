@@ -36,7 +36,7 @@ if [ ! -f "$QEMU_BUILD/build.ninja" ] || [ "$QEMU_SRC/configs/devices/arm-softmm
         --enable-slirp \
         --enable-vpc \
         --enable-vhdx \
-        --python=/usr/bin/python3 \
+        --python="$PYTHON" \
         --disable-docs \
         --disable-tools \
         --disable-werror \

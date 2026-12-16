@@ -130,7 +130,7 @@ if [ ! -f "$QEMU_BUILD/build.ninja" ]; then
         --enable-tcg \
         --enable-pixman \
         --enable-slirp \
-        --python=/usr/bin/python3 \
+        --python="$PYTHON" \
         --disable-docs \
         --disable-tools \
         --disable-werror \

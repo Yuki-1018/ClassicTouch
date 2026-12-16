@@ -15,6 +15,13 @@ else
     LDID="${LDID:-$TC/ldid}"
 fi
 export LDID
+# qemu configure needs a modern python3; macOS /usr/bin/python3 is 3.9.
+if [ "$(uname -s)" = Darwin ] && [ -x /opt/homebrew/bin/python3 ]; then
+    PYTHON=/opt/homebrew/bin/python3
+else
+    PYTHON="$(command -v python3)"
+fi
+export PYTHON
 MIN_IOS="${MIN_IOS:-15.0}"
 TRIPLE="arm64-apple-ios$MIN_IOS"
 
