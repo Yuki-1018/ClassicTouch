@@ -144,6 +144,15 @@ do_build() {
 do_diagnose() {
     prepare_common
     step diagnose-build
+    # Host build: in both mode do_build exported the iOS cross env
+    # (CC=clang -target arm64-apple-ios...), which breaks dynarmic's mig
+    # step on macOS. Reset to the native toolchain.
+    unset CFLAGS CXXFLAGS LDFLAGS OPT_CFLAGS PKG_CONFIG_LIBDIR PKG_CONFIG_PATH PKG_CONFIG_SYSROOT_DIR SDKROOT || true
+    if [ "$(uname -s)" = Darwin ]; then
+        export CC=/usr/bin/clang CXX=/usr/bin/clang++ AR=/usr/bin/ar RANLIB=/usr/bin/ranlib
+    else
+        unset CC CXX AR RANLIB STRIP NM LIPO || true
+    fi
     # Host harness: same engine code, native build (macOS arm64 on Actions).
     cmake -G Ninja -S engines/ios5s/native -B build/diagnose-harness \
         -DCMAKE_BUILD_TYPE=Release \
