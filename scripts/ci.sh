@@ -191,6 +191,21 @@ EOF
     echo "ios-user exit=$?"
     set -e
     echo "--- boot summary ---"
+    # Annotations are the only public channel (artifacts/logs need auth),
+    # and they are capped, so emit a compact diagnose verdict as notices.
+    SB_MENTIONS=$(grep -c "SpringBoard" build/diagnose/boot.log || true)
+    SB_TERM=$(grep -ciE "springboard.*(terminat|signal 6|exited)|terminated.*springboard" build/diagnose/boot.log || true)
+    SB_ASSERT=$(grep -c "bundleIdentifier" build/diagnose/boot.log || true)
+    echo "::notice::DIAG springboard_mentions=$SB_MENTIONS terminations=$SB_TERM bundleIdentifier_lines=$SB_ASSERT"
+    grep -iE "springboard.*(terminat|signal)|assertion|bundleIdentifier" build/diagnose/boot.log | head -3 | while IFS= read -r l; do echo "::notice::DIAG $l"; done || true
+    grep -iE "enumerate installed apps complete|lsd.*enumerat" build/diagnose/boot.log | head -2 | while IFS= read -r l; do echo "::notice::DIAG $l"; done || true
+    # csstore state in overlay: does a LaunchServices store exist, and does
+    # it contain a SpringBoard record?
+    find build/diagnose/overlay -name "*.csstore" 2>/dev/null | head -5 | while IFS= read -r f; do
+        if grep -qa "com.apple.springboard" "$f"; then HAS=yes; else HAS=no; fi
+        echo "::notice::DIAG csstore $f size=$(wc -c < "$f") springboard_record=$HAS"
+    done || true
+    echo "::notice::DIAG bootlog_lines=$(wc -l < build/diagnose/boot.log) overlay_files=$(find build/diagnose/overlay -type f | wc -l)"
     grep -c "SpringBoard" build/diagnose/boot.log || true
     grep -iE "springboard.*(terminat|exit|signal|crash)|terminated.*springboard" build/diagnose/boot.log | head -20 || true
     tail -30 build/diagnose/boot.log
