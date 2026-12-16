@@ -9,6 +9,18 @@ cd "$BUILD"
 REFS="$ROOT/refs"
 QEMU="$REFS/qemu-ios-blake"
 
+# --- zlib (SDK) ---------------------------------------------------------------
+# Must exist before the glib cross-build so meson finds zlib via pkg-config
+# instead of building the bundled zlib 1.2.11 wrap, which does not compile
+# against current iPhoneOS SDK headers (_stdio.h macro clash in zutil.c).
+cat > "$PREFIX/lib/pkgconfig/zlib.pc" <<EOF
+Name: zlib
+Description: iOS SDK zlib
+Version: 1.2.12
+Libs: -lz
+Cflags:
+EOF
+
 # --- prebuilt glib stack -------------------------------------------------------
 if [ ! -f "$PREFIX/lib/libglib-2.0.a" ] && [ ! -d "$REFS/Artifice-prev/deps/nat/sysroot" ]; then
     # No prebuilt sysroot (CI): cross-build glib stack (glib/gio/gobject, pcre2, libffi, libintl).
@@ -17,7 +29,7 @@ if [ ! -f "$PREFIX/lib/libglib-2.0.a" ] && [ ! -d "$REFS/Artifice-prev/deps/nat/
         t=$(fetch https://download.gnome.org/sources/glib/2.82/glib-2.82.4.tar.xz) && \
         [ -d glib-2.82.4 ] || tar xf "$t" && \
         meson setup glib-build glib-2.82.4 --cross-file "$(meson_cross_file)" --prefix "$PREFIX" --libdir lib \
-            --default-library static --buildtype release --wrap-mode=forcefallback \
+            --default-library static --buildtype release --wrap-mode=default \
             -Dtests=false -Dinstalled_tests=false -Dintrospection=disabled -Dnls=disabled \
             -Dlibmount=disabled -Dselinux=disabled -Dxattr=false -Dman-pages=disabled \
             -Ddocumentation=false -Dglib_debug=disabled -Dsysprof=disabled && \
@@ -32,15 +44,6 @@ if [ ! -f "$PREFIX/lib/libglib-2.0.a" ]; then
         perl -i -pe "s|^prefix=.*|prefix=$PREFIX|" "$pc"
     done
 fi
-
-# --- zlib (SDK) ---------------------------------------------------------------
-cat > "$PREFIX/lib/pkgconfig/zlib.pc" <<EOF
-Name: zlib
-Description: iOS SDK zlib
-Version: 1.2.12
-Libs: -lz
-Cflags:
-EOF
 
 CROSS="$(meson_cross_file)"
 
