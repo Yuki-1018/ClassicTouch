@@ -57,6 +57,10 @@ prepare_common() {
     clone_pinned "$LIGHTTOUCH_URL" "$LIGHTTOUCH_REV" refs/LightTouch patches/lighttouch.patch
     clone_pinned "$QEMU_IOS_URL" "$QEMU_IOS_REV" refs/qemu-ios-blake patches/qemu-ios.patch
     clone_pinned "$DYNARMIC_URL" "$DYNARMIC_REV" build/dynarmic patches/dynarmic.patch
+    # Local oaknut modifications (wptr etc.) live in the submodule.
+    git -C build/dynarmic/externals/oaknut checkout -q -f -- .
+    git -C build/dynarmic/externals/oaknut apply "$ROOT/patches/dynarmic-oaknut.patch"
+    echo "applied patches/dynarmic-oaknut.patch"
     export DYNARMIC_SRC="$ROOT/build/dynarmic"
     decode_b64 engines/ios5s/native/ipsw/bootstrap/apt7-lib_0.7.25.3-16.tar.gz.b64
     decode_b64 engines/ios5s/native/gles/guest/prebuilt/OpenGLES-armv6-armv7.b64
