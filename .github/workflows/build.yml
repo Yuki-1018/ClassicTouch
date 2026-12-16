@@ -34,13 +34,21 @@ jobs:
           brew install meson ninja pkg-config boost ldid dpkg || true
           meson --version; ninja --version; ldid 2>&1 | head -1 || true
 
+      # Restore/save are split so the cache is saved even when the build
+      # fails (actions/cache only saves on success); otherwise every fix
+      # iteration rebuilds all deps from scratch. Stale-output safety is
+      # handled in scripts/ci.sh via a sysroot stamp, not by the cache key.
       - name: Cache build outputs
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             build/sysroot
             build/src
             build/dynarmic
+            build/qemu-ios
+            build/qemu-android
+            build/qemu-winrt
+            build/ios5s
             build/diagnose-cache
             refs/LightTouch/target
           key: ct-${{ runner.os }}-${{ hashFiles('scripts/*.sh', 'patches/*.patch', 'Resources/ios5s-catalog.json') }}
@@ -79,6 +87,22 @@ jobs:
             dist/ClassicTouch.ipa
             dist/ClassicTouch.tipa
           if-no-files-found: ignore
+
+      - name: Save cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/sysroot
+            build/src
+            build/dynarmic
+            build/qemu-ios
+            build/qemu-android
+            build/qemu-winrt
+            build/ios5s
+            build/diagnose-cache
+            refs/LightTouch/target
+          key: ct-${{ runner.os }}-${{ hashFiles('scripts/*.sh', 'patches/*.patch', 'Resources/ios5s-catalog.json') }}
 
       - name: Upload logs
         if: always()
