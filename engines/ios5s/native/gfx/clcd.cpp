@@ -379,8 +379,9 @@ struct ClcdClient : UserClient {
                 if (nOut) *nOut = outCap;
                 return kIOReturnSuccess;
             default:  // 0-2 (old surface API), 24 HDCP, 29 display area: unknown output layouts
-                fprintf(stderr, "[gfx] AppleCLCD UNIMPLEMENTED selector %u\n", sel);
-                return kIOReturnUnsupported;
+                fprintf(stderr, "[fail] gfx AppleCLCD selector %u -> ok(stub)\n", sel);
+                if (nOut) *nOut = 0;
+                return kIOReturnSuccess;
         }
     }
 };

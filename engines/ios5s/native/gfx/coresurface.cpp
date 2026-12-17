@@ -458,8 +458,8 @@ struct CoreSurfaceClient : UserClient {
                 if (sOut && nOut) { sOut[0] = 0; *nOut = 1; }
                 return kIOReturnSuccess;
             default:
-                fprintf(stderr, "[gfx] CoreSurface(v1) UNIMPLEMENTED selector %u (%u scalars, %zu bytes in, cap %zu)\n", sel, nIn, (size_t)stInSize, outCap);
-                return kIOReturnUnsupported;
+                fprintf(stderr, "[fail] gfx CoreSurface(v1) selector %u (%u scalars, %zu bytes in, cap %zu) -> ok(stub)\n", sel, nIn, (size_t)stInSize, outCap);
+                return kIOReturnSuccess;
         }
     }
 
@@ -653,8 +653,8 @@ struct CoreSurfaceClient : UserClient {
                 return kIOReturnSuccess;
             }
             default:
-                fprintf(stderr, "[gfx] IOCoreSurfaceRoot UNIMPLEMENTED selector %u (%u scalars, %zu bytes in, cap %zu)\n", sel, nIn, (size_t)stInSize, (size_t)outCap);
-                return kIOReturnUnsupported;
+                fprintf(stderr, "[fail] gfx IOCoreSurfaceRoot selector %u (%u scalars, %zu bytes in, cap %zu) -> ok(stub)\n", sel, nIn, (size_t)stInSize, (size_t)outCap);
+                return kIOReturnSuccess;
         }
     }
 };

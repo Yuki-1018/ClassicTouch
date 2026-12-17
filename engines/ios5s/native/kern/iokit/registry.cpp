@@ -1493,7 +1493,11 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
     Message& m = *mp;
     Req q(m);
     std::unique_ptr<Message> rep;
-    auto simple = [&](int32_t kr) { rep = Reply::error(m, kr); };
+    auto simple = [&](int32_t kr) {
+        if (kr) fprintf(stderr, "[fail] iokit [%d] id %d %s on %s -> 0x%x\n", sender.pid, m.id, k_.mig_name(m.id),
+                        target ? target->name.c_str() : it ? "iterator" : conn ? conn->service->name.c_str() : "main", (uint32_t)kr);
+        rep = Reply::error(m, kr);
+    };
     auto send = [](const PortRef& p) { if (!p) return Right{}; p->srights++; return Right{p, PORT_SEND}; };
     auto new_iter = [&](std::vector<Entry*> items) {
         auto i = std::make_shared<Iter>();
@@ -1856,8 +1860,8 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         conn->client->caller = caller;
         int kr = conn->client->externalMethod(selector, sin, nsin, bin.data(), bin.size(), sout, &nsout, bout.data(), &bout_size);
         conn->client->caller = nullptr;
-        if (k_.trace) fprintf(stderr, "[iokit] connect_method(%s, sel %u, %u scalars in, %zu bytes in) -> 0x%x, %u scalars, %zu bytes\n",
-                              conn->service->name.c_str(), selector, nsin, bin.size(), (uint32_t)kr, nsout, bout_size);
+        if (k_.trace || kr) fprintf(stderr, "[fail] iokit [%d] connect_method(%s, sel %u, %u scalars in, %zu bytes in) -> 0x%x, %u scalars, %zu bytes\n",
+                              sender.pid, conn->service->name.c_str(), selector, nsin, bin.size(), (uint32_t)kr, nsout, bout_size);
         if (kr) { simple(kr); break; }
         if (bout_size > bout.size()) bout_size = bout.size();
         Reply r(m); r.ndr(); r.u32(0);
@@ -1895,6 +1899,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         if (!conn || !conn->client) { simple(kIOReturnBadArgument); break; }
         uint32_t type = q.arg(0), addr = 0, size = 0;
         int kr = conn->client->mapMemory(type, &addr, &size);
+        if (kr) fprintf(stderr, "[fail] iokit [%d] map_memory(%s, type %u) -> 0x%x\n", sender.pid, conn->service->name.c_str(), type, (uint32_t)kr);
         if (kr) { simple(kr); break; }
         if (m.id == 2819) conn->mapped32[addr] = size;
         Reply r(m); r.ndr(); r.u32(0);

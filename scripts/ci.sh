@@ -297,7 +297,7 @@ PYEOF
     step diagnose-boot
     rm -rf build/diagnose/overlay build/diagnose/png && mkdir -p build/diagnose/overlay build/diagnose/png
     set +e
-    IOSUSER_JIT64_CACHE_MB=64 "$IOS_USER" \
+    IOSUSER_JIT64_CACHE_MB=64 IOSUSER_IOKIT_PID=123 IOSUSER_ECHO_STDERR=1 IOSUSER_ECHO_ASL=1 "$IOS_USER" \
         --profile "ios$DIAG_IOS:n51ap" \
         --root "$ROOT/build/diagnose-pkg/rootfs" \
         --devicetree "$ROOT/build/diagnose-pkg/DeviceTree.bin" \
@@ -366,6 +366,12 @@ for pat in ['ENOSYS','UNIMPLEMENTED','kIOReturnUnsupported','assertion','panic',
     errs[pat] = len(re.findall(pat, log, re.I))
 fields.append(('errwarn', ','.join(f'{k}={v}' for k,v in errs.items())))
 fields.append(('unimpl', ' | '.join(unimpl) or 'none'))
+fails = [re.sub(r'\s+', '_', l.strip())[:200] for l in lines if '[fail]' in l][-10:]
+fields.append(('fails', ' | '.join(fails) or 'none'))
+sig = [re.sub(r'\s+', '_', l.strip())[:200] for l in lines if '[sig]' in l][-4:]
+fields.append(('sig', ' | '.join(sig) or 'none'))
+iokit123 = [re.sub(r'\s+', '_', l.strip())[:160] for l in lines if l.startswith('[iokit] 123 ')][-8:]
+fields.append(('iokit123', ' | '.join(iokit123) or 'none'))
 fields.append(('stubs', ','.join(stubs) or 'none'))
 fields.append(('abrt', ' | '.join(abrt) or 'none'))
 fields.append(('abort_ctx', ' | '.join(ctx)))

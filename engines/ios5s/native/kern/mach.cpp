@@ -387,10 +387,13 @@ void Kernel::mach_trap(int num) {
         Entry* e = t.space.find(r0);
         uint32_t a[6] = {c.reg(2), c.reg(3), c.reg(4), c.reg(5), c.reg(6), c.reg(8)};
         ret = iokit::connect_trap(e && e->port ? e->port->kobj.get() : nullptr, c.reg(1), a);
-        if (ret == (int)0xe00002c7 || ret == (int)0xe00002c2) {   // no trap there (only AMC streams have one): as before
-            fprintf(stderr, "[mach] UNIMPLEMENTED trap -100 iokit_user_client_trap(0x%x, 0x%x, 0x%x) lr=0x%08x -> KERN_FAILURE\n", r0,
-                    c.reg(1), c.reg(2), c.reg(14));
-            ret = KERN_FAILURE;
+        if (ret == (int)0xe00002c7 || ret == (int)0xe00002c2) {   // no trap on this client: succeed zeroed
+            // Guests assert "Unimplemented" on kIOReturnUnsupported from a
+            // user-client trap; a zeroed success is the safer default and
+            // the log keeps the missing trap visible.
+            fprintf(stderr, "[fail] mach [%d] iokit_user_client_trap(0x%x, index %u, 0x%x) lr=0x%08x -> ok(stub)\n",
+                    t.pid, r0, c.reg(1), c.reg(2), c.reg(14));
+            ret = KERN_SUCCESS;
         }
         break;
     }
@@ -466,6 +469,9 @@ void Kernel::mach_trap(int num) {
         ret = KERN_FAILURE;
     }
     }
+    if (ret && t.pid == 123)
+        fprintf(stderr, "[fail] mach [%d] trap %d %s(0x%x, 0x%x, 0x%x) lr=0x%08x -> 0x%x\n", t.pid, num,
+                table.trap_names.count(num) ? table.trap_names.at(num) : "?", r0, c.reg(1), c.reg(2), c.reg(14), (uint32_t)ret);
     if (trace && num != -31 && num != -32) fprintf(stderr, "[mach] t%llu trap %d = 0x%x\n", (unsigned long long)thread().tid, num, ret);
     c.set_reg(0, (uint32_t)ret);
 }

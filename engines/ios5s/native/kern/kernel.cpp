@@ -1859,6 +1859,13 @@ void Kernel::bsd(int num, const uint32_t* a) {
         r = Ret::fail(ENOSYS);
     } else {
         r = it->second(*this, a);
+        // Failure-path trace for the display daemon: backboardd (pid 123)
+        // aborts on an "Unimplemented" guest assertion with no host
+        // UNIMPLEMENTED log (runs #29-#35), so record every failure
+        // response it receives, on every path.
+        if (r.err && task().pid == 123)
+            fprintf(stderr, "[fail] bsd [%d] %d %s(0x%x, 0x%x, 0x%x, 0x%x) lr=0x%08x -> errno=%d %s\n", task().pid, num,
+                    name_of(table.bsd_names, num), a[0], a[1], a[2], a[3], c.reg(14), r.err, strerror(r.err));
         if (trace)
             fprintf(stderr, "[bsd] %d/t%llu %s(0x%x, 0x%x, 0x%x, 0x%x) = %lld%s%s\n", task().pid, (unsigned long long)thread().tid,
                     name_of(table.bsd_names, num), a[0], a[1], a[2], a[3], (long long)r.val, r.err ? " errno=" : "",
