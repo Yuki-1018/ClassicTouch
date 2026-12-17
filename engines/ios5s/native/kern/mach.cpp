@@ -460,12 +460,6 @@ void Kernel::mach_trap(int num) {
         // does not MIG-fallback (run #36/#37 fails: -15/-18/-12/-31/-29).
         // Implement them; older profiles keep the MIG fallback below.
         if (!profile::ios10plus()) { ret = (int32_t)0x10000003; break; }
-        // Bisect (run #40 launchd abort): port traps keep pre-52f4165 failure
-        // for now; vm traps stay implemented. Log pid1 calls either way.
-        if (num <= -16 && num != -41 && num != -42 || num == -41 || num == -42) {
-            if (t.pid == 1) fprintf(stderr, "[krpc] 1 trap %d off (0x%x,0x%x,0x%x,0x%x) lr=0x%x\n", num, r0, c.reg(1), c.reg(2), c.reg(3), c.reg(14));
-            ret = (int32_t)0x10000003; break;
-        }
         auto arg = [&](int i) { return c.reg(i); };
         auto arg64 = [&](int i) { return c.is64() ? c.xreg(i) : (uint64_t)c.reg(i); };
         Task* tt = &t;
@@ -480,6 +474,15 @@ void Kernel::mach_trap(int num) {
             uint32_t addr = (flags & 1) ? 0 : (uint32_t)want & ~0xfffu;
             int err = 0; uint32_t where = 0;
             if (size == 0) {}
+            else if ((flags & 1) && num == -15 && arg64(3)) {  // vm_map mask: honour alignment, as MIG 4811
+                std::lock_guard<std::recursive_mutex> g(tt->mem->mu);
+                uint32_t pmask = tt->mem->is64 ? 0x3fffu : mem::kPageMask;
+                uint32_t align = (uint32_t)arg64(3) + 1 > pmask + 1 ? (uint32_t)arg64(3) + 1 : pmask + 1;
+                uint32_t len = (size + pmask) & ~pmask;
+                where = tt->mem->find_free(len + align, tt->mmap_hint);
+                if (where) { where = (where + align - 1) & ~(align - 1); tt->mem->map(where, len, 3); }
+                else err = 1;
+            }
             else if (!(flags & 1) && addr && !(flags & 0x4000)) where = map_fixed_if_free(*this, *tt, addr, size, err);
             else where = do_mmap(*tt, addr, size, 3, (flags & 1) ? 0x1002 : 0x1012, -1, 0, err);
             if (err) ret = KERN_NO_SPACE;
