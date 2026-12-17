@@ -32,12 +32,16 @@ bool extract_dmg(const std::string& dmg, const Keys& keys, const std::string& ou
         }
         std::vector<DmgPart> parts;
         DevPtr udif = cur ? open_udif(cur, &parts, &err) : nullptr;
-        if (!udif && cur && (hfs_probe(*cur, 0) || apfs_probe(*cur, 0))) { udif = cur; err.clear(); }   // a raw (read/write) image, no koly (iOS 12 root dmg is raw APFS)
+        uint64_t raw_base = 0;
+        if (!udif && cur) {   // raw image, no koly (iOS 12 root dmg): scan for APFS/HFS+ at block offsets
+            for (uint64_t off = 0; off <= (8ull << 20); off += 512)
+                if (apfs_probe(*cur, off) || hfs_probe(*cur, off)) { raw_base = off; udif = cur; err.clear(); break; }
+        }
         if (udif) {
             uint64_t base = ~0ull;
             bool is_apfs = false;
-            if (hfs_probe(*udif, 0)) base = 0;
-            else if (apfs_probe(*udif, 0)) { base = 0; is_apfs = true; }
+            if (hfs_probe(*udif, raw_base)) base = raw_base;
+            else if (apfs_probe(*udif, raw_base)) { base = raw_base; is_apfs = true; }
             else {
                 for (auto& p : parts) {
                     if (hfs_probe(*udif, p.first_byte)) { base = p.first_byte; break; }
@@ -50,6 +54,14 @@ bool extract_dmg(const std::string& dmg, const Keys& keys, const std::string& ou
             else ok = hfs_extract(udif, base, rootdir, outdir + "/rootfs.manifest.tsv", stats,
                                   [&](uint64_t d, uint64_t t) { return !progress || progress("decrypt+extract", d, t); }, &err);
         }
+    }
+    if (!ok) {   // surface image magic for opaque failures
+        DevPtr f = open_file(dmg, nullptr);
+        uint8_t h[64] = {0};
+        if (f) f->read(0, h, sizeof h);
+        fprintf(stderr, "extract_dmg head:");
+        for (int i = 0; i < 32; i++) fprintf(stderr, " %02x", h[i]);
+        fprintf(stderr, "\n");
     }
     if (!ok && perr) *perr = err.empty() ? "extract failed" : err;
     return ok;
