@@ -373,22 +373,34 @@ try:
             gpu.append(here + ':' + ','.join('%s=%s' % (k, v[:24].hex() if any(c<32 or c>126 for c in v.rstrip(b'\0')) else v.rstrip(b'\0').decode('utf-8','replace')) for k, v in props.items()))
         for _ in range(nc): node(here)
     node('')
-    fields.append(('dtgpu', ' | '.join(gpu)[:900] or 'none'))
+    fields.append(('dtgpu', ' | '.join(gpu)[:350] or 'none'))
     pers = []
-    for ip in sorted(glob.glob('build/diagnose-pkg/rootfs/System/Library/Extensions/AGX*.bundle/Info.plist') + glob.glob('build/diagnose-pkg/rootfs/System/Library/Extensions/IOAccelerator*.bundle/Info.plist')):
+    extdir='build/diagnose-pkg/rootfs/System/Library/Extensions'
+    pers.append('EXT=' + (','.join(sorted(os.listdir(extdir))[:40]) if os.path.isdir(extdir) else 'nodir'))
+    hits=[]
+    for root,dirs,files in os.walk('build/diagnose-pkg/rootfs/System/Library'):
+        for n in dirs+files:
+            ln=n.lower()
+            if 'agx' in ln or 'ioaccelerator' in ln or 'metalplugin' in ln:
+                hits.append(os.path.join(root,n).split('rootfs/')[-1])
+        if len(hits)>60: break
+    pers.append('FILES=' + ','.join(sorted(set(hits))[:40]))
+    for ip in sorted(glob.glob('build/diagnose-pkg/rootfs/System/Library/Extensions/AGX*.bundle/Info.plist') + glob.glob('build/diagnose-pkg/rootfs/System/Library/Extensions/IOAccelerator*.bundle/Info.plist') + glob.glob('build/diagnose-pkg/rootfs/System/Library/Extensions/*.kext/Contents/Info.plist')):
         try:
             pl = plistlib.load(open(ip,'rb'))
             for k, v in (pl.get('IOKitPersonalities') or {}).items():
                 pers.append(ip.split('/')[-2] + '/' + k + ':' + ','.join('%s=%s' % (kk, vv) for kk, vv in v.items() if isinstance(vv, (str,int,bool))))
         except Exception as e:
             pers.append(ip + ':ERR' + str(e)[:60])
-    fields.append(('agxpers', ' | '.join(pers)[:1200] or 'none'))
+    fields.append(('agxpers', ' | '.join(pers)[:900] or 'none'))
     cand = [b'BaseAddressAlignmentRequirement', b'MetalPluginName', b'MetalPluginClassName', b'IOAcceleratorClassName', b'gpu-family', b'GPUConfigurationVariable', b'AGXParameterBufferMaxSize', b'IOGLBundleName', b'IOGLESMetalBundleName', b'IOGLMetalBundleName', b'IOUserClientClass', b'AGXAcceleratorG7', b'AGXMetalG7', b'AGXG7Device', b'IOAcceleratorES', b'PerformanceStatistics', b'IOReportLegend']
     cache = b''
     for cp in glob.glob('build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64*'):
         if not cp.endswith('.map'):
             cache += open(cp,'rb').read()
     fields.append(('dyldstr', ','.join(c.decode() + ('=Y' if c in cache else '=N') for c in cand) + ' cacheMB=%d' % (len(cache)//1048576)))
+    agxstr=sorted(set(m.decode() for m in re.findall(rb'[A-Za-z0-9_./-]*AGX[A-Za-z0-9_./-]*', cache) if 3<len(m)<60))
+    fields.append(('agxstr', ','.join(agxstr)[:1200] or 'none'))
 except Exception as e:
     fields.append(('evidence_err', str(e)[:200]))
 missing = sorted(set(re.findall(r'get_matching_services? (?:<dict>.*?<string>([A-Za-z0-9_.-]+)</string>|([A-Za-z0-9_.-]+)) -> 0', log)[0:0] + [a or b for a,b in re.findall(r'get_matching_services? (?:<dict>.*?<string>([A-Za-z0-9_.-]+)</string>|([A-Za-z0-9_.-]+)) -> 0', log)]))
