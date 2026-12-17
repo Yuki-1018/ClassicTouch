@@ -9,12 +9,11 @@
 
 // GL bridge (native/gles): a written surface makes bound surface textures compare their memory
 // again. Weak: absent when the core is built without the bridge (IOS_USER_GLES=OFF).
-#if defined(__APPLE__)
-extern "C" void gles_ios_surface_written(void) __attribute__((weak_import));
-#else
-extern "C" void gles_ios_surface_written(void) __attribute__((weak));
-#endif
-static inline void surfaceWritten() { if (gles_ios_surface_written) gles_ios_surface_written(); }
+// Weak definition (same pattern as host/perf.cpp): the GL host defines the
+// strong one when linked in; this no-op keeps GLES=OFF builds linking,
+// including on Mach-O where a weak declaration alone does not.
+extern "C" __attribute__((weak)) void gles_ios_surface_written(void) {}
+static inline void surfaceWritten() { gles_ios_surface_written(); }
 
 namespace gfx {
 namespace {
