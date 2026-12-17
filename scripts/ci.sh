@@ -354,7 +354,8 @@ missing = sorted(set(re.findall(r'get_matching_services? (?:<dict>.*?<string>([A
 lines = log.strip().splitlines()
 tail = [re.sub(r'\s+', '_', l.strip())[:160] for l in lines[-6:]]
 ai = max([i for i,l in enumerate(lines) if 'assertion' in l.lower() or 'terminating' in l.lower()] or [len(lines)-1])
-ctx = [re.sub(r'\s+', '_', l.strip())[:150] for l in lines[max(0,ai-24):ai+2]]
+ctxlines = [l for l in lines[:ai+2] if '[krpc]' not in l and '[vfs]' not in l]
+ctx = [re.sub(r'\s+', '_', l.strip())[:150] for l in ctxlines[-22:]]
 fields.append(('missing_svc', ','.join(missing) if missing else 'none'))
 missing_prop = sorted(set(re.findall(r'get_property\(([^)]+)\) -> not found', log)))
 fields.append(('missing_prop', ','.join(missing_prop) if missing_prop else 'none'))
@@ -375,7 +376,7 @@ fields.append(('iokit123', ' | '.join(iokit123) or 'none'))
 fields.append(('stubs', ','.join(stubs) or 'none'))
 fields.append(('abrt', ' | '.join(abrt) or 'none'))
 fields.append(('abort_ctx', ' | '.join(ctx)))
-krpc = [re.sub(r'\s+', '_', l.strip())[:170] for l in lines if '[krpc]' in l][-14:]
+krpc = []
 prop = [re.sub(r'\s+', '_', l.strip())[:170] for l in lines if 'get_property' in l][-8:]
 fields.append(('prop', ' | '.join(prop) or 'none'))
 svc = [re.sub(r'\s+', '_', l.strip())[:170] for l in lines if 'service_open_extended' in l or '[agx]' in l or 'AGX' in l or 'Accelerator' in l][-16:]
