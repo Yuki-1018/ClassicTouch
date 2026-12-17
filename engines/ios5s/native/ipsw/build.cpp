@@ -85,8 +85,13 @@ BuildResult build_root(const BuildOptions& o) {
     if (auto* e = zip.find("BuildManifest.plist")) {
         if (zip.read_all(*e, &raw, &err)) {
             std::string x(raw.begin(), raw.end());
-            size_t k = x.find("<key>OS</key>");
+            // "<key>OS</key>" also appears in Info/VariantContents before the
+            // Manifest dict; taking the next Path from there yields the
+            // AppleLogo im4p, not the root dmg. Anchor at Manifest first.
+            size_t m = x.find("<key>Manifest</key>");
+            size_t k = m == std::string::npos ? std::string::npos : x.find("<key>OS</key>", m);
             if (k != std::string::npos) os_dmg = plist_after(x, k, "Path");
+            if (os_dmg.size() < 4 || os_dmg.compare(os_dmg.size() - 4, 4, ".dmg") != 0) os_dmg.clear();
         }
     }
     if (os_dmg.empty())
