@@ -158,7 +158,6 @@ int32_t vm_protect_range(Task& tt, uint64_t start, uint64_t size, bool set_max, 
 // mach_port_* helpers (xnu ipc_port_translate_receive): the entry for a receive right, or null
 // with `kr` = INVALID_RIGHT (NULL/DEAD name, or not a receive right) / INVALID_NAME (absent).
 inline bool name_valid(uint32_t n) { return n != NAME_NULL && n != NAME_DEAD; }
-static int32_t insert_at(Kernel& k, Task& t, uint32_t name, Right r);
 Entry* translate_receive(Task& t, uint32_t name, int32_t& kr) {
     kr = KERN_INVALID_RIGHT;
     if (!name_valid(name)) return nullptr;
@@ -209,6 +208,7 @@ uint32_t map_fixed_if_free(Kernel& k, Task& tt, uint32_t addr, uint32_t size, in
 }
 
 }  // namespace
+static int32_t insert_at(Kernel& k, Task& t, uint32_t name, Right r);
 
 std::shared_ptr<KObject> make_host_kobject(Kernel&, bool priv) { return std::make_shared<HostObj>(priv); }
 std::shared_ptr<KObject> make_task_kobject(Kernel&, Task* t) { return std::make_shared<TaskObj>(t); }
