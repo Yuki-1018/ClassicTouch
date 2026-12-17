@@ -486,7 +486,19 @@ void registerUserClients(std::shared_ptr<Gfx> g) {
     kern::iokit::register_service("AppleM2ScalerCSCDriver", {"AppleM2ScalerCSCDriver"}, "<dict></dict>");
     register_user_client("AppleM2ScalerCSCDriver", [g](const std::string&, uint32_t) { return std::make_unique<AccelClient>(g); });
     if (profile::dev().touch_id) {   // iPhone 5s (A7): backboardd requires AGXAccelerator
-        kern::iokit::register_service("AGXAccelerator", {"AGXAccelerator", "IOAccelerator"}, "<dict></dict>");
+        // Run #25: service found, then backboardd aborted on missing
+        // "BaseAddressAlignmentRequirement" property. Publish the
+        // alignment/capability properties CoreAnimation/Metal probe for.
+        kern::iokit::register_service("AGXAccelerator", {"AGXAccelerator", "IOAccelerator"},
+            "<dict>"
+            "<key>BaseAddressAlignmentRequirement</key><integer size=\"64\">4096</integer>"
+            "<key>IOClass</key><string>AGXAccelerator</string>"
+            "<key>CFBundleIdentifier</key><string>com.apple.AGXG7</string>"
+            "<key>model</key><string>Apple A7 GPU</string>"
+            "<key>gpu-core-count</key><integer size=\"32\">4</integer>"
+            "<key>MetalPluginName</key><string>AGXMetalG7</string>"
+            "<key>MetalPluginClassName</key><string>AGXG7Device</string>"
+            "</dict>");
         register_user_client("AGXAccelerator", [](const std::string&, uint32_t) { return std::make_unique<AgxClient>(); });
     }
 }

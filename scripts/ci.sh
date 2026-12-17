@@ -328,6 +328,8 @@ fields = [
 missing = sorted(set(re.findall(r'get_matching_services? ([A-Za-z0-9_.-]+) -> 0', log)))
 tail = [re.sub(r'\s+', '_', l.strip())[:140] for l in log.strip().splitlines()[-4:]]
 fields.append(('missing_svc', ','.join(missing) if missing else 'none'))
+missing_prop = sorted(set(re.findall(r'get_property\(([^)]+)\) -> not found', log)))
+fields.append(('missing_prop', ','.join(missing_prop) if missing_prop else 'none'))
 fields.append(('tail', ' | '.join(tail)))
 print('::notice::DIAG ' + ' '.join('%s=%s' % kv for kv in fields))
 PYEOF
