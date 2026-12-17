@@ -3,7 +3,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(purplish_ipsw CXX OBJCXX)
 set(CMAKE_CXX_STANDARD 17)
-add_library(purplish_ipsw STATIC zip.cpp crypt.cpp udif.cpp hfsplus.cpp build.cpp http_dev.mm package.mm jailbreak.cpp)
+add_library(purplish_ipsw STATIC zip.cpp crypt.cpp udif.cpp hfsplus.cpp apfs.cpp build.cpp http_dev.mm package.mm jailbreak.cpp)
 target_include_directories(purplish_ipsw PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(purplish_ipsw PUBLIC z bz2 "-framework Foundation")
 add_executable(ipsw2root tool.cpp)
