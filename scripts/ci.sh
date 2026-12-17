@@ -96,6 +96,8 @@ prepare_diagnose_refs() {
     git -C build/dynarmic/externals/oaknut apply "$ROOT/patches/dynarmic-oaknut.patch"
     echo "applied patches/dynarmic-oaknut.patch"
     export DYNARMIC_SRC="$ROOT/build/dynarmic"
+    # ipsw/jailbreak.cpp #embeds this; prepare_common decodes it for build.
+    decode_b64 engines/ios5s/native/ipsw/bootstrap/apt7-lib_0.7.25.3-16.tar.gz.b64
 }
 
 prepare_toolchain() {
