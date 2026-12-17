@@ -477,12 +477,12 @@ void Kernel::mach_trap(int num) {
             else if (!(flags & 1) && addr && !(flags & 0x4000)) where = map_fixed_if_free(*this, *tt, addr, size, err);
             else where = do_mmap(*tt, addr, size, 3, (flags & 1) ? 0x1002 : 0x1012, -1, 0, err);
             if (err) ret = KERN_NO_SPACE;
-            else { uint64_t v = where; mem().write(ptr, &v, 8); }
+            else { uint64_t v = abi64::out(*tt->mem, where); mem().write(ptr, &v, 8); }  // window bias, as MIG 104800; raw offset faults (run #39 launchd bad_write 0x454008)
             break; }
         case -11: { uint32_t st = 0; if (arg(3)) mem().write(arg(3), &st, 4); break; }  // purgable_control
-        case -12: { uint32_t a = (uint32_t)arg64(1), sz = (uint32_t)arg64(2);
+        case -12: { uint32_t a = (uint32_t)abi64::win(arg64(1)), sz = (uint32_t)arg64(2);
             if (sz) { check_stack_unmap(*tt, a, sz, "vm_deallocate"); tt->mem->unmap(a, sz); invalidate(*tt, a, sz, Inval::VmDealloc); } break; }
-        case -14: ret = vm_protect_range(*tt, arg64(1), arg64(2), arg(3) != 0, arg(4)); break;
+        case -14: ret = vm_protect_range(*tt, abi64::win(arg64(1)), arg64(2), arg(3) != 0, arg(4)); break;
         case -16: { uint32_t name = 0; ret = ipc.allocate(*tt, arg(1), name); if (!ret && arg(2)) mem().w32(arg(2), name); break; }
         case -17: if (tt->space.find(arg(1))) ipc.drop_entry(*tt, arg(1)); break;  // port_destroy
         case -18: { uint32_t name = arg(1); Entry* e = tt->space.find(name);
@@ -490,6 +490,7 @@ void Kernel::mach_trap(int num) {
             else if (e->type & TYPE_SEND_ONCE) ret = ipc.mod_refs(*tt, name, RIGHT_SEND_ONCE, -1);
             else if (e->type & TYPE_DEAD_NAME) ret = ipc.mod_refs(*tt, name, RIGHT_DEAD_NAME, -1);
             else if (e->type & TYPE_SEND) ret = ipc.mod_refs(*tt, name, RIGHT_SEND, -1);
+            else if (e->type & TYPE_RECEIVE) ret = ipc.mod_refs(*tt, name, RIGHT_RECEIVE, -1);
             else ret = KERN_INVALID_RIGHT; break; }
         case -19: ret = ipc.mod_refs(*tt, arg(1), arg(2), (int32_t)arg(3)); break;
         case -24: {  // port_construct(target, options*, context, *name)
@@ -507,7 +508,11 @@ void Kernel::mach_trap(int num) {
                      if (!ret) ret = ipc.mod_refs(*tt, arg(1), RIGHT_RECEIVE, -1); } break; }
         case -41: case -42: { int32_t kr; Entry* e = translate_receive(*tt, arg(1), kr); ret = kr;
             if (e) e->port->context = num == -41 ? arg64(2) : 0; break; }
-        default: break;  // -13/-20/-21/-22/-23/-40/-76: success no-op
+        case -21: {  // port_insert_right(target, name, poly_name, poly)
+            Right sr; ret = ipc.copyin(*tt, arg(2), (uint8_t)arg(3), sr);
+            if (!ret) ret = insert_at(*this, *tt, arg(1), std::move(sr));
+            break; }
+        default: ret = (int32_t)0x10000003; break;  // -13/-20/-22/-23/-40/-76: as before 52f4165 (caller MIG-fallbacks); success no-op broke invariants
         }
         break;
     }

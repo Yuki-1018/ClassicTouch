@@ -247,12 +247,12 @@ Ret sys_mac_syscall_log(Kernel& k, const uint32_t* a) {
             }
         }
     }
-    // Permissive: no MAC policy is enforced, so every policy/call succeeds
-    // (run #37: hashed policy name 0xa94b7ebb call 16 -> ENOSYS). Sandbox
-    // check result fields were written above when recognizable.
-    ok = true;
-    if (a[1] != 2 && n++ < 60) fprintf(stderr, "[bsd] [%d] __mac_syscall(\"%s\", %u, 0x%x) -> ok\n", k.task().pid, pol.c_str(), a[1], a[2]);
-    return Ret::ok(0);
+    // Unknown policy/call still fails ENOSYS (a 0 would read as a verdict on
+    // an untouched result field). Exception: run #37's hashed policy name
+    // (0xa94b7ebb, not a readable string) call 16 -> accept.
+    if (!ok && pol.empty() && a[1] == 16) ok = true;
+    if (a[1] != 2 && n++ < 60) fprintf(stderr, "[bsd] [%d] __mac_syscall(\"%s\", %u, 0x%x) -> %s\n", k.task().pid, pol.c_str(), a[1], a[2], ok ? "ok" : "ENOSYS");
+    return ok ? Ret::ok(0) : Ret::fail(78);
 }
 // fsctl: no filesystem controls here.
 Ret sys_fsctl_enotty(Kernel&, const uint32_t*) { return Ret::fail(25); }
