@@ -167,9 +167,14 @@ do_diagnose() {
         -DIOS_USER_SOFTMEM=ON -DIOS_USER_GLES=OFF -DIOS_USER_EMBEDDED_DYLIB=OFF \
         -DIOS_USER_DUAL_MAP=OFF -DIOS_USER_MAPJIT_AUTO=OFF -DIOS_USER_GUEST_VD=OFF \
         -DIOS_USER_ROOTCA=OFF -DIOS_USER_HOST_APP=OFF
-    ninja -C build/diagnose-harness -j"$JOBS" ios-user ipsw2root
+    ninja -C build/diagnose-harness -j"$JOBS" ios-user
+    # ipsw2root is a standalone cmake project (native/ipsw), not a target
+    # of the ios-user build.
+    cmake -G Ninja -S engines/ios5s/native/ipsw -B build/diagnose-ipsw2root \
+        -DCMAKE_BUILD_TYPE=Release
+    ninja -C build/diagnose-ipsw2root -j"$JOBS" ipsw2root
     IOS_USER="$(find build/diagnose-harness -name ios-user -type f | head -1)"
-    IPSW2ROOT="$(find build/diagnose-harness -name ipsw2root -type f | head -1)"
+    IPSW2ROOT="$(find build/diagnose-ipsw2root -name ipsw2root -type f | head -1)"
     echo "ios-user=$IOS_USER ipsw2root=$IPSW2ROOT"
 
     step diagnose-ipsw
