@@ -895,7 +895,7 @@ ValueRef fallback_property(const std::string& name, const Entry* target = nullpt
     if (name == "enable-remap-mode" || name == "enable-rolld-dev1") return Value::boolean(false);
     if (name == "boot-ios-diagnostics") return Value::boolean(false);
     if (name == "sepfw-loaded") return Value::n(1);   // seputil rejects a boolean here ("Incorrect sepfw-loaded entry value type")
-    if (name == "BaseAddressAlignmentRequirement") return Value::n(4096, 64);
+    if (name == "BaseAddressAlignmentRequirement") return Value::n(16384, 64);  // arm64 16K page
     if (profile::ios10plus()) {
         // run #37: many missing properties (IOReportLegend etc.) and guests
         // assert on absence. Typed-by-name plausible default for anything.
@@ -1515,7 +1515,7 @@ std::vector<Entry*> Registry::match(const Value& m) {
         e->props.kind = Value::Dict;
         e->set("IOClass", Value::s(nm));
         e->set("IOReportLegendPublic", Value::boolean(true));
-        e->set("BaseAddressAlignmentRequirement", Value::n(4096, 64));
+        e->set("BaseAddressAlignmentRequirement", Value::n(16384, 64));
         for (const char* k : kBsdKeys)
             if (const Value* want = m.get(k)) e->set(k, std::make_shared<Value>(*want));
         if (prop) for (auto& [k, v] : prop->dict) e->set(k, std::make_shared<Value>(*v));

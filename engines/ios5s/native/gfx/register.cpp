@@ -491,7 +491,7 @@ void registerUserClients(std::shared_ptr<Gfx> g) {
         // alignment/capability properties CoreAnimation/Metal probe for.
         kern::iokit::register_service("AGXAccelerator", {"AGXAccelerator", "IOAccelerator"},
             "<dict>"
-            "<key>BaseAddressAlignmentRequirement</key><integer size=\"64\">4096</integer>"
+            "<key>BaseAddressAlignmentRequirement</key><integer size=\"64\">16384</integer>"
             "<key>IOClass</key><string>AGXAccelerator</string>"
             "<key>CFBundleIdentifier</key><string>com.apple.AGXG7</string>"
             "<key>model</key><string>Apple A7 GPU</string>"
@@ -504,7 +504,7 @@ void registerUserClients(std::shared_ptr<Gfx> g) {
         // the assertion. OpenGL ES accelerator service (A7): same stub.
         kern::iokit::register_service("IOAcceleratorES", {"IOAcceleratorES", "IOAccelerator"},
             "<dict>"
-            "<key>BaseAddressAlignmentRequirement</key><integer size=\"64\">4096</integer>"
+            "<key>BaseAddressAlignmentRequirement</key><integer size=\"64\">16384</integer>"
             "<key>IOClass</key><string>IOAcceleratorES</string>"
             "<key>model</key><string>Apple A7 GPU</string>"
             "</dict>");

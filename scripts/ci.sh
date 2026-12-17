@@ -378,6 +378,8 @@ fields.append(('abort_ctx', ' | '.join(ctx)))
 krpc = [re.sub(r'\s+', '_', l.strip())[:170] for l in lines if '[krpc]' in l][-14:]
 prop = [re.sub(r'\s+', '_', l.strip())[:170] for l in lines if 'get_property' in l][-8:]
 fields.append(('prop', ' | '.join(prop) or 'none'))
+svc = [re.sub(r'\s+', '_', l.strip())[:170] for l in lines if 'service_open_extended' in l or '[agx]' in l][-12:]
+fields.append(('svcopen', ' | '.join(svc) or 'none'))
 fields.append(('krpc', ' | '.join(krpc) or 'none'))
 fields.append(('tail', ' | '.join(tail)))
 print('::notice::DIAG ' + ' '.join('%s=%s' % kv for kv in fields))
