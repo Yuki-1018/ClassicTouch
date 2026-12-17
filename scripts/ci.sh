@@ -198,8 +198,28 @@ EOF
     echo "$IPSW_SHA1  $IPSW" | { shasum -a 1 -c - 2>/dev/null || sha1sum -c -; }
 
     step diagnose-extract
+    # Surface IPSW contents: extract failures are otherwise opaque here.
+    python3 - "$IPSW" <<'PYEOF' | head -12 | while IFS= read -r l; do echo "::notice::DIAG ipsw $l"; done || true
+import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+for i in sorted(z.infolist(), key=lambda x: -x.file_size)[:12]:
+    print(i.file_size, i.compress_type, i.filename)
+PYEOF
     if [ ! -d build/diagnose-cache/pkg/rootfs ]; then
-        "$IPSW2ROOT" "$IPSW" build/diagnose-cache/pkg --board n51ap
+        "$IPSW2ROOT" "$IPSW" build/diagnose-cache/pkg --board n51ap --keep-dmg || {
+            ls -la build/diagnose-cache/pkg/.tmp 2>/dev/null || true
+            python3 - <<'PYEOF' || true
+import os
+p = 'build/diagnose-cache/pkg/.tmp/root.dmg'
+if os.path.exists(p):
+    with open(p, 'rb') as f:
+        head = f.read(64)
+        f.seek(max(0, os.path.getsize(p) - 512))
+        tail = f.read(512)
+    print('::notice::DIAG root.dmg size=%d head=%s tail512_head=%s' % (os.path.getsize(p), head[:16].hex(), tail[:16].hex()))
+PYEOF
+            exit 1
+        }
     fi
     ls build/diagnose-cache/pkg
 
