@@ -844,7 +844,19 @@ ValueRef parse_xml(const std::string& text) { Parser p(text); return p.value(); 
 // lack (run #27 missing_prop list). Guests probe these and some abort on
 // absence (backboardd/AGX); returning a plausible typed default is safer
 // than kIOReturnNotFound. Only consulted when the entry has no such key.
-ValueRef fallback_property(const std::string& name) {
+ValueRef fallback_property(const std::string& name, const Entry* target = nullptr) {
+    if (name == "IORegistryEntryPropertyKeys") {
+        auto v = std::make_shared<Value>(); v->kind = Value::Array;
+        if (target) for (auto& kv : target->props.dict) v->array.push_back(Value::s(kv.first));
+        return v;
+    }
+    if (name == "OSKernelCPUSubtype") return Value::n(1);   // CPU_SUBTYPE_ARM64_V8-ish (A7)
+    if (name == "IOName") return Value::s(target ? target->name : std::string());
+    if (name == "IOMatchCategory") return Value::s("IODefaultMatchCategory");
+    if (name == "IOProbeScore") return Value::n(0);
+    if (name == "IORegistryEntryID") return Value::n(target ? target->id : 0, 64);
+    if (name == "IOUserClientClass") return Value::s("");
+    if (name == "IOProviderClass") return Value::s("IOService");
     auto dict = [] { auto v = std::make_shared<Value>(); v->kind = Value::Dict; return v; };
     if (name == "DisplayAttributes") { auto v = dict(); v->dict.push_back({"Width", Value::n(640)}); v->dict.push_back({"Height", Value::n(1136)}); return v; }
     if (name == "DisplayContainerID") return Value::n(0);
@@ -1553,7 +1565,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         std::string name = q.cstr(0);
         const Value* v = target ? target->props.get(name) : nullptr;
         ValueRef fb;
-        if (!v && (fb = fallback_property(name))) v = fb.get();
+        if (!v && (fb = fallback_property(name, target))) v = fb.get();
         if (k_.trace || !v) fprintf(stderr, "[iokit] get_property(%s, \"%s\") -> %s\n", target ? target->name.c_str() : "?", name.c_str(), v ? "ok" : "not found");
         if (!v) { simple(kIOReturnNotFound); break; }
         ool_value(*v);
@@ -1574,7 +1586,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
                 if ((v = e->props.get(name))) break;
         }
         ValueRef fb;
-        if (!v && (fb = fallback_property(name))) v = fb.get();
+        if (!v && (fb = fallback_property(name, target))) v = fb.get();
         if (k_.trace || !v) fprintf(stderr, "[iokit] get_property_recursively(%s, \"%s\") -> %s\n", target ? target->name.c_str() : "?", name.c_str(), v ? "ok" : "not found");
         if (!v) { simple(kIOReturnNotFound); break; }
         ool_value(*v);
