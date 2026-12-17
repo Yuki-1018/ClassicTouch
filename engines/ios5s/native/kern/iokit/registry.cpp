@@ -894,7 +894,7 @@ ValueRef fallback_property(const std::string& name, const Entry* target = nullpt
     if (name == "home-button-type") return Value::n(1);
     if (name == "enable-remap-mode" || name == "enable-rolld-dev1") return Value::boolean(false);
     if (name == "boot-ios-diagnostics") return Value::boolean(false);
-    if (name == "sepfw-loaded") return Value::boolean(true);
+    if (name == "sepfw-loaded") return Value::n(1);   // seputil rejects a boolean here ("Incorrect sepfw-loaded entry value type")
     if (name == "BaseAddressAlignmentRequirement") return Value::n(4096, 64);
     return nullptr;
 }
@@ -1231,6 +1231,7 @@ void Registry::load_device_tree(const std::string& path) {
         clcd->set("IOMFBDisplayRefresh", Value::n(60));
         clcd->set("IOMFBMaxSrcPixels", Value::n((uint64_t)profile::dev().screen_w * profile::dev().screen_h));
         clcd->set("W40a_Blending_OK", Value::boolean(true));
+        clcd->set("backlight-control", Value::boolean(true));
     }
     pe->children.push_back(std::move(clcd));
     auto cs = std::make_unique<Entry>();
@@ -1240,6 +1241,36 @@ void Registry::load_device_tree(const std::string& path) {
     cs->id = next_id_++;
     cs->user_client = "IOCoreSurfaceRootUserClient";
     root_->children.push_back(std::move(cs));
+    // Services iOS 10-12 daemons look up at boot and assert on absence
+    // (run #35: AppleDiagnosticDataAccess lookup -> 0 immediately before
+    // the "Unimplemented" assertion; also AppleWirelessDisplay,
+    // AppleADBE1, ApplePearlSEPDriver, ApplePPM, IOSerialBSDClient).
+    // Publish stub entries; opens fall through to StubClient (zeroed ok).
+    if (profile::ios10plus()) {
+        auto add_stub = [&](const char* name) {
+            auto e = std::make_unique<Entry>();
+            e->parent = pe;
+            e->name = name;
+            e->classes = chain({name});
+            e->id = next_id_++;
+            e->props.kind = Value::Dict;
+            e->set("IOClass", Value::s(name));
+            e->set("IOReportLegendPublic", Value::boolean(true));
+            e->user_client = std::string(name) + "UserClient";
+            pe->children.push_back(std::move(e));
+            return pe->children.back().get();
+        };
+        add_stub("AppleDiagnosticDataAccess");
+        add_stub("AppleDiagnosticDataAccessReadOnly");
+        add_stub("AppleWirelessDisplay");
+        add_stub("AppleADBE1");
+        add_stub("ApplePearlSEPDriver");
+        add_stub("ApplePPM");
+        for (const char* t : {"IOModemSerialStream", "IORS232SerialStream"}) {
+            Entry* e = add_stub("IOSerialBSDClient");
+            e->set("IOSerialBSDClientType", Value::s(t));
+        }
+    }
     // Power management root (IOPower:/IOPowerConnection/IOPMrootDomain). IORegisterForSystemPower
     // opens it and asks for interest notifications; PersistentConnection (locationd, SpringBoard)
     // asserts if that fails.
