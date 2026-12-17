@@ -13,6 +13,18 @@
 #            diagnosed), but harness/IPSW/extraction failures do.
 set -euo pipefail
 MODE="${1:-build}"
+# Speed: the workflow maps a [diagnose] commit to MODE=both, which rebuilds
+# all engines + IPA (~20 min) before diagnosing. A [diagnose] commit only
+# wants the boot test; [both] in the message opts back into the full build.
+# Manual dispatch with mode=both has no [diagnose] head commit, so it is
+# unaffected. This keeps the workflow file unchanged.
+if [ "$MODE" = both ]; then
+    HEAD_MSG="$(git log -1 --format=%B 2>/dev/null || true)"
+    case "$HEAD_MSG" in
+        *"[both]"*) ;;
+        *"[diagnose]"*) MODE=diagnose; echo "MODE downgraded both->diagnose ([diagnose] commit; add [both] for full build)" ;;
+    esac
+fi
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 export JOBS="${JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)}"
@@ -32,6 +44,15 @@ DYNARMIC_REV="a46601580d5512d324104f985b5f0209dc980ddc"
 
 clone_pinned() { # url rev dir patch?
     local url="$1" rev="$2" dir="$3" patch="${4:-}"
+    # Skip fetch/checkout/clean when the cached tree already is rev+patch.
+    # The stamp hashes rev and patch contents, so any change redoes it.
+    local stamp=""
+    stamp="$( { echo "$rev"; cat "$patch" 2>/dev/null; } | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1 )"
+    if [ -d "$dir/.git" ] && [ "$(cat "$dir/.ci-clone-stamp" 2>/dev/null)" = "$stamp" ] \
+        && [ "$(git -C "$dir" rev-parse HEAD 2>/dev/null)" = "$rev" ]; then
+        echo "$dir @ cached $(git -C "$dir" rev-parse --short HEAD) (stamp OK)"
+        return 0
+    fi
     if [ ! -d "$dir/.git" ]; then
         rm -rf "$dir"
         git clone -q --filter=blob:none "$url" "$dir"
@@ -44,6 +65,7 @@ clone_pinned() { # url rev dir patch?
         git -C "$dir" apply "$ROOT/$patch"
         echo "applied $patch to $dir"
     fi
+    echo "$stamp" > "$dir/.ci-clone-stamp"
     echo "$dir @ $(git -C "$dir" rev-parse --short HEAD)"
 }
 
@@ -64,6 +86,16 @@ prepare_common() {
     export DYNARMIC_SRC="$ROOT/build/dynarmic"
     decode_b64 engines/ios5s/native/ipsw/bootstrap/apt7-lib_0.7.25.3-16.tar.gz.b64
     decode_b64 engines/ios5s/native/gles/guest/prebuilt/OpenGLES-armv6-armv7.b64
+}
+
+# Diagnose needs only dynarmic (host harness), not LightTouch/qemu-ios.
+prepare_diagnose_refs() {
+    step refs
+    clone_pinned "$DYNARMIC_URL" "$DYNARMIC_REV" build/dynarmic patches/dynarmic.patch
+    git -C build/dynarmic/externals/oaknut checkout -q -f -- .
+    git -C build/dynarmic/externals/oaknut apply "$ROOT/patches/dynarmic-oaknut.patch"
+    echo "applied patches/dynarmic-oaknut.patch"
+    export DYNARMIC_SRC="$ROOT/build/dynarmic"
 }
 
 prepare_toolchain() {
@@ -142,7 +174,7 @@ do_build() {
 }
 
 do_diagnose() {
-    prepare_common
+    prepare_diagnose_refs
     step diagnose-build
     # Host build: in both mode do_build exported the iOS cross env
     # (CC=clang -target arm64-apple-ios...), which breaks dynarmic's mig
@@ -161,24 +193,38 @@ do_diagnose() {
         unset CC CXX AR RANLIB STRIP NM LIPO || true
     fi
     # Host harness: same engine code, native build (macOS arm64 on Actions).
-    # Never reuse cached harness objects: cache restore can leave object
-    # mtimes newer than the checked-out sources, so ninja would skip
-    # recompiling changed files and link stale objects.
-    rm -rf build/diagnose-harness build/diagnose-ipsw2root
-    cmake -G Ninja -S engines/ios5s/native -B build/diagnose-harness \
+    # Build dirs live in build/diagnose-cache/ (the workflow-cached path) and
+    # are reused only when a content hash of all native sources + dynarmic
+    # patch state matches; then objects are touched so ninja is a no-op.
+    # Any source change changes the hash and forces a clean rebuild, so a
+    # stale-object link cannot happen (checkout mtimes are never trusted).
+    mkdir -p build/diagnose-cache
+    SRC_HASH="$( { find engines/ios5s/native -type f \( -name '*.cpp' -o -name '*.h' -o -name '*.mm' -o -name '*.c' -o -name 'CMakeLists.txt' \) -print0 | sort -z | xargs -0 cat; cat patches/dynarmic.patch patches/dynarmic-oaknut.patch; echo "$DYNARMIC_REV"; } | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1 )"
+    HARNESS=build/diagnose-cache/harness-build
+    IPSW2ROOT_BUILD=build/diagnose-cache/ipsw2root-build
+    if [ "$(cat build/diagnose-cache/.src-hash 2>/dev/null)" = "$SRC_HASH" ] \
+        && [ -f "$HARNESS/build.ninja" ] && [ -f "$IPSW2ROOT_BUILD/build.ninja" ]; then
+        echo "harness source hash OK; reusing cached harness build"
+        find "$HARNESS" "$IPSW2ROOT_BUILD" -type f -exec touch {} +
+    else
+        echo "harness source hash mismatch; clean harness rebuild"
+        rm -rf "$HARNESS" "$IPSW2ROOT_BUILD"
+    fi
+    cmake -G Ninja -S engines/ios5s/native -B "$HARNESS" \
         -DCMAKE_BUILD_TYPE=Release \
         -DDYNARMIC_SRC="$ROOT/build/dynarmic" \
         -DIOS_USER_SOFTMEM=ON -DIOS_USER_GLES=OFF -DIOS_USER_EMBEDDED_DYLIB=OFF \
         -DIOS_USER_DUAL_MAP=OFF -DIOS_USER_MAPJIT_AUTO=OFF -DIOS_USER_GUEST_VD=OFF \
         -DIOS_USER_ROOTCA=OFF -DIOS_USER_HOST_APP=OFF
-    ninja -C build/diagnose-harness -j"$JOBS" ios-user
+    ninja -C "$HARNESS" -j"$JOBS" ios-user
     # ipsw2root is a standalone cmake project (native/ipsw), not a target
     # of the ios-user build.
-    cmake -G Ninja -S engines/ios5s/native/ipsw -B build/diagnose-ipsw2root \
+    cmake -G Ninja -S engines/ios5s/native/ipsw -B "$IPSW2ROOT_BUILD" \
         -DCMAKE_BUILD_TYPE=Release
-    ninja -C build/diagnose-ipsw2root -j"$JOBS" ipsw2root
-    IOS_USER="$(find build/diagnose-harness -name ios-user -type f | head -1)"
-    IPSW2ROOT="$(find build/diagnose-ipsw2root -name ipsw2root -type f | head -1)"
+    ninja -C "$IPSW2ROOT_BUILD" -j"$JOBS" ipsw2root
+    echo "$SRC_HASH" > build/diagnose-cache/.src-hash
+    IOS_USER="$(find "$HARNESS" -name ios-user -type f | head -1)"
+    IPSW2ROOT="$(find "$IPSW2ROOT_BUILD" -name ipsw2root -type f | head -1)"
     echo "ios-user=$IOS_USER ipsw2root=$IPSW2ROOT"
 
     step diagnose-ipsw
@@ -205,12 +251,17 @@ z = zipfile.ZipFile(sys.argv[1])
 for i in sorted(z.infolist(), key=lambda x: -x.file_size)[:12]:
     print(i.file_size, i.compress_type, i.filename)
 PYEOF
-    if [ ! -d build/diagnose-cache/pkg/rootfs ]; then
-        "$IPSW2ROOT" "$IPSW" build/diagnose-cache/pkg --board n51ap --keep-dmg || {
-            ls -la build/diagnose-cache/pkg/.tmp 2>/dev/null || true
+    # Extracted rootfs stays OUT of the cached diagnose-cache dir: it holds
+    # device nodes/sockets that make the cache action's gtar fail (exit 2,
+    # runs #20/#21), so the cache never saved. Only the IPSW (one file) and
+    # harness builds are cached; extraction from the cached IPSW is cheap.
+    rm -rf build/diagnose-pkg
+    if [ ! -d build/diagnose-pkg/rootfs ]; then
+        "$IPSW2ROOT" "$IPSW" build/diagnose-pkg --board n51ap --keep-dmg || {
+            ls -la build/diagnose-pkg/.tmp 2>/dev/null || true
             python3 - <<'PYEOF' || true
 import os
-p = 'build/diagnose-cache/pkg/.tmp/root.dmg'
+p = 'build/diagnose-pkg/.tmp/root.dmg'
 if os.path.exists(p):
     with open(p, 'rb') as f:
         head = f.read(64)
@@ -221,17 +272,18 @@ PYEOF
             exit 1
         }
     fi
-    ls build/diagnose-cache/pkg
+    ls build/diagnose-pkg
 
     step diagnose-boot
-    rm -rf build/diagnose/overlay && mkdir -p build/diagnose/overlay
+    rm -rf build/diagnose/overlay build/diagnose/png && mkdir -p build/diagnose/overlay build/diagnose/png
     set +e
     IOSUSER_JIT64_CACHE_MB=64 "$IOS_USER" \
         --profile ios12.5.8:n51ap \
-        --root "$ROOT/build/diagnose-cache/pkg/rootfs" \
-        --devicetree "$ROOT/build/diagnose-cache/pkg/DeviceTree.bin" \
+        --root "$ROOT/build/diagnose-pkg/rootfs" \
+        --devicetree "$ROOT/build/diagnose-pkg/DeviceTree.bin" \
         --overlay "$ROOT/build/diagnose/overlay" \
         --headless --gl off --seconds "${DIAGNOSE_SECONDS:-240}" \
+        --png-dir "$ROOT/build/diagnose/png" --png-every 30 \
         /sbin/launchd > build/diagnose/boot.log 2>&1
     echo "ios-user exit=$?"
     set -e
@@ -251,6 +303,14 @@ PYEOF
         echo "::notice::DIAG csstore $f size=$(wc -c < "$f") springboard_record=$HAS"
     done || true
     echo "::notice::DIAG bootlog_lines=$(wc -l < build/diagnose/boot.log) overlay_files=$(find build/diagnose/overlay -type f | wc -l)"
+    echo "::notice::DIAG pngs=$(ls build/diagnose/png 2>/dev/null | wc -l) $(ls -la build/diagnose/png 2>/dev/null | tail -3 | tr '\n' ';')"
+    for pat in "first frame" "backboardd" "SpringBoard" "mobileactivation" "activation" "Setup" "data migrat" "datamigrator" "progress" "lsd" "installd" "assertion" "panic" "fatal"; do
+        echo "::notice::DIAG grep[$pat]=$(grep -ci "$pat" build/diagnose/boot.log || true)"
+    done
+    grep -iE "first frame|backboardd|mobileactivation|datamigrator|setup|activation" build/diagnose/boot.log | head -5 | cut -c1-200 | while IFS= read -r l; do echo "::notice::DIAG $l"; done || true
+    tail -8 build/diagnose/boot.log | cut -c1-200 | while IFS= read -r l; do echo "::notice::DIAG tail: $l"; done || true
+    # csstore may also live under overlay private/var; list LaunchServices dirs
+    find build/diagnose/overlay -iname "*launchservices*" -o -iname "*.csstore" 2>/dev/null | head -5 | while IFS= read -r f; do echo "::notice::DIAG ls-path $f"; done || true
     grep -c "SpringBoard" build/diagnose/boot.log || true
     grep -iE "springboard.*(terminat|exit|signal|crash)|terminated.*springboard" build/diagnose/boot.log | head -20 || true
     tail -30 build/diagnose/boot.log
