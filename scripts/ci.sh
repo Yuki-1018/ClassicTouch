@@ -240,18 +240,32 @@ e=[x for x in d['entries'] if x['version']=='12.5.8' and x['product_type']=='iPh
 print(e['url'], e['filename'], e['sha1'])")
 EOF
     IPSW="build/diagnose-cache/$IPSW_FILE"
-    if [ ! -f "$IPSW" ]; then
-        curl -fL --retry 3 -o "$IPSW.part" "$IPSW_URL" && mv "$IPSW.part" "$IPSW"
+    if [ -f "build/diagnose-cache/pkg-$IPSW_SHA1.tar" ]; then
+        echo "rootfs tar cache present; skipping IPSW download"
+    else
+        if [ ! -f "$IPSW" ]; then
+            curl -fL --retry 3 -o "$IPSW.part" "$IPSW_URL" && mv "$IPSW.part" "$IPSW"
+        fi
+        echo "$IPSW_SHA1  $IPSW" | { shasum -a 1 -c - 2>/dev/null || sha1sum -c -; }
     fi
-    echo "$IPSW_SHA1  $IPSW" | { shasum -a 1 -c - 2>/dev/null || sha1sum -c -; }
 
     step diagnose-extract
     # Extracted rootfs stays OUT of the cached diagnose-cache dir: it holds
     # device nodes/sockets that make the cache action's gtar fail (exit 2,
     # runs #20/#21), so the cache never saved. Only the IPSW (one file) and
     # harness builds are cached; extraction from the cached IPSW is cheap.
-    rm -rf build/diagnose-pkg
-    if [ ! -d build/diagnose-pkg/rootfs ]; then
+    # Rootfs tar cache (single file in diagnose-cache, gtar-safe): keyed by
+    # IPSW sha1, so a catalog/IPSW change re-extracts. Unpack errors on
+    # device nodes are ignored; launchd presence is the validity check.
+    PKG_TAR="build/diagnose-cache/pkg-$IPSW_SHA1.tar"
+    rm -rf build/diagnose-pkg && mkdir -p build/diagnose-pkg
+    EXTRACT_T0=$(date +%s)
+    if [ -f "$PKG_TAR" ]; then
+        tar -xf "$PKG_TAR" -C build/diagnose-pkg 2>/dev/null || true
+        echo "rootfs tar cache unpacked"
+    fi
+    if [ ! -f build/diagnose-pkg/rootfs/sbin/launchd ]; then
+        rm -rf build/diagnose-pkg && mkdir -p build/diagnose-pkg
         "$IPSW2ROOT" "$IPSW" build/diagnose-pkg --board n51ap --keep-dmg || {
             ls -la build/diagnose-pkg/.tmp 2>/dev/null || true
             python3 - <<'PYEOF' || true
@@ -266,7 +280,12 @@ if os.path.exists(p):
 PYEOF
             exit 1
         }
+        rm -rf build/diagnose-pkg/.tmp
+        tar -cf "$PKG_TAR.part" -C build/diagnose-pkg . 2>/dev/null && mv "$PKG_TAR.part" "$PKG_TAR" || rm -f "$PKG_TAR.part"
     fi
+    echo "extract_seconds=$(( $(date +%s) - EXTRACT_T0 ))"
+    # IPSW no longer needed once the tar cache exists; keep cache small.
+    if [ -f "$PKG_TAR" ]; then rm -f "$IPSW"; fi
     ls build/diagnose-pkg
 
     step diagnose-boot
@@ -277,7 +296,7 @@ PYEOF
         --root "$ROOT/build/diagnose-pkg/rootfs" \
         --devicetree "$ROOT/build/diagnose-pkg/DeviceTree.bin" \
         --overlay "$ROOT/build/diagnose/overlay" \
-        --headless --gl off --seconds "${DIAGNOSE_SECONDS:-240}" \
+        --headless --gl off --seconds "${DIAGNOSE_SECONDS:-150}" \
         --png-dir "$ROOT/build/diagnose/png" --png-every 30 \
         /sbin/launchd > build/diagnose/boot.log 2>&1
     echo "ios-user exit=$?"

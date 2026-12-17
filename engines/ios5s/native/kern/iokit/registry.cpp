@@ -840,6 +840,39 @@ void register_service(const std::string& name, const std::vector<std::string>& c
 
 std::string serialize_xml(const Value& v) { std::string o; ser(v, o); return o; }
 ValueRef parse_xml(const std::string& text) { Parser p(text); return p.value(); }
+// Properties real drivers publish that our synthesized/DeviceTree entries
+// lack (run #27 missing_prop list). Guests probe these and some abort on
+// absence (backboardd/AGX); returning a plausible typed default is safer
+// than kIOReturnNotFound. Only consulted when the entry has no such key.
+ValueRef fallback_property(const std::string& name) {
+    auto dict = [] { auto v = std::make_shared<Value>(); v->kind = Value::Dict; return v; };
+    if (name == "DisplayAttributes") { auto v = dict(); v->dict.push_back({"Width", Value::n(640)}); v->dict.push_back({"Height", Value::n(1136)}); return v; }
+    if (name == "DisplayContainerID") return Value::n(0);
+    if (name == "DisplayPipePlaneBaseAlignment") return Value::n(4096, 64);
+    if (name == "DisplayPipeStrideRequirements") return dict();
+    if (name == "FFR_raw_index") return Value::n(0);
+    if (name == "IOMFBScalingLimits") return dict();
+    if (name == "IOMFBSupportsXFlip" || name == "IOMFBSupportsYFlip") return Value::boolean(false);
+    if (name == "IOMFBUUID") return Value::s("00000000-0000-0000-0000-000000000001");
+    if (name == "MaxSubtitleRegions") return Value::n(0);
+    if (name == "PCCCabalEnable") return Value::boolean(false);
+    if (name == "VRRIdleEnabled") return Value::boolean(false);
+    if (name == "color-accuracy-index") return Value::n(0);
+    if (name == "hdcp-hoover-protocol") return Value::n(0);
+    if (name == "APTDevice") return dict();
+    if (name == "AppleTV") return Value::boolean(false);
+    if (name == "IOSurfaceAcceleratorCapabilitiesDict") return dict();
+    if (name == "HIDEventServiceProperties") return dict();
+    if (name == "QueueSize") return Value::n(1024);
+    if (name == "OSKernelCPUType") return Value::n(0x0100000c);   // CPU_TYPE_ARM64
+    if (name == "home-button-type") return Value::n(1);
+    if (name == "enable-remap-mode" || name == "enable-rolld-dev1") return Value::boolean(false);
+    if (name == "boot-ios-diagnostics") return Value::boolean(false);
+    if (name == "sepfw-loaded") return Value::boolean(true);
+    if (name == "BaseAddressAlignmentRequirement") return Value::n(4096, 64);
+    return nullptr;
+}
+
 
 // XNU OSSerializeBinary (kOSSerializeBinarySignature = 0x000000d3) parser used by iOS 10+ IOKit *_bin MIG calls.
 static ValueRef parse_os_binary(const uint8_t* data, size_t len) {
@@ -1519,6 +1552,8 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
     case 2805: {  // io_registry_entry_get_property(name) -> OOL
         std::string name = q.cstr(0);
         const Value* v = target ? target->props.get(name) : nullptr;
+        ValueRef fb;
+        if (!v && (fb = fallback_property(name))) v = fb.get();
         if (k_.trace || !v) fprintf(stderr, "[iokit] get_property(%s, \"%s\") -> %s\n", target ? target->name.c_str() : "?", name.c_str(), v ? "ok" : "not found");
         if (!v) { simple(kIOReturnNotFound); break; }
         ool_value(*v);
@@ -1538,6 +1573,8 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
             for (Entry* e : order)
                 if ((v = e->props.get(name))) break;
         }
+        ValueRef fb;
+        if (!v && (fb = fallback_property(name))) v = fb.get();
         if (k_.trace || !v) fprintf(stderr, "[iokit] get_property_recursively(%s, \"%s\") -> %s\n", target ? target->name.c_str() : "?", name.c_str(), v ? "ok" : "not found");
         if (!v) { simple(kIOReturnNotFound); break; }
         ool_value(*v);
