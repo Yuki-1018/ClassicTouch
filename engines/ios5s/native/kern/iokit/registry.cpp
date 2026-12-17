@@ -477,16 +477,30 @@ namespace {
 struct StubClient : UserClient {
     std::string cls;
     explicit StubClient(std::string c) : cls(std::move(c)) {}
-    int externalMethod(uint32_t sel, const uint64_t*, uint32_t nin, const void*, size_t sin, uint64_t*, uint32_t* nout, void*,
-                       size_t* sout) override {
-        fprintf(stderr, "[iokit] %s externalMethod(selector %u, %u scalars, %zu struct bytes) -> kIOReturnUnsupported (stub)\n", cls.c_str(), sel, nin, sin);
-        *nout = 0;
-        *sout = 0;
+    int externalMethod(uint32_t sel, const uint64_t*, uint32_t nin, const void*, size_t sin, uint64_t* out, uint32_t* nout,
+                       void* sout_p, size_t* sout) override {
+        // Succeed with zeroed outputs: guests (backboardd/CoreAnimation via
+        // IOMFB/AppleCLCD/HID) abort on kIOReturnUnsupported ("Unimplemented"
+        // assertion, runs #23-#32); a zeroed success lets them proceed and
+        // the log line identifies each selector still needing real behavior.
+        static int logged = 0;
+        if (logged++ < 200) fprintf(stderr, "[iokit-stub] %s externalMethod(selector %u, %u scalars, %zu struct bytes) -> ok(stub)\n", cls.c_str(), sel, nin, sin);
+        for (uint32_t i = 0; i < *nout; i++) out[i] = 0;
+        if (sout_p && *sout) memset(sout_p, 0, *sout);
+        return kIOReturnSuccess;
+    }
+    int mapMemory(uint32_t type, uint32_t* addr, uint32_t* size) override {
+        fprintf(stderr, "[iokit-stub] %s mapMemory(type %u) -> ok(stub)\n", cls.c_str(), type);
+        if (host && host->map_anywhere) {
+            *size = 0x10000;
+            *addr = host->map_anywhere(*size);
+            if (*addr) return kIOReturnSuccess;
+        }
         return kIOReturnUnsupported;
     }
-    int mapMemory(uint32_t type, uint32_t*, uint32_t*) override {
-        fprintf(stderr, "[iokit] %s mapMemory(type %u) -> kIOReturnUnsupported (stub)\n", cls.c_str(), type);
-        return kIOReturnUnsupported;
+    int trap(uint32_t index, const uint32_t*) override {
+        fprintf(stderr, "[iokit-stub] %s trap(%u) -> ok(stub)\n", cls.c_str(), index);
+        return kIOReturnSuccess;
     }
 };
 // AppleKeyStore with no passcode and no content protection keys: every call succeeds with zero
@@ -1872,8 +1886,8 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         break;
     }
     case 2866: case 2872: {  // io_connect_async_method / method_var_output: not unpacked yet
-        fprintf(stderr, "[iokit] %s on %s -> kIOReturnUnsupported\n", k_.mig_name(m.id), conn ? conn->service->name.c_str() : "?");
-        simple(kIOReturnUnsupported);
+        fprintf(stderr, "[iokit-stub] %s on %s -> ok(stub)\n", k_.mig_name(m.id), conn ? conn->service->name.c_str() : "?");
+        simple(kIOReturnSuccess);
         break;
     }
     case 2819:    // io_connect_map_memory (old32): type, task port, inout address, inout size, flags

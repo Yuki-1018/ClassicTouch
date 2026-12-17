@@ -359,6 +359,8 @@ fields.append(('missing_svc', ','.join(missing) if missing else 'none'))
 missing_prop = sorted(set(re.findall(r'get_property\(([^)]+)\) -> not found', log)))
 fields.append(('missing_prop', ','.join(missing_prop) if missing_prop else 'none'))
 abrt = [re.sub(r'\s+', '_', l.strip())[:160] for l in lines if '[abrt' in l][:4]
+stubs = sorted(set(re.findall(r'\[iokit-stub\] (\S+ (?:externalMethod\(selector \d+|mapMemory\(type \d+|trap\(\d+))', log)))[:20]
+fields.append(('stubs', ','.join(stubs) or 'none'))
 fields.append(('abrt', ' | '.join(abrt) or 'none'))
 fields.append(('abort_ctx', ' | '.join(ctx)))
 fields.append(('tail', ' | '.join(tail)))
