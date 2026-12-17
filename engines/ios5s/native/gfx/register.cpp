@@ -451,12 +451,44 @@ struct AccelClient : UserClient {
 };
 }  // namespace
 
+// AGXAccelerator stand-in (A7 GPU, iPhone 5s): iOS 12 backboardd looks the
+// service up at startup and aborts on an "Unimplemented" assertion when it
+// is absent (run #23: get_matching_service AGXAccelerator -> 0, then
+// libc++abi terminating, 0 frames). Provide the service and a user client
+// that accepts methods (zeroed outputs) and logs selectors, so the next
+// missing piece is visible in the boot log instead of an abort.
+struct AgxClient : kern::iokit::UserClient {
+    int externalMethod(uint32_t sel, const uint64_t*, uint32_t nin, const void*, size_t sinSize,
+                       uint64_t* out, uint32_t* nout, void* sout, size_t* soutSize) override {
+        static std::atomic<int> logged{0};
+        if (logged.fetch_add(1) < 32)
+            fprintf(stderr, "[agx] sel %u nin=%u sinSize=%zu noutcap=%u soutcap=%zu\n", sel, nin, sinSize,
+                    nout ? *nout : 0, soutSize ? *soutSize : 0);
+        if (out && nout) { for (uint32_t i = 0; i < *nout; i++) out[i] = 0; }
+        if (sout && soutSize) memset(sout, 0, *soutSize);
+        return kern::iokit::kIOReturnSuccess;
+    }
+    int mapMemory(uint32_t type, uint32_t* addr, uint32_t* size) override {
+        fprintf(stderr, "[agx] mapMemory type %u\n", type);
+        if (host && host->map_anywhere) {
+            *size = 0x10000;
+            *addr = host->map_anywhere(*size);
+            if (*addr) return kern::iokit::kIOReturnSuccess;
+        }
+        return kern::iokit::kIOReturnUnsupported;
+    }
+};
+
 void registerUserClients(std::shared_ptr<Gfx> g) {
     using kern::iokit::register_user_client;
     register_user_client("AppleCLCD", [g](const std::string&, uint32_t) { return makeClcdClient(g); });
     register_user_client("IOCoreSurfaceRoot", [g](const std::string&, uint32_t type) { return makeCoreSurfaceClient(g, type); });
     kern::iokit::register_service("AppleM2ScalerCSCDriver", {"AppleM2ScalerCSCDriver"}, "<dict></dict>");
     register_user_client("AppleM2ScalerCSCDriver", [g](const std::string&, uint32_t) { return std::make_unique<AccelClient>(g); });
+    if (profile::dev().touch_id) {   // iPhone 5s (A7): backboardd requires AGXAccelerator
+        kern::iokit::register_service("AGXAccelerator", {"AGXAccelerator", "IOAccelerator"}, "<dict></dict>");
+        register_user_client("AGXAccelerator", [](const std::string&, uint32_t) { return std::make_unique<AgxClient>(); });
+    }
 }
 
 }  // namespace gfx
