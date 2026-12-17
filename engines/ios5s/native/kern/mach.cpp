@@ -542,7 +542,7 @@ void Kernel::mach_trap(int num) {
             break; }
         default: ret = (int32_t)0x10000003; break;  // -13/-20/-22/-23/-40/-76: as before 52f4165 (caller MIG-fallbacks); success no-op broke invariants
         }
-        if (t.pid == 1 || t.pid == 123) fprintf(stderr, "[krpc] %d trap %d (0x%x,0x%x,0x%x,0x%x,0x%x) lr=0x%x -> 0x%x\n", t.pid, num, r0, c.reg(1), c.reg(2), c.reg(3), c.reg(4), c.reg(14), (uint32_t)ret);
+        if (t.pid == 1) fprintf(stderr, "[krpc] %d trap %d (0x%x,0x%x,0x%x,0x%x,0x%x) lr=0x%x -> 0x%x\n", t.pid, num, r0, c.reg(1), c.reg(2), c.reg(3), c.reg(4), c.reg(14), (uint32_t)ret);
         break;
     }
     case -999:
