@@ -32,7 +32,7 @@ bool extract_dmg(const std::string& dmg, const Keys& keys, const std::string& ou
         }
         std::vector<DmgPart> parts;
         DevPtr udif = cur ? open_udif(cur, &parts, &err) : nullptr;
-        if (!udif && cur && hfs_probe(*cur, 0)) { udif = cur; err.clear(); }   // a raw (read/write) image, no koly
+        if (!udif && cur && (hfs_probe(*cur, 0) || apfs_probe(*cur, 0))) { udif = cur; err.clear(); }   // a raw (read/write) image, no koly (iOS 12 root dmg is raw APFS)
         if (udif) {
             uint64_t base = ~0ull;
             bool is_apfs = false;
