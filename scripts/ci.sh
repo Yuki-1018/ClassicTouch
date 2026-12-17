@@ -161,6 +161,10 @@ do_diagnose() {
         unset CC CXX AR RANLIB STRIP NM LIPO || true
     fi
     # Host harness: same engine code, native build (macOS arm64 on Actions).
+    # Never reuse cached harness objects: cache restore can leave object
+    # mtimes newer than the checked-out sources, so ninja would skip
+    # recompiling changed files and link stale objects.
+    rm -rf build/diagnose-harness build/diagnose-ipsw2root
     cmake -G Ninja -S engines/ios5s/native -B build/diagnose-harness \
         -DCMAKE_BUILD_TYPE=Release \
         -DDYNARMIC_SRC="$ROOT/build/dynarmic" \
