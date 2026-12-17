@@ -231,13 +231,19 @@ do_diagnose() {
 
     step diagnose-ipsw
     mkdir -p build/diagnose build/diagnose-cache
-    # iOS 12.5.8 / iPhone6,1 entry from the catalog (Apple CDN URL + sha1).
+    # Diagnose target: iOS 12.5.8 default; DIAGNOSE_IOS=11.4.1 (or a
+    # [diagnose11] commit) selects iOS 11. Both are supported targets.
+    DIAG_IOS="${DIAGNOSE_IOS:-12.5.8}"
+    case "$(git log -1 --format=%B 2>/dev/null || true)" in
+        *"[diagnose11]"*) DIAG_IOS="${DIAGNOSE_IOS:-11.4.1}" ;;
+    esac
+    echo "diagnose iOS $DIAG_IOS"
     read -r IPSW_URL IPSW_FILE IPSW_SHA1 <<EOF
 $(python3 -c "
-import json
+import json,sys
 d=json.load(open('Resources/ios5s-catalog.json'))
-e=[x for x in d['entries'] if x['version']=='12.5.8' and x['product_type']=='iPhone6,1'][0]
-print(e['url'], e['filename'], e['sha1'])")
+e=[x for x in d['entries'] if x['version']==sys.argv[1] and x['product_type']=='iPhone6,1'][0]
+print(e['url'], e['filename'], e['sha1'])" "$DIAG_IOS")
 EOF
     IPSW="build/diagnose-cache/$IPSW_FILE"
     if [ -f "build/diagnose-cache/pkg-$IPSW_SHA1.tar" ]; then
@@ -292,7 +298,7 @@ PYEOF
     rm -rf build/diagnose/overlay build/diagnose/png && mkdir -p build/diagnose/overlay build/diagnose/png
     set +e
     IOSUSER_JIT64_CACHE_MB=64 "$IOS_USER" \
-        --profile ios12.5.8:n51ap \
+        --profile "ios$DIAG_IOS:n51ap" \
         --root "$ROOT/build/diagnose-pkg/rootfs" \
         --devicetree "$ROOT/build/diagnose-pkg/DeviceTree.bin" \
         --overlay "$ROOT/build/diagnose/overlay" \
@@ -345,10 +351,14 @@ fields = [
  ('overlay_files', overlay_files),
 ]
 missing = sorted(set(re.findall(r'get_matching_services? ([A-Za-z0-9_.-]+) -> 0', log)))
-tail = [re.sub(r'\s+', '_', l.strip())[:140] for l in log.strip().splitlines()[-4:]]
+lines = log.strip().splitlines()
+tail = [re.sub(r'\s+', '_', l.strip())[:160] for l in lines[-6:]]
+ai = max([i for i,l in enumerate(lines) if 'assertion' in l.lower() or 'terminating' in l.lower()] or [len(lines)-1])
+ctx = [re.sub(r'\s+', '_', l.strip())[:160] for l in lines[max(0,ai-6):ai+2]]
 fields.append(('missing_svc', ','.join(missing) if missing else 'none'))
 missing_prop = sorted(set(re.findall(r'get_property\(([^)]+)\) -> not found', log)))
 fields.append(('missing_prop', ','.join(missing_prop) if missing_prop else 'none'))
+fields.append(('abort_ctx', ' | '.join(ctx)))
 fields.append(('tail', ' | '.join(tail)))
 print('::notice::DIAG ' + ' '.join('%s=%s' % kv for kv in fields))
 PYEOF
