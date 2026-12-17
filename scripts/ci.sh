@@ -232,10 +232,10 @@ do_diagnose() {
     step diagnose-ipsw
     mkdir -p build/diagnose build/diagnose-cache
     # Diagnose target: iOS 12.5.8 default; DIAGNOSE_IOS=11.4.1 (or a
-    # [diagnose11] commit) selects iOS 11. Both are supported targets.
+    # ios11-tagged commit) selects iOS 11. Both are supported targets.
     DIAG_IOS="${DIAGNOSE_IOS:-12.5.8}"
     case "$(git log -1 --format=%B 2>/dev/null || true)" in
-        *"[diagnose11]"*) DIAG_IOS="${DIAGNOSE_IOS:-11.4.1}" ;;
+        *"[ios11]"*) DIAG_IOS="${DIAGNOSE_IOS:-11.4.1}" ;;
     esac
     echo "diagnose iOS $DIAG_IOS"
     read -r IPSW_URL IPSW_FILE IPSW_SHA1 <<EOF
