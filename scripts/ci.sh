@@ -350,7 +350,7 @@ fields = [
  ('bootlog_lines', log.count(chr(10))),
  ('overlay_files', overlay_files),
 ]
-missing = sorted(set(re.findall(r'get_matching_services? ([A-Za-z0-9_.-]+) -> 0', log)))
+missing = sorted(set(re.findall(r'get_matching_services? (?:<dict>.*?<string>([A-Za-z0-9_.-]+)</string>|([A-Za-z0-9_.-]+)) -> 0', log)[0:0] + [a or b for a,b in re.findall(r'get_matching_services? (?:<dict>.*?<string>([A-Za-z0-9_.-]+)</string>|([A-Za-z0-9_.-]+)) -> 0', log)]))
 lines = log.strip().splitlines()
 tail = [re.sub(r'\s+', '_', l.strip())[:160] for l in lines[-6:]]
 ai = max([i for i,l in enumerate(lines) if 'assertion' in l.lower() or 'terminating' in l.lower()] or [len(lines)-1])

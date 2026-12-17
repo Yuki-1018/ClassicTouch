@@ -896,6 +896,20 @@ ValueRef fallback_property(const std::string& name, const Entry* target = nullpt
     if (name == "boot-ios-diagnostics") return Value::boolean(false);
     if (name == "sepfw-loaded") return Value::n(1);   // seputil rejects a boolean here ("Incorrect sepfw-loaded entry value type")
     if (name == "BaseAddressAlignmentRequirement") return Value::n(4096, 64);
+    if (profile::ios10plus()) {
+        // run #37: many missing properties (IOReportLegend etc.) and guests
+        // assert on absence. Typed-by-name plausible default for anything.
+        auto has = [&](const char* sub) { return name.find(sub) != std::string::npos; };
+        if (has("Legend") || has("Dict") || has("Properties") || has("Attributes") || has("Capabilities") || has("Info"))
+            return dict();
+        if (has("Public") || has("enable") || has("Enable") || has("supports") || has("Supports") || has("built-in"))
+            return Value::boolean(true);
+        if (has("UUID") || has("uuid")) return Value::s("00000000-0000-0000-0000-000000000001");
+        if (has("Name") || has("name") || has("model") || has("Model") || has("Class"))
+            return Value::s(target ? target->name : std::string());
+        if (has("Address") || has("Size") || has("size") || has("Alignment")) return Value::n(4096, 64);
+        return Value::n(0);
+    }
     return nullptr;
 }
 
@@ -1487,6 +1501,28 @@ std::vector<Entry*> Registry::match(const Value& m) {
             if (const Value* want = m.get(k)) { const Value* x = e->props.get(k); bsd_ok &= x && equal(*x, *want); }
         if (!bsd_ok) continue;
         out.push_back(e);
+    }
+    if (out.empty() && profile::ios10plus() && (cls || m.get("BSD Name"))) {
+        // run #36/#37: absent services (IOAcceleratorES etc.) abort guests.
+        // Publish a stub on first lookup; opens use StubClient (zeroed ok).
+        std::string nm = cls ? cls->str : std::string("IOEthernetInterface");
+        auto e = std::make_unique<Entry>();
+        e->parent = root_.get();
+        e->name = nm;
+        e->classes = chain({nm.c_str()});
+        if (nm != "IOService") e->classes.push_back("IOService");
+        e->id = next_id_++;
+        e->props.kind = Value::Dict;
+        e->set("IOClass", Value::s(nm));
+        e->set("IOReportLegendPublic", Value::boolean(true));
+        e->set("BaseAddressAlignmentRequirement", Value::n(4096, 64));
+        for (const char* k : kBsdKeys)
+            if (const Value* want = m.get(k)) e->set(k, std::make_shared<Value>(*want));
+        if (prop) for (auto& [k, v] : prop->dict) e->set(k, std::make_shared<Value>(*v));
+        e->user_client = nm + "UserClient";
+        fprintf(stderr, "[iokit] auto-stub service %s\n", nm.c_str());
+        root_->children.push_back(std::move(e));
+        out.push_back(root_->children.back().get());
     }
     return out;
 }

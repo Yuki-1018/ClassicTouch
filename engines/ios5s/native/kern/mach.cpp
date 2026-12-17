@@ -158,6 +158,7 @@ int32_t vm_protect_range(Task& tt, uint64_t start, uint64_t size, bool set_max, 
 // mach_port_* helpers (xnu ipc_port_translate_receive): the entry for a receive right, or null
 // with `kr` = INVALID_RIGHT (NULL/DEAD name, or not a receive right) / INVALID_NAME (absent).
 inline bool name_valid(uint32_t n) { return n != NAME_NULL && n != NAME_DEAD; }
+static int32_t insert_at(Kernel& k, Task& t, uint32_t name, Right r);
 Entry* translate_receive(Task& t, uint32_t name, int32_t& kr) {
     kr = KERN_INVALID_RIGHT;
     if (!name_valid(name)) return nullptr;
@@ -453,8 +454,64 @@ void Kernel::mach_trap(int num) {
     case -95:                                                                                               // mk_timer_arm_leeway
     case -93: ret = timers->arm(t, r0, c.is64() ? c.xreg(1) : ((uint64_t)c.reg(1) | ((uint64_t)c.reg(2) << 32))); break;   // mk_timer_arm(name, u64; A64: in x1)
     case -94: ret = timers->cancel(t, r0, c.reg(1)); break;                                                 // mk_timer_cancel(name, *u64)
-    case -10: case -12: case -14: case -16: case -17: case -18: case -19: case -20: case -21: case -22: case -23:
-    case -15: case -24: case -25: case -40: case -41: case -42: case -76: case -11: case -13:
+    case -10: case -11: case -12: case -13: case -14: case -15: case -16: case -17: case -18: case -19:
+    case -20: case -21: case -22: case -23: case -24: case -25: case -40: case -41: case -42: case -76: {
+        // iOS 10+ libsystem_kernel issues _kernelrpc_* traps directly and
+        // does not MIG-fallback (run #36/#37 fails: -15/-18/-12/-31/-29).
+        // Implement them; older profiles keep the MIG fallback below.
+        if (!profile::ios10plus()) { ret = (int32_t)0x10000003; break; }
+        auto arg = [&](int i) { return c.reg(i); };
+        auto arg64 = [&](int i) { return c.is64() ? c.xreg(i) : (uint64_t)c.reg(i); };
+        Task* tt = &t;
+        if (Entry* e = t.space.find(r0); e && e->port)
+            if (auto* to = dynamic_cast<TaskObj*>(e->port->kobj.get())) tt = to->t;
+        ret = KERN_SUCCESS;
+        switch (num) {
+        case -10: case -15: {  // mach_vm_allocate / mach_vm_map (anon)
+            uint32_t ptr = arg(1); uint64_t want = 0; mem().read(ptr, &want, 8);
+            uint32_t size = (uint32_t)arg64(2);
+            uint32_t flags = num == -10 ? arg(3) : arg(4);
+            uint32_t addr = (flags & 1) ? 0 : (uint32_t)want & ~0xfffu;
+            int err = 0; uint32_t where = 0;
+            if (size == 0) {}
+            else if (!(flags & 1) && addr && !(flags & 0x4000)) where = map_fixed_if_free(*this, *tt, addr, size, err);
+            else where = do_mmap(*tt, addr, size, 3, (flags & 1) ? 0x1002 : 0x1012, -1, 0, err);
+            if (err) ret = KERN_NO_SPACE;
+            else { uint64_t v = where; mem().write(ptr, &v, 8); }
+            break; }
+        case -11: { uint32_t st = 0; if (arg(3)) mem().write(arg(3), &st, 4); break; }  // purgable_control
+        case -12: { uint32_t a = (uint32_t)arg64(1), sz = (uint32_t)arg64(2);
+            if (sz) { check_stack_unmap(*tt, a, sz, "vm_deallocate"); tt->mem->unmap(a, sz); invalidate(*tt, a, sz, Inval::VmDealloc); } break; }
+        case -14: ret = vm_protect_range(*tt, arg64(1), arg64(2), arg(3) != 0, arg(4)); break;
+        case -16: { uint32_t name = 0; ret = ipc.allocate(*tt, arg(1), name); if (!ret && arg(2)) mem().w32(arg(2), name); break; }
+        case -17: if (tt->space.find(arg(1))) ipc.drop_entry(*tt, arg(1)); break;  // port_destroy
+        case -18: { uint32_t name = arg(1); Entry* e = tt->space.find(name);
+            if (!e) ret = (name == 0 || name == NAME_DEAD) ? KERN_SUCCESS : KERN_INVALID_NAME;
+            else if (e->type & TYPE_SEND_ONCE) ret = ipc.mod_refs(*tt, name, RIGHT_SEND_ONCE, -1);
+            else if (e->type & TYPE_DEAD_NAME) ret = ipc.mod_refs(*tt, name, RIGHT_DEAD_NAME, -1);
+            else if (e->type & TYPE_SEND) ret = ipc.mod_refs(*tt, name, RIGHT_SEND, -1);
+            else ret = KERN_INVALID_RIGHT; break; }
+        case -19: ret = ipc.mod_refs(*tt, arg(1), arg(2), (int32_t)arg(3)); break;
+        case -24: {  // port_construct(target, options*, context, *name)
+            uint32_t oflags = 0, qlimit = 0;
+            if (arg(1)) { mem().read(arg(1), &oflags, 4); mem().read(arg(1) + 4, &qlimit, 4); }
+            uint32_t name = 0; ret = ipc.allocate(*tt, RIGHT_RECEIVE, name);
+            if (!ret) { int32_t k2; if (Entry* e = translate_receive(*tt, name, k2)) {
+                e->port->context = arg64(2); if (oflags & 0x2) e->port->qlimit = qlimit; } }
+            if (!ret && (oflags & 0x10)) { Right sr; ret = ipc.copyin(*tt, name, 20, sr);
+                if (!ret) ret = insert_at(*this, *tt, name, std::move(sr)); }
+            if (!ret && arg(3)) mem().w32(arg(3), name);
+            break; }
+        case -25: { int32_t kr; Entry* e = translate_receive(*tt, arg(1), kr); ret = kr;
+            if (e) { if ((int32_t)arg(2) < 0) ret = ipc.mod_refs(*tt, arg(1), RIGHT_SEND, (int32_t)arg(2));
+                     if (!ret) ret = ipc.mod_refs(*tt, arg(1), RIGHT_RECEIVE, -1); } break; }
+        case -41: case -42: { int32_t kr; Entry* e = translate_receive(*tt, arg(1), kr); ret = kr;
+            if (e) e->port->context = num == -41 ? arg64(2) : 0; break; }
+        default: break;  // -13/-20/-21/-22/-23/-40/-76: success no-op
+        }
+        break;
+    }
+    case -999:
         // iOS 6 _kernelrpc_mach_vm_* / mach_port_* traps: libsystem_kernel falls back to the MIG call
         // on MACH_SEND_INVALID_DEST (the 8C148 libSystem never issues these). iOS 7 (xnu-2423) adds
         // vm_map (-15), port_construct/destruct (-24/-25), port_guard/unguard (-41/-42), same fallback.
@@ -469,7 +526,8 @@ void Kernel::mach_trap(int num) {
         ret = KERN_FAILURE;
     }
     }
-    if (ret && t.pid == 123)
+    if (ret && t.pid == 123 && num != -26 && num != -27 && num != -28 && num != -29 && num != -50 &&
+        !(num == -31 && (uint32_t)ret == 0x10004003u))  // name returns / receive timeout are not failures
         fprintf(stderr, "[fail] mach [%d] trap %d %s(0x%x, 0x%x, 0x%x) lr=0x%08x -> 0x%x\n", t.pid, num,
                 table.trap_names.count(num) ? table.trap_names.at(num) : "?", r0, c.reg(1), c.reg(2), c.reg(14), (uint32_t)ret);
     if (trace && num != -31 && num != -32) fprintf(stderr, "[mach] t%llu trap %d = 0x%x\n", (unsigned long long)thread().tid, num, ret);

@@ -500,6 +500,15 @@ void registerUserClients(std::shared_ptr<Gfx> g) {
             "<key>MetalPluginClassName</key><string>AGXG7Device</string>"
             "</dict>");
         register_user_client("AGXAccelerator", [](const std::string&, uint32_t) { return std::make_unique<AgxClient>(); });
+        // run #36: get_matching_services IOAcceleratorES -> 0 right before
+        // the assertion. OpenGL ES accelerator service (A7): same stub.
+        kern::iokit::register_service("IOAcceleratorES", {"IOAcceleratorES", "IOAccelerator"},
+            "<dict>"
+            "<key>BaseAddressAlignmentRequirement</key><integer size=\"64\">4096</integer>"
+            "<key>IOClass</key><string>IOAcceleratorES</string>"
+            "<key>model</key><string>Apple A7 GPU</string>"
+            "</dict>");
+        register_user_client("IOAcceleratorES", [](const std::string&, uint32_t) { return std::make_unique<AgxClient>(); });
     }
 }
 
