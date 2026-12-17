@@ -375,6 +375,8 @@ fields.append(('iokit123', ' | '.join(iokit123) or 'none'))
 fields.append(('stubs', ','.join(stubs) or 'none'))
 fields.append(('abrt', ' | '.join(abrt) or 'none'))
 fields.append(('abort_ctx', ' | '.join(ctx)))
+krpc = [re.sub(r'\s+', '_', l.strip())[:170] for l in lines if '[krpc]' in l][-14:]
+fields.append(('krpc', ' | '.join(krpc) or 'none'))
 fields.append(('tail', ' | '.join(tail)))
 print('::notice::DIAG ' + ' '.join('%s=%s' % kv for kv in fields))
 PYEOF

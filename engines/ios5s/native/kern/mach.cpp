@@ -460,6 +460,12 @@ void Kernel::mach_trap(int num) {
         // does not MIG-fallback (run #36/#37 fails: -15/-18/-12/-31/-29).
         // Implement them; older profiles keep the MIG fallback below.
         if (!profile::ios10plus()) { ret = (int32_t)0x10000003; break; }
+        // Bisect (run #40 launchd abort): port traps keep pre-52f4165 failure
+        // for now; vm traps stay implemented. Log pid1 calls either way.
+        if (num <= -16 && num != -41 && num != -42 || num == -41 || num == -42) {
+            if (t.pid == 1) fprintf(stderr, "[krpc] 1 trap %d off (0x%x,0x%x,0x%x,0x%x) lr=0x%x\n", num, r0, c.reg(1), c.reg(2), c.reg(3), c.reg(14));
+            ret = (int32_t)0x10000003; break;
+        }
         auto arg = [&](int i) { return c.reg(i); };
         auto arg64 = [&](int i) { return c.is64() ? c.xreg(i) : (uint64_t)c.reg(i); };
         Task* tt = &t;
@@ -514,6 +520,7 @@ void Kernel::mach_trap(int num) {
             break; }
         default: ret = (int32_t)0x10000003; break;  // -13/-20/-22/-23/-40/-76: as before 52f4165 (caller MIG-fallbacks); success no-op broke invariants
         }
+        if (t.pid == 1) fprintf(stderr, "[krpc] 1 trap %d (0x%x,0x%x,0x%x,0x%x,0x%x) lr=0x%x -> 0x%x\n", num, r0, c.reg(1), c.reg(2), c.reg(3), c.reg(4), c.reg(14), (uint32_t)ret);
         break;
     }
     case -999:
