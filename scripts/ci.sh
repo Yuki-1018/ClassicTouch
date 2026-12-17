@@ -360,6 +360,8 @@ missing_prop = sorted(set(re.findall(r'get_property\(([^)]+)\) -> not found', lo
 fields.append(('missing_prop', ','.join(missing_prop) if missing_prop else 'none'))
 abrt = [re.sub(r'\s+', '_', l.strip())[:160] for l in lines if '[abrt' in l][:4]
 stubs = sorted(set(re.findall(r'\[iokit-stub\] (\S+ (?:externalMethod\(selector \d+|mapMemory\(type \d+|trap\(\d+))', log)))[:20]
+unimpl = [re.sub(r'\s+', '_', l.strip())[:200] for l in lines if 'UNIMPLEMENTED' in l or 'ENOSYS' in l or 'kIOReturnUnsupported' in l or 'not implemented' in l.lower()][-8:]
+fields.append(('unimpl', ' | '.join(unimpl) or 'none'))
 fields.append(('stubs', ','.join(stubs) or 'none'))
 fields.append(('abrt', ' | '.join(abrt) or 'none'))
 fields.append(('abort_ctx', ' | '.join(ctx)))
