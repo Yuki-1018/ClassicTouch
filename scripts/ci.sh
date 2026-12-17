@@ -350,40 +350,6 @@ fields = [
  ('bootlog_lines', log.count(chr(10))),
  ('overlay_files', overlay_files),
 ]
-missing = sorted(set(re.findall(r'get_matching_services? (?:<dict>.*?<string>([A-Za-z0-9_.-]+)</string>|([A-Za-z0-9_.-]+)) -> 0', log)[0:0] + [a or b for a,b in re.findall(r'get_matching_services? (?:<dict>.*?<string>([A-Za-z0-9_.-]+)</string>|([A-Za-z0-9_.-]+)) -> 0', log)]))
-lines = log.strip().splitlines()
-tail = [re.sub(r'\s+', '_', l.strip())[:160] for l in lines[-6:]]
-ai = max([i for i,l in enumerate(lines) if 'assertion' in l.lower() or 'terminating' in l.lower()] or [len(lines)-1])
-ctxlines = [l for l in lines[:ai+2] if '[krpc]' not in l and '[vfs]' not in l]
-ctx = [re.sub(r'\s+', '_', l.strip())[:150] for l in ctxlines[-22:]]
-fields.append(('missing_svc', ','.join(missing) if missing else 'none'))
-missing_prop = sorted(set(re.findall(r'get_property\(([^)]+)\) -> not found', log)))
-fields.append(('missing_prop', ','.join(missing_prop) if missing_prop else 'none'))
-abrt = [re.sub(r'\s+', '_', l.strip())[:160] for l in lines if '[abrt' in l][:4]
-stubs = sorted(set(re.findall(r'\[iokit-stub\] (\S+ (?:externalMethod\(selector \d+|mapMemory\(type \d+|trap\(\d+))', log)))[:20]
-unimpl = [re.sub(r'\s+', '_', l.strip())[:200] for l in lines if 'UNIMPLEMENTED' in l or 'ENOSYS' in l or 'kIOReturnUnsupported' in l or 'not implemented' in l.lower()][-8:]
-errs = {}
-for pat in ['ENOSYS','UNIMPLEMENTED','kIOReturnUnsupported','assertion','panic','warning','error','failed']:
-    errs[pat] = len(re.findall(pat, log, re.I))
-fields.append(('errwarn', ','.join(f'{k}={v}' for k,v in errs.items())))
-fields.append(('unimpl', ' | '.join(unimpl) or 'none'))
-fails = [re.sub(r'\s+', '_', l.strip())[:200] for l in lines if '[fail]' in l][-10:]
-fields.append(('fails', ' | '.join(fails) or 'none'))
-sig = [re.sub(r'\s+', '_', l.strip())[:200] for l in lines if '[sig]' in l][-4:]
-fields.append(('sig', ' | '.join(sig) or 'none'))
-iokit123 = [re.sub(r'\s+', '_', l.strip())[:160] for l in lines if l.startswith('[iokit] 123 ')][-8:]
-fields.append(('iokit123', ' | '.join(iokit123) or 'none'))
-fields.append(('stubs', ','.join(stubs) or 'none'))
-fields.append(('abrt', ' | '.join(abrt) or 'none'))
-fields.append(('abort_ctx', ' | '.join(ctx)))
-krpc = []
-prop = [re.sub(r'\s+', '_', l.strip())[:170] for l in lines if 'get_property' in l][-8:]
-fields.append(('prop', ' | '.join(prop) or 'none'))
-svc = [re.sub(r'\s+', '_', l.strip())[:170] for l in lines if 'service_open_extended' in l or '[agx]' in l or 'AGX' in l or 'Accelerator' in l][-16:]
-fields.append(('svcopen', ' | '.join(svc) or 'none'))
-fields.append(('krpc', ' | '.join(krpc) or 'none'))
-fields.append(('tail', ' | '.join(tail)))
-
 # Evidence for fundamental AGX implementation (no guessed properties):
 # (a) DeviceTree gpu node properties (real hardware description),
 # (b) AGX kext bundle Info.plist IOKit personalities in the guest rootfs,
@@ -425,6 +391,40 @@ try:
     fields.append(('dyldstr', ','.join(c.decode() + ('=Y' if c in cache else '=N') for c in cand) + ' cacheMB=%d' % (len(cache)//1048576)))
 except Exception as e:
     fields.append(('evidence_err', str(e)[:200]))
+missing = sorted(set(re.findall(r'get_matching_services? (?:<dict>.*?<string>([A-Za-z0-9_.-]+)</string>|([A-Za-z0-9_.-]+)) -> 0', log)[0:0] + [a or b for a,b in re.findall(r'get_matching_services? (?:<dict>.*?<string>([A-Za-z0-9_.-]+)</string>|([A-Za-z0-9_.-]+)) -> 0', log)]))
+lines = log.strip().splitlines()
+tail = [re.sub(r'\s+', '_', l.strip())[:160] for l in lines[-6:]]
+ai = max([i for i,l in enumerate(lines) if 'assertion' in l.lower() or 'terminating' in l.lower()] or [len(lines)-1])
+ctxlines = [l for l in lines[:ai+2] if '[krpc]' not in l and '[vfs]' not in l]
+ctx = [re.sub(r'\s+', '_', l.strip())[:130] for l in ctxlines[-10:]]
+fields.append(('missing_svc', ','.join(missing) if missing else 'none'))
+missing_prop = sorted(set(re.findall(r'get_property\(([^)]+)\) -> not found', log)))
+fields.append(('missing_prop', ','.join(missing_prop) if missing_prop else 'none'))
+abrt = [re.sub(r'\s+', '_', l.strip())[:160] for l in lines if '[abrt' in l][:4]
+stubs = sorted(set(re.findall(r'\[iokit-stub\] (\S+ (?:externalMethod\(selector \d+|mapMemory\(type \d+|trap\(\d+))', log)))[:20]
+unimpl = [re.sub(r'\s+', '_', l.strip())[:200] for l in lines if 'UNIMPLEMENTED' in l or 'ENOSYS' in l or 'kIOReturnUnsupported' in l or 'not implemented' in l.lower()][-8:]
+errs = {}
+for pat in ['ENOSYS','UNIMPLEMENTED','kIOReturnUnsupported','assertion','panic','warning','error','failed']:
+    errs[pat] = len(re.findall(pat, log, re.I))
+fields.append(('errwarn', ','.join(f'{k}={v}' for k,v in errs.items())))
+fields.append(('unimpl', ' | '.join(unimpl) or 'none'))
+fails = [re.sub(r'\s+', '_', l.strip())[:200] for l in lines if '[fail]' in l][-10:]
+fields.append(('fails', ' | '.join(fails) or 'none'))
+sig = [re.sub(r'\s+', '_', l.strip())[:200] for l in lines if '[sig]' in l][-4:]
+fields.append(('sig', ' | '.join(sig) or 'none'))
+iokit123 = [re.sub(r'\s+', '_', l.strip())[:160] for l in lines if l.startswith('[iokit] 123 ')][-8:]
+fields.append(('iokit123', ' | '.join(iokit123) or 'none'))
+fields.append(('stubs', ','.join(stubs) or 'none'))
+fields.append(('abrt', ' | '.join(abrt) or 'none'))
+fields.append(('abort_ctx', ' | '.join(ctx)))
+krpc = []
+prop = [re.sub(r'\s+', '_', l.strip())[:170] for l in lines if 'get_property' in l][-8:]
+fields.append(('prop', ' | '.join(prop) or 'none'))
+svc = [re.sub(r'\s+', '_', l.strip())[:150] for l in lines if 'service_open_extended' in l or '[agx]' in l or 'AGX' in l or 'Accelerator' in l][-6:]
+fields.append(('svcopen', ' | '.join(svc) or 'none'))
+fields.append(('krpc', ' | '.join(krpc) or 'none'))
+fields.append(('tail', ' | '.join(tail)))
+
 print('::notice::DIAG ' + ' '.join('%s=%s' % kv for kv in fields))
 PYEOF
     grep -c "SpringBoard" build/diagnose/boot.log || true
