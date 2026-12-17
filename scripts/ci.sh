@@ -383,6 +383,48 @@ svc = [re.sub(r'\s+', '_', l.strip())[:170] for l in lines if 'service_open_exte
 fields.append(('svcopen', ' | '.join(svc) or 'none'))
 fields.append(('krpc', ' | '.join(krpc) or 'none'))
 fields.append(('tail', ' | '.join(tail)))
+
+# Evidence for fundamental AGX implementation (no guessed properties):
+# (a) DeviceTree gpu node properties (real hardware description),
+# (b) AGX kext bundle Info.plist IOKit personalities in the guest rootfs,
+# (c) which candidate property-name strings exist in the dyld shared cache.
+try:
+    import struct, plistlib, glob
+    buf = open('build/diagnose-pkg/DeviceTree.bin','rb').read()
+    pos = [0]
+    def u32():
+        v = struct.unpack_from('<I', buf, pos[0])[0]; pos[0] += 4; return v
+    gpu = []
+    def node(path):
+        np_, nc = u32(), u32(); props = {}
+        for _ in range(np_):
+            name = buf[pos[0]:pos[0]+32].split(b'\0')[0].decode('utf-8','replace'); pos[0] += 32
+            ln = u32() & 0x7fffffff; val = buf[pos[0]:pos[0]+ln]; pos[0] += (ln+3) & ~3
+            props[name] = val
+        nm = props.get('name', b'').split(b'\0')[0].decode('utf-8','replace')
+        here = path + '/' + nm
+        if nm in ('gpu','sgx') or b'gpu' in props.get('compatible', b''):
+            gpu.append(here + ':' + ','.join('%s=%s' % (k, v[:24].hex() if any(c<32 or c>126 for c in v.rstrip(b'\0')) else v.rstrip(b'\0').decode('utf-8','replace')) for k, v in props.items()))
+        for _ in range(nc): node(here)
+    node('')
+    fields.append(('dtgpu', ' | '.join(gpu)[:900] or 'none'))
+    pers = []
+    for ip in sorted(glob.glob('build/diagnose-pkg/rootfs/System/Library/Extensions/AGX*.bundle/Info.plist') + glob.glob('build/diagnose-pkg/rootfs/System/Library/Extensions/IOAccelerator*.bundle/Info.plist')):
+        try:
+            pl = plistlib.load(open(ip,'rb'))
+            for k, v in (pl.get('IOKitPersonalities') or {}).items():
+                pers.append(ip.split('/')[-2] + '/' + k + ':' + ','.join('%s=%s' % (kk, vv) for kk, vv in v.items() if isinstance(vv, (str,int,bool))))
+        except Exception as e:
+            pers.append(ip + ':ERR' + str(e)[:60])
+    fields.append(('agxpers', ' | '.join(pers)[:1200] or 'none'))
+    cand = [b'BaseAddressAlignmentRequirement', b'MetalPluginName', b'MetalPluginClassName', b'IOAcceleratorClassName', b'gpu-family', b'GPUConfigurationVariable', b'AGXParameterBufferMaxSize', b'IOGLBundleName', b'IOGLESMetalBundleName', b'IOGLMetalBundleName', b'IOUserClientClass', b'AGXAcceleratorG7', b'AGXMetalG7', b'AGXG7Device', b'IOAcceleratorES', b'PerformanceStatistics', b'IOReportLegend']
+    cache = b''
+    for cp in glob.glob('build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64*'):
+        if not cp.endswith('.map'):
+            cache += open(cp,'rb').read()
+    fields.append(('dyldstr', ','.join(c.decode() + ('=Y' if c in cache else '=N') for c in cand) + ' cacheMB=%d' % (len(cache)//1048576)))
+except Exception as e:
+    fields.append(('evidence_err', str(e)[:200]))
 print('::notice::DIAG ' + ' '.join('%s=%s' % kv for kv in fields))
 PYEOF
     grep -c "SpringBoard" build/diagnose/boot.log || true
