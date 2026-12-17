@@ -869,7 +869,7 @@ ValueRef fallback_property(const std::string& name, const Entry* target = nullpt
     if (name == "IOMatchCategory") return Value::s("IODefaultMatchCategory");
     if (name == "IOProbeScore") return Value::n(0);
     if (name == "IORegistryEntryID") return Value::n(target ? target->id : 0, 64);
-    if (name == "IOUserClientClass") return Value::s("");
+    if (name == "IOUserClientClass") return Value::s(target && (target->name.find("AGX") != std::string::npos || target->name.find("Accelerator") != std::string::npos) ? "AGXUserClient" : "");
     if (name == "IOProviderClass") return Value::s("IOService");
     auto dict = [] { auto v = std::make_shared<Value>(); v->kind = Value::Dict; return v; };
     if (name == "DisplayAttributes") { auto v = dict(); v->dict.push_back({"Width", Value::n(640)}); v->dict.push_back({"Height", Value::n(1136)}); return v; }
@@ -1639,7 +1639,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         else if (Desc* d = q.desc(0)) text.assign(d->ool.begin(), d->ool.end());
         ValueRef md = parse_xml(text.c_str());
         std::vector<Entry*> found = md ? match(*md) : std::vector<Entry*>{};
-        if (k_.trace || found.empty()) fprintf(stderr, "[iokit] get_matching_service %s -> %zu\n", text.c_str(), found.size());
+        if (k_.trace || found.empty() || m.sender_pid == 123) fprintf(stderr, "[iokit] get_matching_service %s -> %zu\n", text.c_str(), found.size());
         Reply r(m);
         if (found.empty()) r.port(Right{}); else r.port(send(port_of(found[0])));
         if (mid == 2874) { r.ndr(); r.u32(0); }
@@ -1701,6 +1701,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
     }
     case 2811:  // io_registry_entry_get_properties -> OOL
         if (!target) { simple(kIOReturnBadArgument); break; }
+        if (m.sender_pid == 123) fprintf(stderr, "[iokit] get_properties(%s) %zu keys\n", target->name.c_str(), target->props.dict.size());
         ool_value(target->props);
         break;
     case 2813:    // io_registry_entry_get_child_iterator(plane)

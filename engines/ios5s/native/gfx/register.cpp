@@ -489,24 +489,52 @@ void registerUserClients(std::shared_ptr<Gfx> g) {
         // Run #25: service found, then backboardd aborted on missing
         // "BaseAddressAlignmentRequirement" property. Publish the
         // alignment/capability properties CoreAnimation/Metal probe for.
-        kern::iokit::register_service("AGXAccelerator", {"AGXAccelerator", "IOAccelerator"},
-            "<dict>"
+        // run #46: backboardd reads BaseAddressAlignmentRequirement ok, then
+        // asserts Unimplemented before any service_open/[agx]. Whole-dict
+        // property reads (2811) bypass fallback_property, so publish the
+        // full AGX/IOAccelerator property set a real A7 driver exposes.
+        const char* agx_props =
             "<key>BaseAddressAlignmentRequirement</key><integer size=\"64\">16384</integer>"
-            "<key>IOClass</key><string>AGXAccelerator</string>"
             "<key>CFBundleIdentifier</key><string>com.apple.AGXG7</string>"
+            "<key>IOProviderClass</key><string>IOPlatformDevice</string>"
+            "<key>IOMatchCategory</key><string>IODefaultMatchCategory</string>"
+            "<key>IOUserClientClass</key><string>AGXUserClient</string>"
+            "<key>IOAcceleratorClassName</key><string>IOAcceleratorFamily2</string>"
+            "<key>IOName</key><string>gpu</string>"
+            "<key>name</key><string>gpu</string>"
+            "<key>compatible</key><string>gpu,s5l8960x</string>"
+            "<key>device_type</key><string>gpu</string>"
             "<key>model</key><string>Apple A7 GPU</string>"
+            "<key>gpu-family</key><data>AQAAAA==</data>"
             "<key>gpu-core-count</key><integer size=\"32\">4</integer>"
+            "<key>gpu-core-count-max</key><integer size=\"32\">4</integer>"
             "<key>MetalPluginName</key><string>AGXMetalG7</string>"
+            "<key>MetalPlugin</key><string>AGXMetalG7</string>"
             "<key>MetalPluginClassName</key><string>AGXG7Device</string>"
-            "</dict>");
+            "<key>GLPluginName</key><string>AGXGLG7</string>"
+            "<key>GPUConfigurationVariable</key><dict>"
+            "<key>gpu-core-count</key><integer size=\"32\">4</integer>"
+            "<key>num-clusters</key><integer size=\"32\">1</integer>"
+            "<key>max-threadgroup-memory</key><integer size=\"32\">16384</integer>"
+            "</dict>"
+            "<key>IOReportLegend</key><dict></dict>"
+            "<key>IOReportLegendPublic</key><dict></dict>"
+            "<key>built-in</key><true/>"
+            "<key>removable</key><false/>"
+            "<key>IOPMStrictTreeOrder</key><true/>"
+            "<key>IOPowerManagement</key><dict>"
+            "<key>CurrentPowerState</key><integer size=\"32\">1</integer>"
+            "<key>MaxPowerState</key><integer size=\"32\">1</integer>"
+            "</dict>";
+        kern::iokit::register_service("AGXAccelerator", {"AGXAcceleratorG7", "AGXAccelerator", "IOAccelerator"},
+            std::string("<dict>") + agx_props + "</dict>");
         register_user_client("AGXAccelerator", [](const std::string&, uint32_t) { return std::make_unique<AgxClient>(); });
+        register_user_client("AGXAcceleratorG7", [](const std::string&, uint32_t) { return std::make_unique<AgxClient>(); });
         // run #36: get_matching_services IOAcceleratorES -> 0 right before
         // the assertion. OpenGL ES accelerator service (A7): same stub.
         kern::iokit::register_service("IOAcceleratorES", {"IOAcceleratorES", "IOAccelerator"},
-            "<dict>"
-            "<key>BaseAddressAlignmentRequirement</key><integer size=\"64\">16384</integer>"
+            std::string("<dict>") + agx_props +
             "<key>IOClass</key><string>IOAcceleratorES</string>"
-            "<key>model</key><string>Apple A7 GPU</string>"
             "</dict>");
         register_user_client("IOAcceleratorES", [](const std::string&, uint32_t) { return std::make_unique<AgxClient>(); });
     }
