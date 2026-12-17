@@ -250,7 +250,7 @@ Ret sys_mac_syscall_log(Kernel& k, const uint32_t* a) {
     // Unknown policy/call still fails ENOSYS (a 0 would read as a verdict on
     // an untouched result field). Exception: run #37's hashed policy name
     // (0xa94b7ebb, not a readable string) call 16 -> accept.
-    if (!ok && pol.empty() && a[1] == 16) ok = true;
+    if (!ok && pol != "Sandbox" && pol != "AMFI" && a[1] == 16) ok = true;  // hashed policy name is not a readable string
     if (a[1] != 2 && n++ < 60) fprintf(stderr, "[bsd] [%d] __mac_syscall(\"%s\", %u, 0x%x) -> %s\n", k.task().pid, pol.c_str(), a[1], a[2], ok ? "ok" : "ENOSYS");
     return ok ? Ret::ok(0) : Ret::fail(78);
 }

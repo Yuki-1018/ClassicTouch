@@ -1651,7 +1651,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         const Value* v = target ? target->props.get(name) : nullptr;
         ValueRef fb;
         if (!v && (fb = fallback_property(name, target))) v = fb.get();
-        if (k_.trace || !v) fprintf(stderr, "[iokit] get_property(%s, \"%s\") -> %s\n", target ? target->name.c_str() : "?", name.c_str(), v ? "ok" : "not found");
+        if (k_.trace || !v || m.sender_pid == 123) fprintf(stderr, "[iokit] get_property(%s, \"%s\") -> %s kind=%d\n", target ? target->name.c_str() : "?", name.c_str(), v ? "ok" : "not found", v ? (int)v->kind : -1);
         if (!v) { simple(kIOReturnNotFound); break; }
         ool_value(*v);
         break;

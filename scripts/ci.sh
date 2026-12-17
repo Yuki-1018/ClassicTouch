@@ -376,6 +376,8 @@ fields.append(('stubs', ','.join(stubs) or 'none'))
 fields.append(('abrt', ' | '.join(abrt) or 'none'))
 fields.append(('abort_ctx', ' | '.join(ctx)))
 krpc = [re.sub(r'\s+', '_', l.strip())[:170] for l in lines if '[krpc]' in l][-14:]
+prop = [re.sub(r'\s+', '_', l.strip())[:170] for l in lines if 'get_property' in l][-8:]
+fields.append(('prop', ' | '.join(prop) or 'none'))
 fields.append(('krpc', ' | '.join(krpc) or 'none'))
 fields.append(('tail', ' | '.join(tail)))
 print('::notice::DIAG ' + ' '.join('%s=%s' % kv for kv in fields))

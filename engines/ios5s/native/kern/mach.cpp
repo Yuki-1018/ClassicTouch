@@ -501,7 +501,12 @@ void Kernel::mach_trap(int num) {
             else if (e->type & TYPE_SEND) ret = ipc.mod_refs(*tt, name, RIGHT_SEND, -1);
             else if (e->type & TYPE_RECEIVE) ret = ipc.mod_refs(*tt, name, RIGHT_RECEIVE, -1);
             else ret = KERN_INVALID_RIGHT; break; }
-        case -19: ret = ipc.mod_refs(*tt, arg(1), arg(2), (int32_t)arg(3)); break;
+        case -19: { int32_t d = (int32_t)arg(3);
+            // receive urefs are not tracked (single receiver): +delta is a no-op, -delta drops it
+            if (arg(2) == RIGHT_RECEIVE && d >= 0) { Entry* e = tt->space.find(arg(1));
+                ret = (e && (e->type & TYPE_RECEIVE)) ? KERN_SUCCESS : KERN_INVALID_RIGHT; }
+            else ret = ipc.mod_refs(*tt, arg(1), arg(2), arg(2) == RIGHT_RECEIVE && d < -1 ? -1 : d);
+            break; }
         case -24: {  // port_construct(target, options*, context, *name)
             uint32_t oflags = 0, qlimit = 0;
             if (arg(1)) { mem().read(arg(1), &oflags, 4); mem().read(arg(1) + 4, &qlimit, 4); }
@@ -517,6 +522,20 @@ void Kernel::mach_trap(int num) {
                      if (!ret) ret = ipc.mod_refs(*tt, arg(1), RIGHT_RECEIVE, -1); } break; }
         case -41: case -42: { int32_t kr; Entry* e = translate_receive(*tt, arg(1), kr); ret = kr;
             if (e) e->port->context = num == -41 ? arg64(2) : 0; break; }
+        case -20: case -22: case -23: {  // port_move/insert/extract_member(target, name, pset)
+            Entry* e = tt->space.find(arg(1));
+            uint32_t setn = arg(2);
+            Entry* se = setn ? tt->space.find(setn) : nullptr;
+            if (!e || !(e->type & TYPE_RECEIVE)) { ret = KERN_INVALID_RIGHT; break; }
+            if (setn && (!se || !(se->type & TYPE_PORT_SET))) { ret = KERN_INVALID_RIGHT; break; }
+            Port* pp = e->port.get();
+            bool in = se && std::find(pp->sets.begin(), pp->sets.end(), se->pset.get()) != pp->sets.end();
+            if (num == -23) { if (!in) ret = KERN_NOT_IN_SET; else port_set_leave(pp, se->pset.get()); }
+            else if (num == -22) { if (!se) ret = KERN_INVALID_RIGHT; else if (in) ret = KERN_ALREADY_IN_SET_COMPAT; else port_set_join(pp, se->pset.get()); }
+            else { port_set_leave_all(pp); if (se) port_set_join(pp, se->pset.get()); }
+            if (!ret) { ipc.cv.notify_key(pp);
+                if (num != -23 && se && !pp->queue.empty()) { ipc.cv.notify_key(se->pset.get()); if (ipc.on_enqueue) ipc.on_enqueue(pp); } }
+            break; }
         case -21: {  // port_insert_right(target, name, poly_name, poly)
             Right sr; ret = ipc.copyin(*tt, arg(2), (uint8_t)arg(3), sr);
             if (!ret) ret = insert_at(*this, *tt, arg(1), std::move(sr));
@@ -541,7 +560,7 @@ void Kernel::mach_trap(int num) {
         ret = KERN_FAILURE;
     }
     }
-    if (ret && t.pid == 123 && num != -26 && num != -27 && num != -28 && num != -29 && num != -50 &&
+    if (ret && t.pid == 123 && num != -26 && num != -27 && num != -28 && num != -29 && num != -50 && num != -91 &&
         !(num == -31 && (uint32_t)ret == 0x10004003u))  // name returns / receive timeout are not failures
         fprintf(stderr, "[fail] mach [%d] trap %d %s(0x%x, 0x%x, 0x%x) lr=0x%08x -> 0x%x\n", t.pid, num,
                 table.trap_names.count(num) ? table.trap_names.at(num) : "?", r0, c.reg(1), c.reg(2), c.reg(14), (uint32_t)ret);
