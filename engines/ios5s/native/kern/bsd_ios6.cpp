@@ -233,7 +233,7 @@ Ret sys_mac_syscall_log(Kernel& k, const uint32_t* a) {
             ok = tok && k.mem().write(tok, t.c_str(), t.size() + 1);
             break;
         }
-        case 6: case 7: case 8: ok = true; break;
+        case 4: case 6: case 7: case 8: ok = true; break;  // 4: sandbox check/consume, permissive
         default: break;
         }
     } else if (pol == "AMFI") {

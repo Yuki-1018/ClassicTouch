@@ -361,6 +361,10 @@ fields.append(('missing_prop', ','.join(missing_prop) if missing_prop else 'none
 abrt = [re.sub(r'\s+', '_', l.strip())[:160] for l in lines if '[abrt' in l][:4]
 stubs = sorted(set(re.findall(r'\[iokit-stub\] (\S+ (?:externalMethod\(selector \d+|mapMemory\(type \d+|trap\(\d+))', log)))[:20]
 unimpl = [re.sub(r'\s+', '_', l.strip())[:200] for l in lines if 'UNIMPLEMENTED' in l or 'ENOSYS' in l or 'kIOReturnUnsupported' in l or 'not implemented' in l.lower()][-8:]
+errs = {}
+for pat in ['ENOSYS','UNIMPLEMENTED','kIOReturnUnsupported','assertion','panic','warning','error','failed']:
+    errs[pat] = len(re.findall(pat, log, re.I))
+fields.append(('errwarn', ','.join(f'{k}={v}' for k,v in errs.items())))
 fields.append(('unimpl', ' | '.join(unimpl) or 'none'))
 fields.append(('stubs', ','.join(stubs) or 'none'))
 fields.append(('abrt', ' | '.join(abrt) or 'none'))
