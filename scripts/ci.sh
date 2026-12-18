@@ -439,7 +439,7 @@ except Exception as _e: _mg=["err:"+str(_e)[:60]]
 ds.append("mg:"+",".join(_mg[:24]))
 _gl=[re.sub(r"\s+","_",_l.strip())[:120] for _l in lines if "gestalt" in _l.lower() or "MobileGestalt" in _l][:6]
 ds.append("glog:"+"|".join(_gl))
-fields.append(('dstr', ' | '.join(ds)[:1400] or 'none'))
+fields.append(('dstr', ' | '.join([x for x in ds if x.startswith(('mg:','glog:','seq123:'))])[:1400] or 'none'))
 ac = []
 for i, l in enumerate(lines):
     if 'assertion failed' in l.lower() and 'launchd.domain.system' not in l:
