@@ -114,7 +114,7 @@ void Bootstrap::handle(Task& sender, std::unique_ptr<Message> mp) {
         std::vector<uint8_t> packed(24, 0);
         uint64_t type = 1;  // LAUNCH_DATA_DICTIONARY
         memcpy(packed.data(), &type, 8);
-        Reply r(m); r.ool(std::move(packed)); r.ndr(); r.u32(0); r.u32(24);
+        Reply r(m); r.ool(std::move(packed)); r.ndr(); r.u32(24);
         rep = r.build();
         break;
     }
