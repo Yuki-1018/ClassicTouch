@@ -1433,8 +1433,67 @@ try:
  del _cd
 except Exception as _e: _mg5.append("err:"+repr(_e)[:80])
 fields.append(('mg5',' | '.join(_mg5)[:1800] or 'none'))
+# run #140: no ADR/ADRP xref to display-scale/main-screen-scale strings
+# (run #139). Dump owner sections, neighbouring strings, and search for
+# encoded references (image offset / low VA as u32/u64, chained fixups).
+_mg6=[]
+try:
+ import glob as _g6, struct as _st7, bisect as _b6, re as _re6
+ _cache=[c for c in sorted(_g6.glob("build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64*")) if not c.endswith(".symbols")][0]
+ _cd=open(_cache,"rb").read()
+ _mo,_mc,_io,_ic=_st7.unpack_from("<IIII",_cd,16)
+ _maps=[_st7.unpack_from("<QQQII",_cd,_mo+32*i) for i in range(_mc)]
+ _imgs=[]
+ for i in range(_ic):
+  _a,=_st7.unpack_from("<Q",_cd,_io+32*i); _po,=_st7.unpack_from("<I",_cd,_io+32*i+24)
+  _e=_cd.find(b"\0",_po); _imgs.append((_a,_cd[_po:_e].decode("utf-8","replace")))
+ _imgs.sort()
+ def _va6(off):
+  for a,sz,fo,_mx,_ip in _maps:
+   if fo<=off<fo+sz: return a+(off-fo)
+ def _off6(va):
+  for a,sz,fo,_mx,_ip in _maps:
+   if a<=va<a+sz: return fo+(va-a)
+ def _owner6(va):
+  i=_b6.bisect_right([a for a,_ in _imgs],va)-1
+  return _imgs[i] if i>=0 else (0,"?")
+ _pos=_cd.find(b"display-scale\0")
+ _v=_va6(_pos); _ob,_op=_owner6(_v)
+ _mg6.append("str va=%x off=%x owner=%s"%(_v,_v-_ob,_op.rsplit("/",1)[-1]))
+ _win=_cd[_pos-320:_pos+320]
+ _strs=[s.decode("utf-8","replace") for s in _re6.findall(rb"[ -~]{4,}",_win)]
+ _mg6.append("near:"+"|".join(_strs)[:700])
+ _o=_off6(_ob); _nc,_sc=_st7.unpack_from("<II",_cd,_o+16); _pp=_o+32; _secs=[]
+ for _ in range(_nc):
+  _cmd,_cs=_st7.unpack_from("<II",_cd,_pp)
+  if _cmd==0x19:
+   _seg=_cd[_pp+8:_pp+24].split(b"\0")[0].decode("utf-8","replace")
+   _tva,_tvs,_tfo,_tfs=_st7.unpack_from("<QQQQ",_cd,_pp+24)
+   _ns,=_st7.unpack_from("<I",_cd,_pp+64)
+   _sp=_pp+72
+   for _s in range(_ns):
+    _sn=_cd[_sp:_sp+16].split(b"\0")[0].decode("utf-8","replace")
+    _sa,_ss=_st7.unpack_from("<QQ",_cd,_sp+32)
+    if _sa<=_v<_sa+_ss: _secs.append("%s,%s@%x+%x"%(_seg,_sn,_sa-_ob,_ss))
+    _sp+=80
+  _pp+=_cs
+ _mg6.append("sec:"+"|".join(_secs))
+ for _label,_pat in (("u32off",_st7.pack("<I",_v-_ob)),("u64off",_st7.pack("<Q",_v-_ob)),("u32va",_st7.pack("<I",_v&0xFFFFFFFF)),("u64va",_st7.pack("<Q",_v))):
+  _hits=[]; _p=0
+  while len(_hits)<6:
+   _p=_cd.find(_pat,_p)
+   if _p<0: break
+   _hv=_va6(_p)
+   if _hv is not None:
+    _hb,_hp=_owner6(_hv)
+    _hits.append("%s+%x"%(_hp.rsplit("/",1)[-1],_hv-_hb))
+   _p+=1
+  _mg6.append("%s:%s"%(_label,",".join(_hits) or "none"))
+ del _cd
+except Exception as _e: _mg6.append("err:"+repr(_e)[:80])
+fields.append(('mg6',' | '.join(_mg6)[:1800] or 'none'))
 # run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
-_pri=["first_frame","mg5","exc"]
+_pri=["first_frame","mg6","exc"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in ("sigctx","frames")]
 print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))
