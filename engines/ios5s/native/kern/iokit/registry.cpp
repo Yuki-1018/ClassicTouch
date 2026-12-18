@@ -1220,8 +1220,11 @@ void Registry::load_device_tree(const std::string& path) {
         // this on every version; do the same for iOS 10+ (missing or zero).
         if ((profile::os().gfx_v6 || profile::os().mfb_swap_v6 || profile::ios10plus()) && (!ds || (ds && ds->str.size() >= 4 && !memcmp(ds->str.data(), "\0\0\0\0", 4)))) {
             uint32_t sc = profile::dev().display_scale ? profile::dev().display_scale : profile::dev().screen_w >= 640 ? 2 : 1;
-            uint32_t enc = profile::ios10plus() ? __builtin_bswap32(sc) : sc;  // DT integers are BE; MG main-screen-scale reads chosen/display-scale as BE (LE 2 rejected -> 0, run #84)
-            c->set("display-scale", Value::d(std::string((const char*)&enc, 4)));
+            // run #91: MobileGestaltHelper reads chosen/display-scale ok (kind=data)
+            // yet ArtworkDeviceScaleFactor=0.0 in MG cache, both LE (#79) and BE (#87).
+            // Publish as OSNumber on iOS 10+; older guests expect the data form.
+            if (profile::ios10plus()) c->set("display-scale", Value::n(sc));
+            else c->set("display-scale", Value::d(std::string((const char*)&sc, 4)));
             fprintf(stderr, "[iokit] chosen/display-scale filled=%u (was %s)\n", sc, ds ? "zero" : "absent");
         }
     }
