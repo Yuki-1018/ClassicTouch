@@ -1225,6 +1225,17 @@ void Registry::load_device_tree(const std::string& path) {
             c->set("display-scale", Value::d(std::string((const char*)&sc, 4)));
             fprintf(stderr, "[iokit] chosen/display-scale filled=%u (was %s)\n", sc, ds ? "zero" : "absent");
         }
+        // run #120: DT chosen has no display-rotation at all, yet
+        // MobileGestaltHelper reads it (libMobileGestalt screen params:
+        // display-scale + display-rotation + framebuffer size). It was
+        // answered by the ios10plus typed fallback (OSNumber 0), a type
+        // mismatch vs the DT data form MG parses. iBoot fills it like
+        // display-scale; publish data u32 0 (portrait) when absent.
+        if (profile::ios10plus() && !c->props.get("display-rotation")) {
+            uint32_t rot = 0;
+            c->set("display-rotation", Value::d(std::string((const char*)&rot, 4)));
+            fprintf(stderr, "[iokit] chosen/display-rotation filled=0 (was absent)\n");
+        }
     }
     // run #92: chosen/display-scale in data LE/BE and OSNumber forms all left
     // MG ArtworkDeviceScaleFactor=0.0. That answer comes from the /product
