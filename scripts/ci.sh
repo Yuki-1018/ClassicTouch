@@ -1610,11 +1610,10 @@ try:
  del _cd
 except Exception as _e: _mg8.append("err:"+repr(_e)[:80])
 fields.append(('mg8',' | '.join(_mg8)[:1800] or 'none'))
-# run #146: validation is a dotPitch switch (132/163/264/326/458...)
-# plus w19<=255 and w11==0 (run #145); helper calls CLCD sel18/8/28
-# yet scale=0, so sel28 reply format is suspect (int 326 vs double).
-# Dump MG words 0x1e900-0x1eb90, IOMobileFramebuffer mov w1,#28 call
-# sites, and gfx reply log lines.
+# run #148: GetMainDisplay/GetDisplaySize failure jumps to validation
+# with -1 params (run #147 words); helper reached sel18/8/28 so the
+# success path at 0x1ee7c (GetDotPitch + validation tail) decides.
+# Dump MG words 0x1ee00-0x1f200 and Framebuffer image paths.
 _mg9=[]
 try:
  _gr=[_l.strip()[:90] for _l in lines if "AppleCLCD sel" in _l and "reply" in _l]
@@ -1651,10 +1650,10 @@ try:
  if _tx:
   _tva,_tfo,_tfs=_tx
   _words=_st10.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
-  _lo=(0x1e900-(_tva-_ob))//4; _hi=(0x1eb90-(_tva-_ob))//4
-  _mg9.append("mgwords1e900:"+"".join("%08x"%x for x in _words[_lo:_hi]))
+  _lo=(0x1ee00-(_tva-_ob))//4; _hi=(0x1f200-(_tva-_ob))//4
+  _mg9.append("mgwords1ee00:"+"".join("%08x"%x for x in _words[_lo:_hi]))
  for _base,_path in _imgs:
-  if "IOMobileFramebuffer" not in _path: continue
+  if "Framebuffer" not in _path: continue
   _tx=_text9(_base)
   if not _tx: continue
   _tva,_tfo,_tfs=_tx
@@ -1663,7 +1662,7 @@ try:
   for i,w in enumerate(_words):
    if w==0x52800381:
     _hits.append("%x:"%(_tva+4*i-_base)+"".join("%08x"%x for x in _words[max(0,i-16):i+24]))
-  _mg9.append("iomfb28 n=%d "%len(_hits)+" ".join(_hits[:3]))
+  _mg9.append("fbimg:"+_path[-60:]+" iomfb28 n=%d "%len(_hits)+" ".join(_hits[:2]))
  del _cd
 except Exception as _e: _mg9.append("err:"+repr(_e)[:80])
 fields.append(('mg9',' | '.join(_mg9)[:3000] or 'none'))
