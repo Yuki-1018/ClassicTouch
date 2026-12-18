@@ -1240,8 +1240,8 @@ void Registry::load_device_tree(const std::string& path) {
                     !as ? "absent" : as->str.size() >= 4 && !memcmp(as->str.data(), "\0\0\0\0", 4) ? "zero" : "nonzero");
             if (as) for (size_t i = 0; i < as->str.size() && i < 16; i++) fprintf(stderr, "%02x", (uint8_t)as->str[i]);
             fprintf(stderr, "\n");
-            if (!as || (as->str.size() >= 4 && !memcmp(as->str.data(), "\0\0\0\0", 4))) {
-                c->set("artwork-scale-factor", Value::d(std::string((const char*)&sc, 4)));
+            if (true) {
+                c->set("artwork-scale-factor", Value::n(sc)); // run100: data form read ok yet MG scale=0.0, try OSNumber
                 fprintf(stderr, "[iokit] product/artwork-scale-factor filled=%u\n", sc);
             }
         }

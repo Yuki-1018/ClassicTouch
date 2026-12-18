@@ -398,6 +398,10 @@ for _i,_l in enumerate(lines):
    if "ool_xml" in lines[_j]: sc.append(re.sub(r"\s+","_",lines[_j].strip())[:140]); break
 sc=sc[:20]
 fields.append(('scale', ' | '.join(sc) or 'none'))
+_gfx=[]
+for _l in lines:
+ if '[gfx] AppleCLCD sel' in _l and _l.strip()[:60] not in _gfx: _gfx.append(_l.strip()[:60])
+fields.append(('gfxsel', ','.join(_gfx[:16]) or 'none'))
 # run #83: dstr contains main-screen-scale but owner/neighbours unknown.
 # Per-file hyphenated scale keys + cstring neighbours of DisplayAttributes /
 # main-screen-scale in backboardd + pid123 get_property sequence (unique).
