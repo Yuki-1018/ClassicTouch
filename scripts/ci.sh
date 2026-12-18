@@ -998,6 +998,34 @@ try:
  _bk6.append("byte0frac=%.3f"%( _cnt[0]/ (0x94000-0x4000)))
 except Exception as _e: _bk6.append("err:"+repr(_e)[:80])
 fields.append(('bk6',' | '.join(_bk6)[:3400] or 'none'))
+# run #127: ADRP scanner sanity + all targets into cfstring page 100099000
+_bk7=[]
+try:
+ import struct as _stA, collections as _coA
+ _bd=open("build/diagnose-pkg/rootfs/usr/libexec/backboardd","rb").read()
+ _words=_stA.unpack_from("<%dI"%(0x71f38//4),_bd,0)
+ _adrp=0; _page=_coA.Counter(); _tgt=[]
+ for i,w in enumerate(_words):
+  if w & 0x9F000000 != 0x90000000: continue
+  _adrp+=1
+  _imm=(((w>>5)&0x7FFFF)<<2)|((w>>29)&3)
+  if _imm & (1<<20): _imm-=1<<21
+  _base=((0x100000000+4*i)&~0xFFF)+(_imm<<12)
+  _page[_base]+=1
+  if _base!=0x100099000: continue
+  _rd=w&31
+  for j in range(i+1,min(i+11,len(_words))):
+   w2=_words[j]
+   if w2 & 0xFFC00000 == 0x91000000 and ((w2>>5)&31)==_rd:
+    _tgt.append("A%x:%x"%(0x100000000+4*i,_base+(((w2>>10)&0xFFF)<<(12 if (w2>>22)&3 else 0)))); break
+   if w2 & 0xFFC00000 == 0xF9400000 and ((w2>>5)&31)==_rd:
+    _tgt.append("L%x:%x"%(0x100000000+4*i,_base+(((w2>>10)&0xFFF)<<3))); break
+ _bk7.append("adrp=%d pages=%s"%(_adrp,",".join("%x:%d"%(k,v) for k,v in _page.most_common(8))))
+ _bk7.append("cfpage_tgts="+(",".join(_tgt[:40]) or "none"))
+ _bk7.append("cfentry:"+" ".join("%x"%x for x in _stA.unpack_from("<4Q",_bd,0x99ce0)))
+ _bk7.append("got0:"+" ".join("%x"%x for x in _stA.unpack_from("<8Q",_bd,0x94000)))
+except Exception as _e: _bk7.append("err:"+repr(_e)[:80])
+fields.append(('bk7',' | '.join(_bk7)[:3400] or 'none'))
 # run #83: dstr contains main-screen-scale but owner/neighbours unknown.
 # Per-file hyphenated scale keys + cstring neighbours of DisplayAttributes /
 # main-screen-scale in backboardd + pid123 get_property sequence (unique).
@@ -1297,7 +1325,7 @@ fields.append(('krpc', ' | '.join(krpc) or 'none'))
 fields.append(('tail', ' | '.join(tail)))
 
 # run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
-_pri=["bk6","exc","first_frame","sb_term","bootlog_lines"]
+_pri=["bk7","exc","first_frame","sb_term","bootlog_lines"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in ("sigctx","frames")]
 print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))
