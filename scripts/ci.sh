@@ -461,6 +461,36 @@ try:
     fo = off_of(0x1853fb688)
     fw = struct.unpack_from('<160I', data, fo)
     ev.append('fdump=' + ''.join('%08x' % w for w in fw))
+    # run #60: ool_xml sent was <integer size="32">16384</integer> (correct
+    # bytes) yet assertion unchanged. fdump decode: if service/property is
+    # absent, init skips and initial 32,32,4,4 passes; assert needs
+    # values[0]<values[2]. So either CFNumberGetValue failed (sp+4 garbage)
+    # or values[2] was raised above 16384 before init overwrote values[0].
+    # Find direct BL callers of init_alignment and ADRP+ADD xrefs to
+    # alignment_values (0x1ba56aa20) in QuartzCore __TEXT.
+    ix = []
+    for i, w in enumerate(words):
+        if w & 0xFC000000 != 0x94000000: continue
+        off = w & 0x3FFFFFF
+        if off & (1 << 25): off -= 1 << 26
+        if tva + 4*i + 4*off == 0x1853fb710:
+            ix.append('%x' % (tva + 4*i))
+    ev.append('init_xrefs=' + ','.join(ix) or 'init_xrefs=none')
+    avx = []
+    for i in range(len(words) - 1):
+        w = words[i]
+        if w & 0x9F000000 != 0x90000000: continue
+        imm = (((w >> 5) & 0x7FFFF) << 2) | ((w >> 29) & 3)
+        if imm & (1 << 20): imm -= 1 << 21
+        base = ((tva + 4*i) & ~0xFFF) + (imm << 12)
+        w2 = words[i+1]
+        if w2 & 0xFFC00000 != 0x91000000: continue
+        if ((w2 >> 5) & 31) != (w & 31): continue
+        tgt = base + (((w2 >> 10) & 0xFFF) << (12 if (w2 >> 22) & 3 else 0))
+        if tgt in (0x1ba56aa20, 0x1ba56aa28, 0x1ba56aa30, 0x1ba56aa38):
+            avx.append('%x:%x' % (tva + 4*i, tgt & 0xfff))
+    ev.append('av_xrefs=' + ','.join(avx[:24]) or 'av_xrefs=none')
+    ev.append('align_reads=%d' % log.count('BaseAddressAlignmentRequirement'))
     del data
 except Exception as e:
     ev.append('ev_err=%r' % (e,))
