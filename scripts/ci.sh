@@ -468,9 +468,9 @@ try:
  def _off8(va):
   for a,sz,fo,_mx,_ip in _maps:
    if a<=va<a+sz: return fo+(va-a)
- for _want in ("IOMobileFramebuffer","BackBoardServices","QuartzCore","BackBoard"):
+ for _want in ("",):
   for _base,_pth in _imgs:
-   if _want not in _pth: continue
+   if _want and _want not in _pth: continue
    _o=_off8(_base); _nc,_sc=_st8.unpack_from("<II",_cd,_o+16); _pos=_o+32; _text=None
    for _ in range(_nc):
     _cmd,_cs=_st8.unpack_from("<II",_cd,_pos)
