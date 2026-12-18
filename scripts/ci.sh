@@ -620,6 +620,90 @@ try:
   for i in _hits[:2]: _bk.append("L%d:%s"%(i,_lines[i][:150]))
 except Exception as _e: _bk.append("logerr:"+repr(_e)[:80])
 fields.append(('bkev',' | '.join(_bk)[:1700] or 'none'))
+# run #116: #115 cfctx shows backboardd CFString const for MG key
+# main-screen-scale (len 0x11) + MainScreenScale (len 0x20); log path in
+# bkev was wrong. Xref the CFString object itself, dump BKMainDisplayScale
+# words, find question-definition neighbours in dyld cache + helper exe,
+# and boot-log order (helper reads vs backboardd death) + MG plist values.
+_bk2=[]
+try:
+ import struct as _st2
+ _bd=open("build/diagnose-pkg/rootfs/usr/libexec/backboardd","rb").read()
+ _nc,_sc=_st2.unpack_from("<II",_bd,16); _pp=32; _segs=[]
+ for _ in range(_nc):
+  _cmd,_cs=_st2.unpack_from("<II",_bd,_pp)
+  if _cmd==0x19:
+   _sn=_bd[_pp+8:_pp+24].split(b"\0")[0].decode("utf-8","replace")
+   _tva,_tvs,_tfo,_tfs=_st2.unpack_from("<QQQQ",_bd,_pp+24)
+   _segs.append((_sn,_tva,_tvs,_tfo,_tfs))
+  _pp+=_cs
+ def _va2(off):
+  for _sn,_tva,_tvs,_tfo,_tfs in _segs:
+   if _tfo<=off<_tfo+_tfs: return _tva+(off-_tfo)
+ _tx=[x for x in _segs if x[0]=="__TEXT"][0]
+ _words=_st2.unpack_from("<%dI"%(_tx[4]//4),_bd,_tx[3])
+ for _needle in (b"main-screen-scale\0",b"MainScreenScale is not valid"):
+  _pos=_bd.find(_needle); _sva=_va2(_pos)
+  _ptr=_bd.find(_st2.pack("<Q",_sva)); _cfva=_va2(_ptr-16) if _ptr>=16 else None
+  _bk2.append("%s sva=%x cfva=%x"%(_needle[:17].decode(),_sva or 0,_cfva or 0))
+  for _tgt,_tn in ((_cfva,"cf"),(_sva,"str")):
+   if not _tgt: continue
+   for i in range(len(_words)-1):
+    w=_words[i]
+    if w & 0x9F000000 != 0x90000000: continue
+    _imm=(((w>>5)&0x7FFFF)<<2)|((w>>29)&3)
+    if _imm & (1<<20): _imm-=1<<21
+    _base=((_tx[1]+4*i)&~0xFFF)+(_imm<<12)
+    w2=_words[i+1]
+    if w2 & 0xFFC00000 != 0x91000000: continue
+    if ((w2>>5)&31)!=(w&31): continue
+    if _base+(((w2>>10)&0xFFF)<<(12 if (w2>>22)&3 else 0))==_tgt:
+     _bk2.append("%sxref%x:"%(_tn,_tx[1]+4*i)+"".join("%08x"%x for x in _words[max(0,i-36):i+24])); break
+except Exception as _e: _bk2.append("bderr:"+repr(_e)[:80])
+try:
+ import glob as _g2
+ _cache=[c for c in sorted(_g2.glob("build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64*")) if not c.endswith(".symbols")][0]
+ _cd=open(_cache,"rb").read()
+ for _probe in (b"main-screen-scale",b"artwork-scale-factor",b"chosen/display-scale",b"display-scale"):
+  _pos=0; _found=[]
+  while len(_found)<3:
+   _pos=_cd.find(_probe,_pos)
+   if _pos<0: break
+   _win=_cd[max(0,_pos-900):_pos+900]
+   _ss=[_m.group().decode() for _m in re.finditer(rb"[ -~]{3,70}",_win)]
+   _found.append(",".join(x.replace(" ","_") for x in _ss if any(k in x.lower() for k in ("scale","artwork","chosen","product","display","screen","gestalt")))[:300])
+   _pos+=1
+  _bk2.append("dyld:"+_probe.decode()+"~"+" || ".join(_found))
+ del _cd
+except Exception as _e: _bk2.append("dylderr:"+repr(_e)[:80])
+try:
+ _hl=open("build/diagnose-pkg/rootfs/usr/libexec/MobileGestaltHelper","rb").read()
+ _ss=[_m.group().decode() for _m in re.finditer(rb"[ -~]{4,80}",_hl)]
+ _bk2.append("helperstr:"+",".join(x.replace(" ","_") for x in _ss if any(k in x.lower() for k in ("scale","artwork","chosen","product","display","screen")))[:500])
+except Exception as _e: _bk2.append("helpererr:"+repr(_e)[:80])
+for _pat in ("display-scale filled","artwork-scale-factor filled","MobileGestaltHelper","MainScreenScale is not valid","FBSDisplayMode"):
+ _hits=[i for i,l in enumerate(lines) if _pat in l]
+ _bk2.append("ord:%s n=%d first=%s"%(_pat,len(_hits),_hits[:3]))
+_hseen=[]
+for _l in lines:
+ if "MobileGestaltHelper" in _l and "get_property" in _l:
+  _m=re.search(r'\(([^,]+),\s*"([^"]+)"\)\s*->\s*(\S+)',_l)
+  if _m:
+   _v=_m.group(1)+"/"+_m.group(2)+"="+_m.group(3)
+   if _v not in _hseen: _hseen.append(_v)
+_bk2.append("helperreads:"+",".join(_hseen[:40]))
+try:
+ import plistlib as _pl2
+ _obj=_pl2.load(open("build/diagnose/overlay/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.mobilegestaltcache/Library/Caches/com.apple.MobileGestalt.plist","rb"))
+ _flat={}
+ def _walk2(o,prefix=""):
+  if isinstance(o,dict):
+   for k,v in o.items(): _walk2(v,prefix+"/"+str(k))
+  else: _flat[prefix]=o
+ _walk2(_obj)
+ _bk2.append("mgvals:"+",".join(k+"="+str(v)[:24] for k,v in _flat.items() if any(t in k.lower() for t in ("scale","screen","artwork","display"))))
+except Exception as _e: _bk2.append("mgerr:"+repr(_e)[:80])
+fields.append(('bk2',' | '.join(_bk2)[:3400] or 'none'))
 # run #83: dstr contains main-screen-scale but owner/neighbours unknown.
 # Per-file hyphenated scale keys + cstring neighbours of DisplayAttributes /
 # main-screen-scale in backboardd + pid123 get_property sequence (unique).
@@ -919,7 +1003,7 @@ fields.append(('krpc', ' | '.join(krpc) or 'none'))
 fields.append(('tail', ' | '.join(tail)))
 
 # run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
-_pri=["bkev","mssev","sel74caller","sel74ev","gfxsel","gfxn","svcopen_u","mss","topdup","exc","first_frame","shown","sb_term","bootlog_lines","scale"]
+_pri=["bk2","exc","first_frame","shown","sb_term","bootlog_lines","gfxsel","gfxn","svcopen_u","mss","scale"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in ("sigctx","frames")]
 print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))
