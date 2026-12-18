@@ -297,7 +297,7 @@ PYEOF
     step diagnose-boot
     rm -rf build/diagnose/overlay build/diagnose/png && mkdir -p build/diagnose/overlay build/diagnose/png
     set +e
-    IOSUSER_JIT64_CACHE_MB=64 IOSUSER_IOKIT_PID=123 IOSUSER_ECHO_STDERR=1 IOSUSER_ECHO_ASL=1 "$IOS_USER" \
+    IOSUSER_JIT64_CACHE_MB=64 IOSUSER_IOKIT_PID=123 IOSUSER_ECHO_STDERR=1 IOSUSER_ECHO_ASL=1 IOSUSER_DUMP_SYSLOG=1 "$IOS_USER" \
         --profile "ios$DIAG_IOS:n51ap" \
         --root "$ROOT/build/diagnose-pkg/rootfs" \
         --devicetree "$ROOT/build/diagnose-pkg/DeviceTree.bin" \
@@ -374,8 +374,8 @@ fields.append(('sigctx', ' || '.join(sigctx) or 'none'))
 # run #71: first deaths are NSException (THRD) in backboardd+SpringBoard,
 # same pc/frames; reason line was cut at 80 chars. Capture full stderr
 # exception lines + full frames64 for pid122/123 deaths.
-exc = [re.sub(r'\s+', '_', l.strip())[:220] for l in lines
-       if ('[stderr 122]' in l or '[stderr 123]' in l or 'exception' in l.lower() or 'reason:' in l.lower()) and len(l.strip()) > 14][:10]
+exc = [re.sub(r"\s+", "_", l.strip())[:280] for l in lines
+       if ("[stderr 122]" in l or "[stderr 123]" in l or "[asl" in l or "exception" in l.lower() or "reason" in l.lower()) and len(l.strip()) > 14][:12]
 fr = [re.sub(r'\s+', '_', l.strip())[:220] for l in lines if '[frames64]' in l][:2]
 fields.append(('exc', ' | '.join(exc) or 'none'))
 fields.append(('frames', ' | '.join(fr) or 'none'))
