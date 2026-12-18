@@ -375,7 +375,7 @@ fields.append(('sigctx', ' || '.join(sigctx) or 'none'))
 # same pc/frames; reason line was cut at 80 chars. Capture full stderr
 # exception lines + full frames64 for pid122/123 deaths.
 exc = [re.sub(r'\s+', '_', l.strip())[:220] for l in lines
-       if ('[stderr_122]' in l or '[stderr_123]' in l) and len(l.strip()) > 14][:6]
+       if ('[stderr 122]' in l or '[stderr 123]' in l) and len(l.strip()) > 14][:6]
 fr = [re.sub(r'\s+', '_', l.strip())[:220] for l in lines if '[frames64]' in l][:2]
 fields.append(('exc', ' | '.join(exc) or 'none'))
 fields.append(('frames', ' | '.join(fr) or 'none'))
@@ -517,10 +517,25 @@ try:
             avx.append('%x:%x' % (tva + 4*i, tgt & 0xfff))
     ev.append('av_xrefs=' + ','.join(avx[:24]) or 'av_xrefs=none')
     ev.append('align_reads=%d' % log.count('BaseAddressAlignmentRequirement'))
+    # run #72: exc pattern missed (tag is '[stderr 122]'); frames64 chain
+    # 180adc094... shared by backboardd/SpringBoard NSException deaths.
+    # Map each frame VA to its dyld-cache image+offset.
+    import bisect as _bis
+    _starts=[a for a,_ in imgs]
+    def _img(va):
+        i=_bis.bisect_right(_starts,va)-1
+        if i<0: return '%x:?'%va
+        a,pth=imgs[i]; return '%s+%x'%(pth.rsplit('/',1)[-1],va-a)
+    _fr=[]
+    for l in log.splitlines():
+        if '[frames64]' in l:
+            _fr.append('>'.join(_img(int(x,16)) for x in re.findall(r'0x[0-9a-f]+',l) if int(x,16)>0x100000000))
+            if len(_fr)>=2: break
+    ev.append('frimg='+' || '.join(_fr))
     del data
 except Exception as e:
     ev.append('ev_err=%r' % (e,))
-fields.append(('ev', ' '.join(x for x in ev if x.startswith(('align_init','helper_xrefs','init_xrefs','av_xrefs','align_reads','ev_err')))))
+fields.append(('ev', ' '.join(x for x in ev if x.startswith(('frimg','align_init','align_reads','ev_err')))))
 missing = sorted(set(re.findall(r'get_matching_services? (?:<dict>.*?<string>([A-Za-z0-9_.-]+)</string>|([A-Za-z0-9_.-]+)) -> 0', log)[0:0] + [a or b for a,b in re.findall(r'get_matching_services? (?:<dict>.*?<string>([A-Za-z0-9_.-]+)</string>|([A-Za-z0-9_.-]+)) -> 0', log)]))
 lines = log.strip().splitlines()
 tail = [re.sub(r'\s+', '_', l.strip())[:160] for l in lines[-6:]]
