@@ -375,7 +375,7 @@ fields.append(('sigctx', ' || '.join(sigctx) or 'none'))
 # same pc/frames; reason line was cut at 80 chars. Capture full stderr
 # exception lines + full frames64 for pid122/123 deaths.
 exc = [re.sub(r'\s+', '_', l.strip())[:220] for l in lines
-       if ('[stderr 122]' in l or '[stderr 123]' in l) and len(l.strip()) > 14][:6]
+       if ('[stderr 122]' in l or '[stderr 123]' in l or 'exception' in l.lower() or 'reason:' in l.lower()) and len(l.strip()) > 14][:10]
 fr = [re.sub(r'\s+', '_', l.strip())[:220] for l in lines if '[frames64]' in l][:2]
 fields.append(('exc', ' | '.join(exc) or 'none'))
 fields.append(('frames', ' | '.join(fr) or 'none'))
@@ -579,7 +579,11 @@ fields.append(('svcopen', ' | '.join(svc) or 'none'))
 fields.append(('krpc', ' | '.join(krpc) or 'none'))
 fields.append(('tail', ' | '.join(tail)))
 
-print('::notice::DIAG ' + ' '.join('%s=%s' % kv for kv in fields))
+# run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
+_pri=[k for k in ("ev","exc","pre123","bbprop") ]
+_head=[kv for kv in fields if kv[0] in _pri]
+_rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in ("sigctx","frames")]
+print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))
 PYEOF
     grep -c "SpringBoard" build/diagnose/boot.log || true
     grep -iE "springboard.*(terminat|exit|signal|crash)|terminated.*springboard" build/diagnose/boot.log | head -20 || true
