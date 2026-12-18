@@ -1610,11 +1610,19 @@ try:
  del _cd
 except Exception as _e: _mg8.append("err:"+repr(_e)[:80])
 fields.append(('mg8',' | '.join(_mg8)[:1800] or 'none'))
-# run #144: mg9 refs n=536 truncated at 0x1d63c before the screen-params
-# cluster. Narrow to 0x1e800-0x21000; also list MobileGestaltHelper
-# IOKit reads + CLCD selectors from bootlog in the same field.
+# run #145: screen-params fn ~0x1e900: chosen reads, then
+# IOMobileFramebufferGetMainDisplay/GetDisplaySize/GetDotPitch, then
+# "parameters are unexpected" validation (run #144). Decode only
+# compare/branch/mov-imm insns in 0x1e900-0x1f100 to get the exact
+# validation conditions; helper IOKit reads first.
 _mg9=[]
 try:
+ _hl=[]
+ for _l in lines:
+  if "MobileGestaltHelper" in _l and ("get_property" in _l or "AppleCLCD sel" in _l or "service_open" in _l or "get_matching" in _l):
+   _t=_l.strip().split("] ",1)[-1][:100]
+   if _t not in _hl: _hl.append(_t)
+ _mg9.append("helper:"+" | ".join(_hl[:12]))
  import glob as _g9, struct as _st10, bisect as _b9
  _cache=[c for c in sorted(_g9.glob("build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64*")) if not c.endswith(".symbols")][0]
  _cd=open(_cache,"rb").read()
@@ -1645,47 +1653,42 @@ try:
  if _tx:
   _tva,_tfo,_tfs=_tx
   _words=_st10.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
-  def _str9(tva):
-   _o2=_off9(tva)
-   if _o2 is None: return ""
-   _win=_cd[_o2:_o2+40]
-   if all(32<=c<127 for c in _win[:6]):
-    return ":"+_win.split(b"\0")[0].decode("utf-8","replace").replace(" ","_")[-28:]
-   return ""
-  _refs=[]
+  _cc=["eq","ne","cs","cc","mi","pl","vs","vc","hi","ls","ge","lt","gt","le","al","nv"]
+  _out=[]
   for i in range(len(_words)):
    _addr=_tva+4*i; _rel=_addr-_ob
-   if _rel<0x1e800 or _rel>=0x21000: continue
+   if _rel<0x1e900 or _rel>=0x1f100: continue
    w=_words[i]
-   if w & 0xFC000000 == 0x94000000:
-    _imm=w&0x3FFFFFF
-    if _imm & (1<<25): _imm-=1<<26
-    _tgt=_addr+(_imm<<2)
-    _tb,_tp=_owner9(_tgt)
-    _refs.append("%x>bl%s+%x"%(_rel,_tp.rsplit("/",1)[-1][:18],_tgt-_tb))
-   elif w & 0x9F000000 == 0x90000000:
-    _imm=(((w>>5)&0x7FFFF)<<2)|((w>>29)&3)
-    if _imm & (1<<20): _imm-=1<<21
-    _base=((_addr)&~0xFFF)+(_imm<<12); _reg=w&31
-    for j in range(1,4):
-     if i+j>=len(_words): break
-     w2=_words[i+j]
-     if w2 & 0xFFC00000 == 0x91000000 and ((w2>>5)&31)==_reg:
-      _tgt=_base+(((w2>>10)&0xFFF)<<(12 if (w2>>22)&3 else 0))
-      _s=_str9(_tgt)
-      if _s: _refs.append("%x>str%x%s"%(_rel,_tgt-_ob,_s))
-      break
-  _mg9.append("refs n=%d "%len(_refs)+" ".join(_refs))
- _hl=[]
- for _l in lines:
-  if "MobileGestaltHelper" in _l and ("get_property" in _l or "AppleCLCD sel" in _l or "service_open" in _l or "get_matching" in _l):
-   _t=_l.strip()
-   _t=_t.split("] ",1)[-1][:110]
-   if _t not in _hl: _hl.append(_t)
- _mg9.append("helper:"+" | ".join(_hl[:14]))
+   def _simm(v,b):
+    return v-(1<<b) if v&(1<<(b-1)) else v
+   if w & 0xFF800000 in (0xF1000000,0x71000000) and (w&31)==31:
+    _out.append("%x:cmp%s%d,#%d"%(_rel,"x" if w>>31 else "w",(w>>5)&31,((w>>10)&0xFFF)<<(12 if (w>>22)&1 else 0)))
+   elif w & 0xFF200000 == 0xEB000000 and (w&31)==31:
+    _out.append("%x:cmpx%d,x%d"%( _rel,(w>>5)&31,(w>>16)&31))
+   elif w & 0xFF200000 == 0x6B000000 and (w&31)==31:
+    _out.append("%x:cmpw%d,w%d"%(_rel,(w>>5)&31,(w>>16)&31))
+   elif w & 0xFF800000 in (0xF2400000,0x72000000) and (w&31)==31:
+    _out.append("%x:tst%s%d,#%x"%(_rel,"x" if w>>31 else "w",(w>>5)&31,w))
+   elif w & 0xFF000000 in (0xB4000000,0x34000000):
+    _out.append("%x:cbz%s%d>%x"%(_rel,"x" if w>>31 else "w",w&31,_rel+(_simm((w>>5)&0x7FFFF,19)<<2)))
+   elif w & 0xFF000000 in (0xB5000000,0x35000000):
+    _out.append("%x:cbnz%s%d>%x"%(_rel,"x" if w>>31 else "w",w&31,_rel+(_simm((w>>5)&0x7FFFF,19)<<2)))
+   elif w & 0x7F000000 == 0x36000000:
+    _out.append("%x:tbz%d,%d>%x"%(_rel,w&31,((w>>31)&1)<<5|((w>>19)&31),_rel+(_simm((w>>5)&0x3FFF,14)<<2)))
+   elif w & 0x7F000000 == 0x37000000:
+    _out.append("%x:tbnz%d,%d>%x"%(_rel,w&31,((w>>31)&1)<<5|((w>>19)&31),_rel+(_simm((w>>5)&0x3FFF,14)<<2)))
+   elif w & 0xFF000010 == 0x54000000:
+    _out.append("%x:b.%s>%x"%(_rel,_cc[w&15],_rel+(_simm((w>>5)&0x7FFFF,19)<<2)))
+   elif w & 0x7F800000 == 0x52800000:
+    _out.append("%x:mov%s%d,#%d"%(_rel,"x" if w>>31 else "w",w&31,((w>>5)&0xFFFF)<<(((w>>21)&3)*16)))
+   elif w & 0xFF20FC00 in (0x1E202000,0x1E602000):
+    _out.append("%x:fcmp%d,%d"%(_rel,(w>>5)&31,(w>>16)&31))
+   elif w & 0xFF201F00 in (0x1E201000,0x1E601000):
+    _out.append("%x:fmov%d,#%02x"%(_rel,w&31,(w>>13)&0xFF))
+  _mg9.append("cond n=%d "%len(_out)+" ".join(_out))
  del _cd
 except Exception as _e: _mg9.append("err:"+repr(_e)[:80])
-fields.append(('mg9',' | '.join(_mg9)[:2600] or 'none'))
+fields.append(('mg9',' | '.join(_mg9)[:3000] or 'none'))
 # run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
 _pri=["first_frame","mg9","exc"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
