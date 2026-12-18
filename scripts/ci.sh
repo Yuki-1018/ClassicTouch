@@ -1610,6 +1610,7 @@ try:
  del _cd
 except Exception as _e: _mg8.append("err:"+repr(_e)[:80])
 fields.append(('mg8',' | '.join(_mg8)[:1800] or 'none'))
+# run #155: export offset is cache-absolute (run #154 recursion).
 # run #154: LC_DYLD_INFO_ONLY is 0x80000022 (run #153 exp=None).
 # run #153: selector-site scan was false positives (run #152). Parse
 # IOMFB export trie for GetDotPitch/GetDisplaySize/GetMainDisplay
@@ -1643,7 +1644,7 @@ try:
    _pp+=_cs
   _mg9.append("exp=%s tx=%s"%(_exp,_tx))
   if _exp:
-   _eo,_es=_exp; _trie=_cd[_o+_eo:_o+_eo+_es]
+   _eo,_es=_exp; _trie=_cd[_eo:_eo+_es] if _eo>0x1000000 else _cd[_o+_eo:_o+_eo+_es]
    def _uleb(pos):
     r=0; sh=0
     while True:
