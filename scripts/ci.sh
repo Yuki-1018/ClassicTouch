@@ -449,7 +449,7 @@ try:
    for k,v in o.items(): _walk(v,prefix+"/"+str(k))
   else: _flat[prefix]=o
  _walk(_obj)
- _hits=[k+"="+str(v)[:40] for k,v in _flat.items() if "scale" in k.lower() or "screen" in k.lower() or "artwork" in k.lower()]
+ _hits=[k+"="+str(v)[:30] for k,v in _flat.items()]
  ds.append("mgplist:"+",".join(_hits[:24])+" keys="+str(len(_flat)))
 except Exception as _e: ds.append("mgplist:err:"+str(_e)[:80])
 _gl=[re.sub(r"\s+","_",_l.strip())[:120] for _l in lines if "gestalt" in _l.lower() or "MobileGestalt" in _l][:6]
