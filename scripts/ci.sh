@@ -375,7 +375,7 @@ fields.append(('sigctx', ' || '.join(sigctx) or 'none'))
 # same pc/frames; reason line was cut at 80 chars. Capture full stderr
 # exception lines + full frames64 for pid122/123 deaths.
 exc = [re.sub(r"\s+", "_", l.strip())[:280] for l in lines
-       if ("[stderr 122]" in l or "[stderr 123]" in l or "[asl" in l or "exception" in l.lower() or "reason" in l.lower()) and len(l.strip()) > 14][:12]
+       if ("[stderr 122]" in l or "[stderr 123]" in l or "[asl" in l or "exception" in l.lower() or "reason" in l.lower()) and len(l.strip()) > 14 and ('reason' in l.lower() or 'Terminating' in l)][:4]
 fr = [re.sub(r'\s+', '_', l.strip())[:220] for l in lines if '[frames64]' in l][:2]
 fields.append(('exc', ' | '.join(exc) or 'none'))
 fields.append(('frames', ' | '.join(fr) or 'none'))
@@ -476,7 +476,37 @@ try:
   ds.append("nb:"+_probe.decode()+"~"+" || ".join(_found))
  del _cd
 except Exception as _e: ds.append("nb:err:"+str(_e)[:60])
-fields.append(('dstr', ' | '.join([x for x in ds if x.startswith(('mgplist:','nb:'))])[:1400] or 'none'))
+# run #97: chosen/display-scale and product/artwork-scale-factor both read
+# as data 02 00 00 00, yet MG ArtworkDeviceScaleFactor=0.0. List every
+# unique IOKit property MobileGestaltHelper + backboardd read (target,name,
+# result) and dyld neighbours of ArtworkDeviceScaleFactor.
+_hg=[]
+for _exe in ("MobileGestaltHelper","backboardd"):
+ _seen=[]
+ for _l in lines:
+  if _exe in _l and ("get_property" in _l):
+   _m=re.search(r'\(([^,]+),\s*"([^"]+)"\)\s*->\s*(\S+)',_l)
+   if _m:
+    _v=_m.group(1)+"/"+_m.group(2)+"="+_m.group(3)
+    if _v not in _seen: _seen.append(_v)
+ _hg.append(_exe+":"+" ,".join(_seen[:40]))
+try:
+ import glob as _gg2
+ _cache=[c for c in sorted(_gg2.glob("build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64*")) if not c.endswith(".symbols")][0]
+ _cd=open(_cache,"rb").read()
+ for _probe in (b"ArtworkDeviceScaleFactor",b"artwork-device",b"device-scale"):
+  _pos=0; _found=[]
+  while len(_found)<4:
+   _pos=_cd.find(_probe,_pos)
+   if _pos<0: break
+   _win=_cd[max(0,_pos-1200):_pos+1200]
+   _ss=[_m.group().decode() for _m in re.finditer(rb"[ -~]{3,70}",_win)]
+   _found.append(",".join(x.replace(" ","_") for x in _ss if any(k in x.lower() for k in ("scale","artwork","chosen","product","display","screen")))[:260])
+   _pos+=1
+  _hg.append("nb2:"+_probe.decode()+"~"+" || ".join(_found))
+ del _cd
+except Exception as _e: _hg.append("nb2:err:"+str(_e)[:60])
+fields.append(('dstr', ' | '.join(_hg)[:2200] or 'none'))
 ac = []
 for i, l in enumerate(lines):
     if 'assertion failed' in l.lower() and 'launchd.domain.system' not in l:
