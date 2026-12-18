@@ -361,7 +361,7 @@ ai0 = min([i for i,l in enumerate(lines) if 'assertion failed: false' in l.lower
 actx = [re.sub(r'\s+', '_', re.sub(r'/Users/runner/work/[^ ]*?/(rootfs|overlay)/', r'\1/', l.strip()))[:90]
         for l in lines[max(0,ai0-80):ai0+2] if 'Preferences/Logging' not in l and '[krpc]' not in l][-12:]
 fields.append(('actx', ' | '.join(actx) or 'none'))
-bb = [re.sub(r'\s+', '_', l.strip())[:110] for l in lines if ('backboardd' in l or 'SpringBoard' in l) and ('get_property' in l or 'ool_xml' in l or 'get_matching' in l or 'service_open' in l)][-20:]
+bb = [re.sub(r'\s+', '_', l.strip())[:110] for l in lines if ('backboardd' in l or 'SpringBoard' in l) and ('get_property' in l or 'ool_xml' in l or 'get_matching' in l or 'service_open' in l)][-8:]
 fields.append(('bbprop', ' | '.join(bb) or 'none'))
 ac = []
 for i, l in enumerate(lines):
@@ -502,7 +502,7 @@ try:
     del data
 except Exception as e:
     ev.append('ev_err=%r' % (e,))
-fields.append(('ev', 'align_reads=%d' % log.count('BaseAddressAlignmentRequirement')))
+fields.append(('ev', ' '.join(x for x in ev if x.startswith(('align_init','helper_xrefs','init_xrefs','av_xrefs','align_reads','ev_err')))))
 missing = sorted(set(re.findall(r'get_matching_services? (?:<dict>.*?<string>([A-Za-z0-9_.-]+)</string>|([A-Za-z0-9_.-]+)) -> 0', log)[0:0] + [a or b for a,b in re.findall(r'get_matching_services? (?:<dict>.*?<string>([A-Za-z0-9_.-]+)</string>|([A-Za-z0-9_.-]+)) -> 0', log)]))
 lines = log.strip().splitlines()
 tail = [re.sub(r'\s+', '_', l.strip())[:160] for l in lines[-6:]]

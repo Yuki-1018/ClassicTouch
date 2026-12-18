@@ -1632,7 +1632,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
     case 2802: {  // io_iterator_next -> object
         if (!it) { simple(kIOReturnBadArgument); break; }
         Entry* e = it->idx < it->items.size() ? it->items[it->idx++] : nullptr;
-        Reply r(m); r.port(send(port_of(e)));
+        Reply r(m); r.port(send(port_of(e))); r.ndr(); r.u32(0);
         rep = r.build();
         break;
     }
@@ -1646,8 +1646,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         ValueRef md = parse_xml(text.c_str());
         std::vector<Entry*> found = md ? match(*md) : std::vector<Entry*>{};
         fprintf(stderr, "[iokit] get_matching_services %s -> %zu\n", text.c_str(), found.size());
-        Reply r(m); r.port(send(new_iter(std::move(found))));
-        if (m.id == 2857) { r.ndr(); r.u32(0); }
+        Reply r(m); r.port(send(new_iter(std::move(found)))); r.ndr(); r.u32(0);
         rep = r.build();
         break;
     }
@@ -1661,7 +1660,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         if (k_.trace || found.empty() || sender.exe.find("backboardd") != std::string::npos) fprintf(stderr, "[iokit] get_matching_service pid%d %s %s -> %zu\n", sender.pid, sender.exe.c_str(), text.c_str(), found.size());
         Reply r(m);
         if (found.empty()) r.port(Right{}); else r.port(send(port_of(found[0])));
-        if (mid == 2874) { r.ndr(); r.u32(0); }
+        r.ndr(); r.u32(0);
         rep = r.build();
         break;
     }
@@ -1700,7 +1699,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         std::string path = q.cstr(0);
         Entry* e = lookup_path(path);
         fprintf(stderr, "[iokit] from_path(\"%s\") -> %s\n", path.c_str(), e ? e->name.c_str() : "not found");
-        Reply r(m); r.port(send(port_of(e)));
+        Reply r(m); r.port(send(port_of(e))); r.ndr(); r.u32(0);
         rep = r.build();
         break;
     }
@@ -1730,7 +1729,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         std::vector<Entry*> v;
         if (m.id == 2813) v = plane_children(target, plane);
         else if (target->parent) v.push_back(target->parent);
-        Reply r(m); r.port(send(new_iter(std::move(v))));
+        Reply r(m); r.port(send(new_iter(std::move(v)))); r.ndr(); r.u32(0);
         rep = r.build();
         break;
     }
@@ -1772,7 +1771,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         } else {
             v = plane_children(from, plane);
         }
-        Reply r(m); r.port(send(new_iter(std::move(v))));
+        Reply r(m); r.port(send(new_iter(std::move(v)))); r.ndr(); r.u32(0);
         rep = r.build();
         break;
     }
@@ -1782,7 +1781,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         rep = r.build();
         break;
     }
-    case 2827: { Reply r(m); r.port(send(port_of(root_.get()))); rep = r.build(); break; }  // io_registry_get_root_entry
+    case 2827: { Reply r(m); r.port(send(port_of(root_.get()))); r.ndr(); r.u32(0); rep = r.build(); break; }  // io_registry_get_root_entry
     case 2828: {  // io_registry_entry_set_properties(OOL) -> result
         Desc* d = q.desc(0);
         std::string text = d ? std::string(d->ool.begin(), d->ool.end()) : "";
@@ -1868,7 +1867,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         break;
     }
     case 2816: simple(0); break;  // io_service_close
-    case 2817: { Reply r(m); r.port(send(port_of(conn ? conn->service : nullptr))); rep = r.build(); break; }  // io_connect_get_service
+    case 2817: { Reply r(m); r.port(send(port_of(conn ? conn->service : nullptr))); r.ndr(); r.u32(0); rep = r.build(); break; }  // io_connect_get_service
     case 2818: case 2867: {  // io_connect_set_notification_port(port desc; NDR, type, reference)
         uint32_t type = q.arg(0), reference = q.arg(1);   // 2867: u64 reference, low word first
         if (conn) {
@@ -2014,7 +2013,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         std::vector<Entry*> found = md ? match(*md) : std::vector<Entry*>{};
         fprintf(stderr, "[iokit] add_notification(%s, %s) -> %zu now\n", type.c_str(), text.c_str(), found.size());
         if (type != "IOServicePublish" && type != "IOServiceFirstPublish" && type != "IOServiceMatched" && type != "IOServiceFirstMatch") found.clear();
-        Reply r(m); r.port(send(new_iter(std::move(found))));
+        Reply r(m); r.port(send(new_iter(std::move(found)))); r.ndr(); r.u32(0);
         rep = r.build();
         break;
     }
@@ -2038,7 +2037,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         if (k_.trace || target == battery_)
             fprintf(stderr, "[iokit] add_interest_notification(%s, %s) by pid %d, %zu ref bytes\n", target ? target->name.c_str() : "?",
                     type.c_str(), sender.pid, rb);
-        Reply r(m); r.port(send(obj));
+        Reply r(m); r.port(send(obj)); r.ndr(); r.u32(0);
         rep = r.build();
         break;
     }
@@ -2061,6 +2060,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         } else {
             r.port(send(new_iter(std::move(found))));
         }
+        r.ndr(); r.u32(0);
         rep = r.build();
         break;
     }
@@ -2084,7 +2084,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         ValueRef md = (boff + cnt <= m.data.size()) ? parse_os_binary(m.data.data() + boff, cnt) : nullptr;
         std::vector<Entry*> found = md ? match(*md) : std::vector<Entry*>{};
         if (type != "IOServicePublish" && type != "IOServiceFirstPublish" && type != "IOServiceMatched" && type != "IOServiceFirstMatch") found.clear();
-        Reply r(m); r.port(send(new_iter(std::move(found))));
+        Reply r(m); r.port(send(new_iter(std::move(found)))); r.ndr(); r.u32(0);
         rep = r.build();
         break;
     }
