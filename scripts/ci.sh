@@ -1492,8 +1492,69 @@ try:
  del _cd
 except Exception as _e: _mg6.append("err:"+repr(_e)[:80])
 fields.append(('mg6',' | '.join(_mg6)[:1800] or 'none'))
+# run #141: MGIOMFBSupport.c strings confirmed (run #140) but no direct
+# xref. List every ADRP in libMobileGestalt __text targeting the
+# display-scale cstring page, with following words; also search encoded
+# cache-relative references.
+_mg7=[]
+try:
+ import glob as _g7, struct as _st8, bisect as _b7
+ _cache=[c for c in sorted(_g7.glob("build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64*")) if not c.endswith(".symbols")][0]
+ _cd=open(_cache,"rb").read()
+ _mo,_mc,_io,_ic=_st8.unpack_from("<IIII",_cd,16)
+ _maps=[_st8.unpack_from("<QQQII",_cd,_mo+32*i) for i in range(_mc)]
+ _imgs=[]
+ for i in range(_ic):
+  _a,=_st8.unpack_from("<Q",_cd,_io+32*i); _po,=_st8.unpack_from("<I",_cd,_io+32*i+24)
+  _e=_cd.find(b"\0",_po); _imgs.append((_a,_cd[_po:_e].decode("utf-8","replace")))
+ _imgs.sort()
+ def _va7(off):
+  for a,sz,fo,_mx,_ip in _maps:
+   if fo<=off<fo+sz: return a+(off-fo)
+ def _off7(va):
+  for a,sz,fo,_mx,_ip in _maps:
+   if a<=va<a+sz: return fo+(va-a)
+ def _owner7(va):
+  i=_b7.bisect_right([a for a,_ in _imgs],va)-1
+  return _imgs[i] if i>=0 else (0,"?")
+ _pos=_cd.find(b"display-scale\0")
+ _v=_va7(_pos); _ob,_op=_owner7(_v)
+ _mg7.append("str va=%x page=%x"%(_v,_v&~0xFFF))
+ _o=_off7(_ob); _nc,_sc=_st8.unpack_from("<II",_cd,_o+16); _pp=_o+32; _tx=None
+ for _ in range(_nc):
+  _cmd,_cs=_st8.unpack_from("<II",_cd,_pp)
+  if _cmd==0x19 and _cd[_pp+8:_pp+24].split(b"\0")[0]==b"__TEXT":
+   _tva,_tvs,_tfo,_tfs=_st8.unpack_from("<QQQQ",_cd,_pp+24); _tx=(_tva,_tfo,_tfs)
+  _pp+=_cs
+ if _tx:
+  _tva,_tfo,_tfs=_tx
+  _words=_st8.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
+  _hits=[]
+  for i in range(len(_words)):
+   w=_words[i]
+   if w & 0x9F000000 != 0x90000000: continue
+   _imm=(((w>>5)&0x7FFFF)<<2)|((w>>29)&3)
+   if _imm & (1<<20): _imm-=1<<21
+   _base=((_tva+4*i)&~0xFFF)+(_imm<<12)
+   if _base==(_v&~0xFFF):
+    _hits.append("%x:r%d:%s"%(_tva+4*i-_ob,w&31,"".join("%08x"%x for x in _words[i:i+8])))
+  _mg7.append("adrp_page n=%d "%len(_hits)+" ".join(_hits[:10]))
+ for _label,_val in (("cacheoff",_v-0x180000000),("cacheoff2",_v-_maps[0][0])):
+  for _fmt,_nm in (("<I","u32"),("<Q","u64")):
+   _pat=_st8.pack(_fmt,_val); _hits=[]; _p=0
+   while len(_hits)<6:
+    _p=_cd.find(_pat,_p)
+    if _p<0: break
+    _hv=_va7(_p)
+    if _hv is not None:
+     _hb,_hp=_owner7(_hv); _hits.append("%s+%x"%(_hp.rsplit("/",1)[-1],_hv-_hb))
+    _p+=1
+   _mg7.append("%s%s=%x:%s"%(_label,_nm,_val,",".join(_hits) or "none"))
+ del _cd
+except Exception as _e: _mg7.append("err:"+repr(_e)[:80])
+fields.append(('mg7',' | '.join(_mg7)[:1800] or 'none'))
 # run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
-_pri=["first_frame","mg6","exc"]
+_pri=["first_frame","mg7","exc"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in ("sigctx","frames")]
 print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))
