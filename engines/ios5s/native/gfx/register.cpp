@@ -501,8 +501,12 @@ void registerUserClients(std::shared_ptr<Gfx> g) {
         // IOAcceleratorES, IOReportLegend. Absent from cache (removed):
         // IOAcceleratorClassName, gpu-family, GPUConfigurationVariable,
         // AGXAcceleratorG7, AGXMetalG7, AGXG7Device.
+        // BaseAddressAlignmentRequirement is size=32: QuartzCore
+        // init_alignment reads it as kCFNumberSInt32Type and asserts
+        // >= 4 (run #54-#56); size=64 made the guest read <4 and
+        // assert before AGX open (run #58 decimal change was inert).
         const char* agx_props =
-            "<key>BaseAddressAlignmentRequirement</key><integer size=\"64\">16384</integer>"
+            "<key>BaseAddressAlignmentRequirement</key><integer size=\"32\">16384</integer>"
             "<key>IOProviderClass</key><string>IOPlatformDevice</string>"
             "<key>IOMatchCategory</key><string>IODefaultMatchCategory</string>"
             "<key>name</key><string>sgx</string>"
