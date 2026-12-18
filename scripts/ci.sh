@@ -1359,8 +1359,82 @@ fields.append(('svcopen', ' | '.join(svc) or 'none'))
 fields.append(('krpc', ' | '.join(krpc) or 'none'))
 fields.append(('tail', ' | '.join(tail)))
 
+# run #139: display-scale string has no ADRP+ADD/LDR xref and no pointer
+# (run #138). Scan owner __TEXT for ADR, and ADRP with ADD/LDR within the
+# next 6 insns, resolving to the string VA; dump words around the xref.
+_mg5=[]
+try:
+ import glob as _g5, struct as _st6, bisect as _b5
+ _cache=[c for c in sorted(_g5.glob("build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64*")) if not c.endswith(".symbols")][0]
+ _cd=open(_cache,"rb").read()
+ _mo,_mc,_io,_ic=_st6.unpack_from("<IIII",_cd,16)
+ _maps=[_st6.unpack_from("<QQQII",_cd,_mo+32*i) for i in range(_mc)]
+ _imgs=[]
+ for i in range(_ic):
+  _a,=_st6.unpack_from("<Q",_cd,_io+32*i); _po,=_st6.unpack_from("<I",_cd,_io+32*i+24)
+  _e=_cd.find(b"\0",_po); _imgs.append((_a,_cd[_po:_e].decode("utf-8","replace")))
+ _imgs.sort()
+ def _va5(off):
+  for a,sz,fo,_mx,_ip in _maps:
+   if fo<=off<fo+sz: return a+(off-fo)
+ def _off5(va):
+  for a,sz,fo,_mx,_ip in _maps:
+   if a<=va<a+sz: return fo+(va-a)
+ def _owner5(va):
+  i=_b5.bisect_right([a for a,_ in _imgs],va)-1
+  return _imgs[i] if i>=0 else (0,"?")
+ def _text5(base):
+  _o=_off5(base); _nc,_sc=_st6.unpack_from("<II",_cd,_o+16); _pp=_o+32
+  for _ in range(_nc):
+   _cmd,_cs=_st6.unpack_from("<II",_cd,_pp)
+   if _cmd==0x19 and _cd[_pp+8:_pp+24].split(b"\0")[0]==b"__TEXT":
+    _tva,_tvs,_tfo,_tfs=_st6.unpack_from("<QQQQ",_cd,_pp+24); return (_tva,_tfo,_tfs)
+   _pp+=_cs
+ for _needle in (b"display-scale\0",b"main-screen-scale\0"):
+  _pos=0; _found=0
+  while _found<1:
+   _pos=_cd.find(_needle,_pos)
+   if _pos<0: break
+   _v=_va5(_pos); _ob,_op=_owner5(_v)
+   if "MobileGestalt" not in _op:
+    _pos+=1; continue
+   _mg5.append("%s@%s+%x va=%x"%(_needle[:-1].decode(),_op.rsplit("/",1)[-1],_v-_ob,_v))
+   _tx=_text5(_ob)
+   if _tx:
+    _tva,_tfo,_tfs=_tx
+    _words=_st6.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
+    _hit=None
+    for i in range(len(_words)):
+     w=_words[i]; _reg=w&31; _tgt=None
+     if w & 0x9F000000 == 0x10000000:
+      _imm=(((w>>5)&0x7FFFF)<<2)|((w>>29)&3)
+      if _imm & (1<<20): _imm-=1<<21
+      _tgt=_tva+4*i+_imm
+     elif w & 0x9F000000 == 0x90000000:
+      _imm=(((w>>5)&0x7FFFF)<<2)|((w>>29)&3)
+      if _imm & (1<<20): _imm-=1<<21
+      _base=((_tva+4*i)&~0xFFF)+(_imm<<12)
+      if _base==(_v&~0xFFF):
+       for j in range(1,7):
+        if i+j>=len(_words): break
+        w2=_words[i+j]
+        if w2 & 0xFFC00000 == 0x91000000 and ((w2>>5)&31)==_reg:
+         if _base+(((w2>>10)&0xFFF)<<(12 if (w2>>22)&3 else 0))==_v: _tgt=_v; break
+        elif w2 & 0xFFC00000 == 0xF9400000 and ((w2>>5)&31)==_reg:
+         if _base+(((w2>>10)&0xFFF)<<3)==_v: _tgt=_v; break
+     if _tgt==_v:
+      _hit=i; break
+    if _hit is not None:
+     _lo=max(0,_hit-60)
+     _mg5.append("xref%x lo%x:"%(_tva+4*_hit,_tva+4*_lo)+"".join("%08x"%x for x in _words[_lo:_hit+80]))
+    else:
+     _mg5.append("xref:none")
+   _found+=1; _pos+=1
+ del _cd
+except Exception as _e: _mg5.append("err:"+repr(_e)[:80])
+fields.append(('mg5',' | '.join(_mg5)[:1800] or 'none'))
 # run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
-_pri=["first_frame","mg2","mg3","exc"]
+_pri=["first_frame","mg5","exc"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in ("sigctx","frames")]
 print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))
