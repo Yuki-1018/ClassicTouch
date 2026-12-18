@@ -1610,13 +1610,11 @@ try:
  del _cd
 except Exception as _e: _mg8.append("err:"+repr(_e)[:80])
 fields.append(('mg8',' | '.join(_mg8)[:1800] or 'none'))
-# run #152: no movz #28/#8 in IOMFB __TEXT (run #151), so GetDotPitch
-# may read an IOKit property instead of a selector. List pitch strings
-# in the IOMFB image and pitch lines from bootlog.
+# run #153: selector-site scan was false positives (run #152). Parse
+# IOMFB export trie for GetDotPitch/GetDisplaySize/GetMainDisplay
+# offsets and dump GetDotPitch words to see how pitch is obtained.
 _mg9=[]
 try:
- _gr=[_l.strip()[:90] for _l in lines if "AppleCLCD sel" in _l and "reply" in _l]+[_l.strip()[:110] for _l in lines if "pitch" in _l.lower()][:6]
- _mg9.append("gfxreply:"+" | ".join(dict.fromkeys(_gr)))
  import glob as _g9, struct as _st10, bisect as _b9
  _cache=[c for c in sorted(_g9.glob("build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64*")) if not c.endswith(".symbols")][0]
  _cd=open(_cache,"rb").read()
@@ -1627,47 +1625,54 @@ try:
   _a,=_st10.unpack_from("<Q",_cd,_io+32*i); _po,=_st10.unpack_from("<I",_cd,_io+32*i+24)
   _e=_cd.find(b"\0",_po); _imgs.append((_a,_cd[_po:_e].decode("utf-8","replace")))
  _imgs.sort()
- def _va9(off):
-  for a,sz,fo,_mx,_ip in _maps:
-   if fo<=off<fo+sz: return a+(off-fo)
  def _off9(va):
   for a,sz,fo,_mx,_ip in _maps:
    if a<=va<a+sz: return fo+(va-a)
- def _owner9(va):
-  i=_b9.bisect_right([a for a,_ in _imgs],va)-1
-  return _imgs[i] if i>=0 else (0,"?")
- def _text9(base):
-  _o=_off9(base); _nc,_sc=_st10.unpack_from("<II",_cd,_o+16); _pp=_o+32
+ for _base,_path in _imgs:
+  if "IOMobileFramebuffer.framework/IOMobileFramebuffer" not in _path: continue
+  _o=_off9(_base); _nc,_sc=_st10.unpack_from("<II",_cd,_o+16); _pp=_o+32; _exp=None; _tx=None
   for _ in range(_nc):
    _cmd,_cs=_st10.unpack_from("<II",_cd,_pp)
+   if _cmd==0x80000033:
+    _exp=_st10.unpack_from("<II",_cd,_pp+8)
+   elif _cmd==0x22:
+    _exp=_st10.unpack_from("<II",_cd,_pp+40)
    if _cmd==0x19 and _cd[_pp+8:_pp+24].split(b"\0")[0]==b"__TEXT":
-    _tva,_tvs,_tfo,_tfs=_st10.unpack_from("<QQQQ",_cd,_pp+24); return (_tva,_tfo,_tfs)
+    _tva,_tvs,_tfo,_tfs=_st10.unpack_from("<QQQQ",_cd,_pp+24); _tx=(_tva,_tfo,_tfs)
    _pp+=_cs
- _pos=_cd.find(b"display-scale\0")
- _v=_va9(_pos); _ob,_op=_owner9(_v)
- _tx=_text9(_ob)
- if _tx:
-  _tva,_tfo,_tfs=_tx
-  _words=_st10.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
-  _lo=(0x215c8-(_tva-_ob))//4; _hi=(0x217c8-(_tva-_ob))//4
-  _mg9.append("mgwords215c8:skip")
- for _base,_path in _imgs:
-  if "Framebuffer" not in _path: continue
-  _tx=_text9(_base)
-  if not _tx: continue
-  _tva,_tfo,_tfs=_tx
-  _words=_st10.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
-  _hits=[]
-  for i,w in enumerate(_words):
-   if w & 0xFFFFFFE0 in (0x52800380,0x52800100) or w in (0x320007e1,0x110073e1,0xd2800381):
-    _hits.append("%x:"%(_tva+4*i-_base)+"".join("%08x"%x for x in _words[max(0,i-16):i+24]))
-  import re as _re9
-  _seg=_cd[_off9(_base):_off9(_base)+0x80000]
-  _ps=sorted(set(x.decode() for x in _re9.findall(rb"[ -~]{4,}",_seg) if b"pitch" in x.lower() or b"Pitch" in x))
-  _mg9.append("pitchstr:"+"|".join(_ps[:20]))
-  _mg9.append("fbimg:"+_path[-60:]+" iomfb28 n=%d "%len(_hits)+" ".join(_hits[:2]))
+  _mg9.append("exp=%s tx=%s"%(_exp,_tx))
+  if _exp:
+   _eo,_es=_exp; _trie=_cd[_o+_eo:_o+_eo+_es]
+   def _uleb(pos):
+    r=0; sh=0
+    while True:
+     b=_trie[pos]; pos+=1; r|=(b&0x7f)<<sh; sh+=7
+     if not b&0x80: return r,pos
+   _found={}
+   def _walk(pos,prefix):
+    ts,pos2=_uleb(pos)
+    if ts:
+     flags,p3=_uleb(pos2)
+     if flags&3==0:
+      addr,p4=_uleb(p3); _found[prefix]=addr
+     pos2+=ts
+    n=_trie[pos2]; pos2+=1
+    for _ in range(n):
+     e=_trie.find(b"\0",pos2); label=_trie[pos2:e].decode("utf-8","replace"); pos2=e+1
+     off,pos2=_uleb(pos2)
+     _walk(off,prefix+label)
+   _walk(0,"")
+   _sel={k:v for k,v in _found.items() if "DotPitch" in k or "DisplaySize" in k or "MainDisplay" in k}
+   _mg9.append("exports n=%d "%len(_found)+" ".join("%s=%x"%(k,v) for k,v in sorted(_sel.items())))
+   if _tx:
+    _tva,_tfo,_tfs=_tx
+    _words=_st10.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
+    for k,v in sorted(_sel.items()):
+     if "DotPitch" in k:
+      _lo=(v-(_tva-_base))//4
+      _mg9.append("dotpitchwords:"+"".join("%08x"%x for x in _words[_lo:_lo+64]))
  del _cd
-except Exception as _e: _mg9.append("err:"+repr(_e)[:80])
+except Exception as _e: _mg9.append("err:"+repr(_e)[:120])
 fields.append(('mg9',' | '.join(_mg9)[:3000] or 'none'))
 # run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
 _pri=["first_frame","mg9","exc"]
