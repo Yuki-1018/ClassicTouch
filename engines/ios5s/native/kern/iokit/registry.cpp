@@ -1587,6 +1587,8 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
     };
     auto ool_value = [&](const Value& v) {
         std::string x = serialize_xml(v);
+        if (m.sender_pid == 123)
+            fprintf(stderr, "[iokit] ool_xml pid123 %s\n", x.c_str());
         std::vector<uint8_t> b(x.begin(), x.end());
         b.push_back(0);
         uint32_t n = (uint32_t)b.size();

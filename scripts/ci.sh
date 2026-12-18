@@ -455,9 +455,12 @@ try:
         if tva + 4*i + 4*off == 0x1853fb688:
             hx.append(i)
     ev.append('helper_xrefs=' + ','.join('%x' % (tva + 4*i) for i in hx) or 'helper_xrefs=none')
-    for i in hx[:4]:
-        lo = max(0, i - 28)
-        ev.append('caller@%x=' % (tva + 4*i) + ''.join('%08x' % w for w in words[lo:i+6]))
+    # run #59: 32-bit OSNumber also inert (same actx/assertion), so the
+    # size=64 and hex-parse theories are both dead. Dump helper+init_alignment
+    # in full to re-decode the assert condition/order from evidence.
+    fo = off_of(0x1853fb688)
+    fw = struct.unpack_from('<160I', data, fo)
+    ev.append('fdump=' + ''.join('%08x' % w for w in fw))
     del data
 except Exception as e:
     ev.append('ev_err=%r' % (e,))
