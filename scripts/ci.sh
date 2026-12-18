@@ -451,6 +451,49 @@ try:
  del _cd
 except Exception as _e: _s74=["err:"+repr(_e)[:80]]
 fields.append(('sel74ev',' | '.join(_s74)[:1600]))
+# run #108: sel74 wrapper at 0x1840c8760 (fb,w1,x2 scalarOut,x3 structOut).
+# Find BL callers in IOMobileFramebuffer/BackBoardServices/QuartzCore and
+# dump caller words: param id + which struct fields are read after return.
+_c74=[]
+try:
+ import glob as _g8, struct as _st8
+ _cache=[c for c in sorted(_g8.glob("build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64*")) if not c.endswith(".symbols")][0]
+ _cd=open(_cache,"rb").read()
+ _mo,_mc,_io,_ic=_st8.unpack_from("<IIII",_cd,16)
+ _maps=[_st8.unpack_from("<QQQII",_cd,_mo+32*i) for i in range(_mc)]
+ _imgs=[]
+ for i in range(_ic):
+  _a,=_st8.unpack_from("<Q",_cd,_io+32*i); _po,=_st8.unpack_from("<I",_cd,_io+32*i+24)
+  _e=_cd.find(b"\0",_po); _imgs.append((_a,_cd[_po:_e].decode("utf-8","replace")))
+ def _off8(va):
+  for a,sz,fo,_mx,_ip in _maps:
+   if a<=va<a+sz: return fo+(va-a)
+ for _want in ("IOMobileFramebuffer","BackBoardServices","QuartzCore","BackBoard"):
+  for _base,_pth in _imgs:
+   if _want not in _pth: continue
+   _o=_off8(_base); _nc,_sc=_st8.unpack_from("<II",_cd,_o+16); _pos=_o+32; _text=None
+   for _ in range(_nc):
+    _cmd,_cs=_st8.unpack_from("<II",_cd,_pos)
+    if _cmd==0x19:
+     _sn=_cd[_pos+8:_pos+24].split(b"\0")[0]
+     _va,_vs,_fo,_fs=_st8.unpack_from("<QQQQ",_cd,_pos+24)
+     if _sn==b"__TEXT": _text=(_va,_fo,_fs)
+    _pos+=_cs
+   if not _text: continue
+   _tva,_toff,_tsz=_text
+   _words=_st8.unpack_from("<%dI"%(_tsz//4),_cd,_toff)
+   for i,w in enumerate(_words):
+    if w & 0xFC000000 != 0x94000000: continue
+    _offv=w & 0x3FFFFFF
+    if _offv & (1<<25): _offv-=1<<26
+    if _tva+4*i+4*_offv==0x1840c8760:
+     _c74.append("%s@%x:"%(_pth.rsplit("/",1)[-1],_tva+4*i)+"".join("%08x"%x for x in _words[max(0,i-20):i+28]))
+     if len(_c74)>=4: break
+   if len(_c74)>=4: break
+  if len(_c74)>=4: break
+ del _cd
+except Exception as _e: _c74=["err:"+repr(_e)[:80]]
+fields.append(('sel74caller',' | '.join(_c74)[:1700] or 'none'))
 # run #83: dstr contains main-screen-scale but owner/neighbours unknown.
 # Per-file hyphenated scale keys + cstring neighbours of DisplayAttributes /
 # main-screen-scale in backboardd + pid123 get_property sequence (unique).
@@ -750,7 +793,7 @@ fields.append(('krpc', ' | '.join(krpc) or 'none'))
 fields.append(('tail', ' | '.join(tail)))
 
 # run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
-_pri=["sel74ev","gfxsel","gfxn","svcopen_u","mss","topdup","exc","first_frame","shown","sb_term","bootlog_lines","scale"]
+_pri=["sel74caller","sel74ev","gfxsel","gfxn","svcopen_u","mss","topdup","exc","first_frame","shown","sb_term","bootlog_lines","scale"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in ("sigctx","frames")]
 print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))
