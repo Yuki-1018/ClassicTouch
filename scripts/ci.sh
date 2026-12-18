@@ -350,59 +350,9 @@ fields = [
  ('bootlog_lines', log.count(chr(10))),
  ('overlay_files', overlay_files),
 ]
-# Evidence for fundamental AGX implementation (no guessed properties):
-# (a) DeviceTree gpu node properties (real hardware description),
-# (b) AGX kext bundle Info.plist IOKit personalities in the guest rootfs,
-# (c) which candidate property-name strings exist in the dyld shared cache.
-try:
-    import struct, plistlib, glob
-    buf = open('build/diagnose-pkg/DeviceTree.bin','rb').read()
-    pos = [0]
-    def u32():
-        v = struct.unpack_from('<I', buf, pos[0])[0]; pos[0] += 4; return v
-    gpu = []
-    def node(path):
-        np_, nc = u32(), u32(); props = {}
-        for _ in range(np_):
-            name = buf[pos[0]:pos[0]+32].split(b'\0')[0].decode('utf-8','replace'); pos[0] += 32
-            ln = u32() & 0x7fffffff; val = buf[pos[0]:pos[0]+ln]; pos[0] += (ln+3) & ~3
-            props[name] = val
-        nm = props.get('name', b'').split(b'\0')[0].decode('utf-8','replace')
-        here = path + '/' + nm
-        if nm in ('gpu','sgx') or b'gpu' in props.get('compatible', b''):
-            gpu.append(here + ':' + ','.join('%s=%s' % (k, v[:24].hex() if any(c<32 or c>126 for c in v.rstrip(b'\0')) else v.rstrip(b'\0').decode('utf-8','replace')) for k, v in props.items()))
-        for _ in range(nc): node(here)
-    node('')
-    fields.append(('dtgpu', ' | '.join(gpu)[:350] or 'none'))
-    pers = []
-    extdir='build/diagnose-pkg/rootfs/System/Library/Extensions'
-    pers.append('EXT=' + (','.join(sorted(os.listdir(extdir))[:40]) if os.path.isdir(extdir) else 'nodir'))
-    hits=[]
-    for root,dirs,files in os.walk('build/diagnose-pkg/rootfs/System/Library'):
-        for n in dirs+files:
-            ln=n.lower()
-            if 'agx' in ln or 'ioaccelerator' in ln or 'metalplugin' in ln:
-                hits.append(os.path.join(root,n).split('rootfs/')[-1])
-        if len(hits)>60: break
-    pers.append('FILES=' + ','.join(sorted(set(hits))[:40]))
-    for ip in sorted(glob.glob('build/diagnose-pkg/rootfs/System/Library/Extensions/AGX*.bundle/Info.plist') + glob.glob('build/diagnose-pkg/rootfs/System/Library/Extensions/IOAccelerator*.bundle/Info.plist') + glob.glob('build/diagnose-pkg/rootfs/System/Library/Extensions/*.kext/Contents/Info.plist')):
-        try:
-            pl = plistlib.load(open(ip,'rb'))
-            for k, v in (pl.get('IOKitPersonalities') or {}).items():
-                pers.append(ip.split('/')[-2] + '/' + k + ':' + ','.join('%s=%s' % (kk, vv) for kk, vv in v.items() if isinstance(vv, (str,int,bool))))
-        except Exception as e:
-            pers.append(ip + ':ERR' + str(e)[:60])
-    fields.append(('agxpers', ' | '.join(pers)[:900] or 'none'))
-    cand = [b'BaseAddressAlignmentRequirement', b'MetalPluginName', b'MetalPluginClassName', b'IOAcceleratorClassName', b'gpu-family', b'GPUConfigurationVariable', b'AGXParameterBufferMaxSize', b'IOGLBundleName', b'IOGLESMetalBundleName', b'IOGLMetalBundleName', b'IOUserClientClass', b'AGXAcceleratorG7', b'AGXMetalG7', b'AGXG7Device', b'IOAcceleratorES', b'PerformanceStatistics', b'IOReportLegend']
-    cache = b''
-    for cp in glob.glob('build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64*'):
-        if not cp.endswith('.map'):
-            cache += open(cp,'rb').read()
-    fields.append(('dyldstr', ','.join(c.decode() + ('=Y' if c in cache else '=N') for c in cand) + ' cacheMB=%d' % (len(cache)//1048576)))
-    agxstr=sorted(set(m.decode() for m in re.findall(rb'[A-Za-z0-9_./-]*AGX[A-Za-z0-9_./-]*', cache) if 3<len(m)<60))
-    fields.append(('agxstr', ','.join(agxstr)[:1200] or 'none'))
-except Exception as e:
-    fields.append(('evidence_err', str(e)[:200]))
+lines = log.strip().splitlines()
+ctx123 = [re.sub(r'\s+', '_', l.strip())[:150] for l in lines[:max([i for i,l in enumerate(lines) if 'assertion' in l.lower()] or [len(lines)-1])+2] if (' 123 ' in l or '[123]' in l or 'AGX' in l or 'Metal' in l) and '[krpc]' not in l][-14:]
+fields.append(('ctx123', ' | '.join(ctx123) or 'none'))
 missing = sorted(set(re.findall(r'get_matching_services? (?:<dict>.*?<string>([A-Za-z0-9_.-]+)</string>|([A-Za-z0-9_.-]+)) -> 0', log)[0:0] + [a or b for a,b in re.findall(r'get_matching_services? (?:<dict>.*?<string>([A-Za-z0-9_.-]+)</string>|([A-Za-z0-9_.-]+)) -> 0', log)]))
 lines = log.strip().splitlines()
 tail = [re.sub(r'\s+', '_', l.strip())[:160] for l in lines[-6:]]
@@ -424,7 +374,7 @@ fails = [re.sub(r'\s+', '_', l.strip())[:200] for l in lines if '[fail]' in l][-
 fields.append(('fails', ' | '.join(fails) or 'none'))
 sig = [re.sub(r'\s+', '_', l.strip())[:200] for l in lines if '[sig]' in l][-4:]
 fields.append(('sig', ' | '.join(sig) or 'none'))
-iokit123 = [re.sub(r'\s+', '_', l.strip())[:160] for l in lines if l.startswith('[iokit] 123 ')][-8:]
+iokit123 = [re.sub(r'\s+', '_', l.strip())[:140] for l in lines if l.startswith('[iokit] 123 ')][-16:]
 fields.append(('iokit123', ' | '.join(iokit123) or 'none'))
 fields.append(('stubs', ','.join(stubs) or 'none'))
 fields.append(('abrt', ' | '.join(abrt) or 'none'))
