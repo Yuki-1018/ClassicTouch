@@ -351,8 +351,72 @@ fields = [
  ('overlay_files', overlay_files),
 ]
 lines = log.strip().splitlines()
-ctx123 = [re.sub(r'\s+', '_', l.strip())[:150] for l in lines[:max([i for i,l in enumerate(lines) if 'assertion' in l.lower()] or [len(lines)-1])+2] if (' 123 ' in l or '[123]' in l or 'AGX' in l or 'Metal' in l) and '[krpc]' not in l][-14:]
-fields.append(('ctx123', ' | '.join(ctx123) or 'none'))
+# run #53 evidence (no guessed fix): who asserts, and which guest image
+# references BaseAddressAlignmentRequirement. actx = unfiltered lines right
+# before the first assertion (logging-plist noise dropped); ev = AGX bundle/
+# kext personalities from rootfs + dyld-cache string owners + neighbour
+# cstrings. Evidence fields go first after the verdict numbers so the ~4KB
+# annotation cap cannot truncate them.
+ai0 = min([i for i,l in enumerate(lines) if 'assertion failed: false' in l.lower()] or [len(lines)-1])
+actx = [re.sub(r'\s+', '_', re.sub(r'/Users/runner/work/[^ ]*?/(rootfs|overlay)/', r'\1/', l.strip()))[:90]
+        for l in lines[max(0,ai0-60):ai0+2] if 'Preferences/Logging' not in l and '[krpc]' not in l][-12:]
+fields.append(('actx', ' | '.join(actx) or 'none'))
+ev = []
+try:
+    import glob, plistlib, struct, bisect
+    root = 'build/diagnose-pkg/rootfs'
+    for p in sorted(glob.glob(root + '/System/Library/Extensions/*/Info.plist')):
+        try:
+            with open(p, 'rb') as fh: d = plistlib.load(fh)
+        except Exception:
+            continue
+        s = repr(d)
+        if 'AGX' not in s and 'IOAccelerator' not in s: continue
+        name = p.split('/Extensions/')[1].split('/')[0]
+        pers = d.get('IOKitPersonalities') or {}
+        keep = {k: d[k] for k in ('CFBundleExecutable','NSPrincipalClass','CFBundleIdentifier') if k in d}
+        ev.append('%s:%s:pers=%s' % (name, keep, repr(pers)[:700]))
+        if len(ev) >= 3: break
+    caches = [c for c in sorted(glob.glob(root + '/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64*'))
+              if not c.endswith('.symbols')]
+    if caches:
+        data = open(caches[0], 'rb').read()
+        mo, mc, io_, ic = struct.unpack_from('<IIII', data, 16)
+        maps = [struct.unpack_from('<QQQII', data, mo + 32*i) for i in range(mc)]
+        imgs = []
+        for i in range(ic):
+            addr, = struct.unpack_from('<Q', data, io_ + 32*i)
+            poff, = struct.unpack_from('<I', data, io_ + 32*i + 24)
+            end = data.find(b'\0', poff)
+            imgs.append((addr, data[poff:end].decode('utf-8', 'replace')))
+        imgs.sort()
+        starts = [a for a, _ in imgs]
+        def owner(off):
+            va = None
+            for a, sz, fo, _mx, _ip in maps:
+                if fo <= off < fo + sz: va = a + (off - fo); break
+            if va is None: return '?va'
+            j = bisect.bisect_right(starts, va) - 1
+            return imgs[j][1].rsplit('/', 1)[-1] if j >= 0 else '?img'
+        for needle in (b'BaseAddressAlignmentRequirement', b'MetalPluginName', b'IOGLESBundleName',
+                       b'IOGLESMetalBundleName', b'AGXAccelerator', b'Unimplemented'):
+            occ, pos = [], 0
+            while len(occ) < 6:
+                pos = data.find(needle + b'\0', pos)
+                if pos < 0: break
+                occ.append(pos); pos += 1
+            ev.append('%s@%s' % (needle.decode(), ','.join(owner(o) for o in occ) or 'none'))
+            if needle == b'BaseAddressAlignmentRequirement' and occ:
+                win = data[max(0, occ[0]-500):occ[0]+500]
+                strs = [x.decode('utf-8', 'replace') for x in win.split(b'\0')
+                        if len(x) >= 4 and all(32 <= c < 127 for c in x)]
+                ev.append('nbr=' + ','.join(strs)[:600])
+        del data
+    else:
+        ev.append('nocache')
+except Exception as e:
+    ev.append('ev_err=%r' % (e,))
+fields.append(('ev', ' | '.join(re.sub(r'\s+', '_', x) for x in ev)[:2200] or 'none'))
 missing = sorted(set(re.findall(r'get_matching_services? (?:<dict>.*?<string>([A-Za-z0-9_.-]+)</string>|([A-Za-z0-9_.-]+)) -> 0', log)[0:0] + [a or b for a,b in re.findall(r'get_matching_services? (?:<dict>.*?<string>([A-Za-z0-9_.-]+)</string>|([A-Za-z0-9_.-]+)) -> 0', log)]))
 lines = log.strip().splitlines()
 tail = [re.sub(r'\s+', '_', l.strip())[:160] for l in lines[-6:]]
