@@ -359,7 +359,7 @@ lines = log.strip().splitlines()
 # annotation cap cannot truncate them.
 ai0 = min([i for i,l in enumerate(lines) if 'assertion failed: false' in l.lower()] or [len(lines)-1])
 actx = [re.sub(r'\s+', '_', re.sub(r'/Users/runner/work/[^ ]*?/(rootfs|overlay)/', r'\1/', l.strip()))[:90]
-        for l in lines[max(0,ai0-60):ai0+2] if 'Preferences/Logging' not in l and '[krpc]' not in l][-6:]
+        for l in lines[max(0,ai0-80):ai0+2] if 'Preferences/Logging' not in l and '[krpc]' not in l][-12:]
 fields.append(('actx', ' | '.join(actx) or 'none'))
 ev = []
 try:
@@ -494,7 +494,7 @@ try:
     del data
 except Exception as e:
     ev.append('ev_err=%r' % (e,))
-fields.append(('ev', ' | '.join(re.sub(r'\s+', '_', x) for x in ev)[:3000] or 'none'))
+fields.append(('ev', ' | '.join(re.sub(r'\s+', '_', x) for x in ev if not x.startswith('fdump='))[:500] or 'none'))
 missing = sorted(set(re.findall(r'get_matching_services? (?:<dict>.*?<string>([A-Za-z0-9_.-]+)</string>|([A-Za-z0-9_.-]+)) -> 0', log)[0:0] + [a or b for a,b in re.findall(r'get_matching_services? (?:<dict>.*?<string>([A-Za-z0-9_.-]+)</string>|([A-Za-z0-9_.-]+)) -> 0', log)]))
 lines = log.strip().splitlines()
 tail = [re.sub(r'\s+', '_', l.strip())[:160] for l in lines[-6:]]

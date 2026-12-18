@@ -1587,8 +1587,8 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
     };
     auto ool_value = [&](const Value& v) {
         std::string x = serialize_xml(v);
-        if (m.sender_pid == 123)
-            fprintf(stderr, "[iokit] ool_xml pid123 %s\n", x.c_str());
+        if (sender.exe.find("backboardd") != std::string::npos || sender.exe.find("SpringBoard") != std::string::npos)
+            fprintf(stderr, "[iokit] ool_xml pid%d %s %s\n", sender.pid, sender.exe.c_str(), x.c_str());
         std::vector<uint8_t> b(x.begin(), x.end());
         b.push_back(0);
         uint32_t n = (uint32_t)b.size();
@@ -1658,7 +1658,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         else if (Desc* d = q.desc(0)) text.assign(d->ool.begin(), d->ool.end());
         ValueRef md = parse_xml(text.c_str());
         std::vector<Entry*> found = md ? match(*md) : std::vector<Entry*>{};
-        if (k_.trace || found.empty() || m.sender_pid == 123) fprintf(stderr, "[iokit] get_matching_service %s -> %zu\n", text.c_str(), found.size());
+        if (k_.trace || found.empty() || sender.exe.find("backboardd") != std::string::npos) fprintf(stderr, "[iokit] get_matching_service pid%d %s -> %zu\n", sender.pid, sender.exe.c_str(), text.c_str(), found.size());
         Reply r(m);
         if (found.empty()) r.port(Right{}); else r.port(send(port_of(found[0])));
         if (mid == 2874) { r.ndr(); r.u32(0); }
@@ -1670,7 +1670,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         const Value* v = target ? target->props.get(name) : nullptr;
         ValueRef fb;
         if (!v && (fb = fallback_property(name, target))) v = fb.get();
-        if (k_.trace || !v || m.sender_pid == 123) fprintf(stderr, "[iokit] get_property(%s, \"%s\") -> %s kind=%d\n", target ? target->name.c_str() : "?", name.c_str(), v ? "ok" : "not found", v ? (int)v->kind : -1);
+        if (k_.trace || !v || sender.exe.find("backboardd") != std::string::npos || sender.exe.find("SpringBoard") != std::string::npos) fprintf(stderr, "[iokit] get_property pid%d %s (%s, \"%s\") -> %s kind=%d\n", sender.pid, sender.exe.c_str(), target ? target->name.c_str() : "?", name.c_str(), v ? "ok" : "not found", v ? (int)v->kind : -1);
         if (!v) { simple(kIOReturnNotFound); break; }
         ool_value(*v);
         break;
@@ -1720,7 +1720,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
     }
     case 2811:  // io_registry_entry_get_properties -> OOL
         if (!target) { simple(kIOReturnBadArgument); break; }
-        if (m.sender_pid == 123) fprintf(stderr, "[iokit] get_properties(%s) %zu keys\n", target->name.c_str(), target->props.dict.size());
+        if (sender.exe.find("backboardd") != std::string::npos) fprintf(stderr, "[iokit] get_properties pid%d (%s) %zu keys\n", sender.pid, target->name.c_str(), target->props.dict.size());
         ool_value(target->props);
         break;
     case 2813:    // io_registry_entry_get_child_iterator(plane)
