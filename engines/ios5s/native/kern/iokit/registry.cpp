@@ -1235,8 +1235,10 @@ void Registry::load_device_tree(const std::string& path) {
         for (auto& c : pe->children) {
             if (c->dt_name != "product") continue;
             const Value* as = c->props.get("artwork-scale-factor");
-            fprintf(stderr, "[iokit] product/artwork-scale-factor was %s\n",
+            fprintf(stderr, "[iokit] product/artwork-scale-factor was %s hex=",
                     !as ? "absent" : as->str.size() >= 4 && !memcmp(as->str.data(), "\0\0\0\0", 4) ? "zero" : "nonzero");
+            if (as) for (size_t i = 0; i < as->str.size() && i < 16; i++) fprintf(stderr, "%02x", (uint8_t)as->str[i]);
+            fprintf(stderr, "\n");
             if (!as || (as->str.size() >= 4 && !memcmp(as->str.data(), "\0\0\0\0", 4))) {
                 c->set("artwork-scale-factor", Value::d(std::string((const char*)&sc, 4)));
                 fprintf(stderr, "[iokit] product/artwork-scale-factor filled=%u\n", sc);
@@ -1610,7 +1612,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
     };
     auto ool_value = [&](const Value& v) {
         std::string x = serialize_xml(v);
-        if (sender.exe.find("backboardd") != std::string::npos || sender.exe.find("SpringBoard") != std::string::npos)
+        if (sender.exe.find("backboardd") != std::string::npos || sender.exe.find("SpringBoard") != std::string::npos || sender.exe.find("MobileGestaltHelper") != std::string::npos)
             fprintf(stderr, "[iokit] ool_xml pid%d %s %s\n", sender.pid, sender.exe.c_str(), x.c_str());
         std::vector<uint8_t> b(x.begin(), x.end());
         b.push_back(0);
