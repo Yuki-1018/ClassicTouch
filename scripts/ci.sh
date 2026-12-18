@@ -436,16 +436,28 @@ try:
         if tgt in want:
             xrefs.append((tva + 4*i, want[tgt]))
     ev.append('xrefs=' + ','.join('%x:%s' % (a, n[:18]) for a, n in xrefs) or 'xrefs=none')
-    # run #55: align_init=32,32,4,4, so Needed=4 and 16384 cannot fail a
-    # >=Needed assert; actx instead ends with get_property(IOAcceleratorES,
-    # "MetalPluginName") -> ok, then assertion. Dump the whole helper
-    # (0x1853fb688) + init_alignment (0x1853fb710) instruction words so the
-    # exact assert condition / property sequence is decoded, not guessed.
+    # run #56 fdump decoded: helper@1853fb688 does call_once(init_alignment)
+    # then alignment_values[i]=max(values[i],arg) for all 4 entries;
+    # init_alignment@1853fb710 sets values[0]=values[1]=
+    # CFNumberGetValue(BaseAddressAlignmentRequirement,SInt32) and asserts
+    # values[0]>=values[2], values[1]>=values[3] (lines 102/104).
+    # align_init=32,32,4,4, so 16384 only fails if a helper caller raised
+    # values[2]/[3] above 16384 before init ran (or CFNumberGetValue
+    # failed). Find BL xrefs to the helper in QuartzCore __TEXT and dump
+    # caller words so the raised value is evidence, not a guess.
     avo = off_of(0x1ba56aa20)
     ev.append('align_init=' + ','.join(str(x) for x in struct.unpack_from('<4Q', data, avo)))
-    fo = off_of(0x1853fb688)
-    fwords = struct.unpack_from('<200I', data, fo)
-    ev.append('fdump@1853fb688=' + ''.join('%08x' % w for w in fwords))
+    hx = []
+    for i, w in enumerate(words):
+        if w & 0xFC000000 != 0x94000000: continue
+        off = w & 0x3FFFFFF
+        if off & (1 << 25): off -= 1 << 26
+        if tva + 4*i + 4*off == 0x1853fb688:
+            hx.append(i)
+    ev.append('helper_xrefs=' + ','.join('%x' % (tva + 4*i) for i in hx) or 'helper_xrefs=none')
+    for i in hx[:4]:
+        lo = max(0, i - 28)
+        ev.append('caller@%x=' % (tva + 4*i) + ''.join('%08x' % w for w in words[lo:i+6]))
     del data
 except Exception as e:
     ev.append('ev_err=%r' % (e,))
