@@ -390,7 +390,13 @@ for i,l in enumerate(lines):
 fields.append(('pre123',' >> '.join(pre) or 'none'))
 bb = [re.sub(r'\s+', '_', l.strip())[:90] for l in lines if ('backboardd' in l or 'SpringBoard' in l) and ('get_property' in l or 'get_matching' in l or 'service_open' in l)][-4:]
 fields.append(('bbprop', ' | '.join(bb) or 'none'))
-sc=[re.sub(r"\s+","_",l.strip())[:160] for l in lines if ("display-scale" in l or "artwork-scale-factor" in l or ("ool_xml" in l and ("<data>" in l or "<integer" in l)))][:12]
+sc=[]
+for _i,_l in enumerate(lines):
+ if "artwork-scale-factor" in _l or '"display-scale"' in _l or "display-scale_filled" in _l:
+  sc.append(re.sub(r"\s+","_",_l.strip())[:140])
+  for _j in range(_i+1,min(_i+4,len(lines))):
+   if "ool_xml" in lines[_j]: sc.append(re.sub(r"\s+","_",lines[_j].strip())[:140]); break
+sc=sc[:12]
 fields.append(('scale', ' | '.join(sc) or 'none'))
 # run #83: dstr contains main-screen-scale but owner/neighbours unknown.
 # Per-file hyphenated scale keys + cstring neighbours of DisplayAttributes /
@@ -454,7 +460,23 @@ try:
 except Exception as _e: ds.append("mgplist:err:"+str(_e)[:80])
 _gl=[re.sub(r"\s+","_",_l.strip())[:120] for _l in lines if "gestalt" in _l.lower() or "MobileGestalt" in _l][:6]
 ds.append("glog:"+"|".join(_gl))
-fields.append(('dstr', ' | '.join([x for x in ds if x.startswith(('mgplist:','mg:','glog:'))])[:1400] or 'none'))
+try:
+ import glob as _gg
+ _cache=[c for c in sorted(_gg.glob("build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64*")) if not c.endswith(".symbols")][0]
+ _cd=open(_cache,"rb").read()
+ for _probe in (b"DisplayAttributes",b"artwork-scale-factor",b"main-screen-scale"):
+  _pos=0; _found=[]
+  while len(_found)<3:
+   _pos=_cd.find(_probe,_pos)
+   if _pos<0: break
+   _win=_cd[max(0,_pos-1500):_pos+1500]
+   _ss=[_m.group().decode() for _m in re.finditer(rb"[ -~]{3,60}",_win)]
+   _found.append(",".join(x.replace(" ","_") for x in _ss if any(k in x for k in ("cale","Width","Height","Pixel","Density","pitch","Pitch")))[:220])
+   _pos+=1
+  ds.append("nb:"+_probe.decode()+"~"+" || ".join(_found))
+ del _cd
+except Exception as _e: ds.append("nb:err:"+str(_e)[:60])
+fields.append(('dstr', ' | '.join([x for x in ds if x.startswith(('mgplist:','nb:'))])[:1400] or 'none'))
 ac = []
 for i, l in enumerate(lines):
     if 'assertion failed' in l.lower() and 'launchd.domain.system' not in l:
