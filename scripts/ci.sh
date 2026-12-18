@@ -1610,9 +1610,9 @@ try:
  del _cd
 except Exception as _e: _mg8.append("err:"+repr(_e)[:80])
 fields.append(('mg8',' | '.join(_mg8)[:1800] or 'none'))
-# run #158: 25f4 is idiom getter comparing artwork-device-idiom
-# string (run #157). Our DT value is 'phone'. Dump compare strings
-# at MG 0x28880 and return-value words 0x27b0-0x2834.
+# run #159: idiom iPhone=1, skip only AppleTV/iBridge (run #158).
+# Dump IOMFB GetMainDisplay (export 0x551c) words to find fb object
+# function-pointer table setup for GetDotPitch.
 _mg9=[]
 try:
  import glob as _g9, struct as _st10
@@ -1628,24 +1628,18 @@ try:
  def _off9(va):
   for a,sz,fo,_mx,_ip in _maps:
    if a<=va<a+sz: return fo+(va-a)
- _pos=_cd.find(b"display-scale\0")
- _va=None
- for a,sz,fo,_mx,_ip in _maps:
-  if fo<=_pos<fo+sz: _va=a+(_pos-fo)
- _owner=[x for x in _imgs if x[0]<=_va][-1]
- _base,_path=_owner
- _o=_off9(_base); _nc,_sc=_st10.unpack_from("<II",_cd,_o+16); _pp=_o+32; _tx=None
- for _ in range(_nc):
-  _cmd,_cs=_st10.unpack_from("<II",_cd,_pp)
-  if _cmd==0x19 and _cd[_pp+8:_pp+24].split(b"\0")[0]==b"__TEXT":
-   _tva,_tvs,_tfo,_tfs=_st10.unpack_from("<QQQQ",_cd,_pp+24); _tx=(_tva,_tfo,_tfs)
-  _pp+=_cs
- _tva,_tfo,_tfs=_tx
- _words=_st10.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
- _lo=(0x27b0-(_tva-_base))//4
- _mg9.append("mg27b0:"+"".join("%08x"%x for x in _words[_lo:_lo+33]))
- _so=_off9(_base+0x28880)
- _mg9.append("idiomstr:"+repr(_cd[_so:_so+160]))
+ for _base,_path in _imgs:
+  if "IOMobileFramebuffer.framework/IOMobileFramebuffer" not in _path: continue
+  _o=_off9(_base); _nc,_sc=_st10.unpack_from("<II",_cd,_o+16); _pp=_o+32; _tx=None
+  for _ in range(_nc):
+   _cmd,_cs=_st10.unpack_from("<II",_cd,_pp)
+   if _cmd==0x19 and _cd[_pp+8:_pp+24].split(b"\0")[0]==b"__TEXT":
+    _tva,_tvs,_tfo,_tfs=_st10.unpack_from("<QQQQ",_cd,_pp+24); _tx=(_tva,_tfo,_tfs)
+   _pp+=_cs
+  _tva,_tfo,_tfs=_tx
+  _words=_st10.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
+  _lo=(0x551c-(_tva-_base))//4
+  _mg9.append("getmain:"+"".join("%08x"%x for x in _words[_lo:_lo+128]))
  del _cd
 except Exception as _e: _mg9.append("err:"+repr(_e)[:120])
 fields.append(('mg9',' | '.join(_mg9)[:3000] or 'none'))
