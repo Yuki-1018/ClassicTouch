@@ -357,11 +357,21 @@ lines = log.strip().splitlines()
 # kext personalities from rootfs + dyld-cache string owners + neighbour
 # cstrings. Evidence fields go first after the verdict numbers so the ~4KB
 # annotation cap cannot truncate them.
-ai0 = min([i for i,l in enumerate(lines) if 'assertion failed: false' in l.lower()] or [len(lines)-1])
-actx = [re.sub(r'\s+', '_', re.sub(r'/Users/runner/work/[^ ]*?/(rootfs|overlay)/', r'\1/', l.strip()))[:90]
-        for l in lines[max(0,ai0-80):ai0+2] if 'Preferences/Logging' not in l and '[krpc]' not in l][-12:]
-fields.append(('actx', ' | '.join(actx) or 'none'))
-bb = [re.sub(r'\s+', '_', l.strip())[:110] for l in lines if ('backboardd' in l or 'SpringBoard' in l) and ('get_property' in l or 'ool_xml' in l or 'get_matching' in l or 'service_open' in l)][-8:]
+# run #70: align_reads=0, align_values=32,32,4,4 (init never ran), but
+# backboardd pid123 + SpringBoard pid122 died signal 6 and respawned
+# (136/137); asserts=none. The pc/frame chain printed after [sig]
+# terminated was dropped by DIAG. Capture context around the first
+# backboardd/SpringBoard deaths first, before the 4KB cap.
+sigctx = []
+for i, l in enumerate(lines):
+    if '[sig]' in l and 'terminated by signal' in l and ('backboardd' in l or 'SpringBoard' in l):
+        prev = [re.sub(r'\s+', '_', x.strip())[:80] for x in lines[max(0,i-40):i]
+                if 'Preferences/Logging' not in x and '[krpc]' not in x and 'BSD_Name' not in x][-4:]
+        nxt = [re.sub(r'\s+', '_', x.strip())[:80] for x in lines[i:i+10]]
+        sigctx.append(' >> '.join(prev + nxt))
+        if len(sigctx) >= 2: break
+fields.append(('sigctx', ' || '.join(sigctx) or 'none'))
+bb = [re.sub(r'\s+', '_', l.strip())[:90] for l in lines if ('backboardd' in l or 'SpringBoard' in l) and ('get_property' in l or 'get_matching' in l or 'service_open' in l)][-4:]
 fields.append(('bbprop', ' | '.join(bb) or 'none'))
 ac = []
 for i, l in enumerate(lines):
@@ -532,7 +542,7 @@ fields.append(('abort_ctx', ' | '.join(ctx)))
 krpc = []
 prop = [re.sub(r'\s+', '_', l.strip())[:170] for l in lines if 'get_property' in l][-8:]
 fields.append(('prop', ' | '.join(prop) or 'none'))
-svc = [re.sub(r'\s+', '_', l.strip())[:150] for l in lines if 'service_open_extended' in l or '[agx]' in l or 'AGX' in l or 'Accelerator' in l][-6:]
+svc = [re.sub(r'\s+', '_', l.strip())[:150] for l in lines if 'service_open_extended' in l or '[agx]' in l or 'AGX' in l or 'Accelerator' in l][-4:]
 fields.append(('svcopen', ' | '.join(svc) or 'none'))
 fields.append(('krpc', ' | '.join(krpc) or 'none'))
 fields.append(('tail', ' | '.join(tail)))
