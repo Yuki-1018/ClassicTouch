@@ -552,6 +552,44 @@ try:
       break
    _pos+=1; _found+=1
  del _cd
+
+# run #113: strings not in dyld cache (mssev=none) -> backboardd executable.
+try:
+ import struct as _stb
+ _bd=open("build/diagnose-pkg/rootfs/usr/libexec/backboardd","rb").read()
+ _magic,=_stb.unpack_from("<I",_bd,0)
+ _nc,_sc=_stb.unpack_from("<II",_bd,16); _pp=32; _segs=[]
+ for _ in range(_nc):
+  _cmd,_cs=_stb.unpack_from("<II",_bd,_pp)
+  if _cmd==0x19:
+   _sn=_bd[_pp+8:_pp+24].split(b"\0")[0].decode("utf-8","replace")
+   _tva,_tvs,_tfo,_tfs=_stb.unpack_from("<QQQQ",_bd,_pp+24)
+   _segs.append((_sn,_tva,_tvs,_tfo,_tfs))
+  _pp+=_cs
+ _mss.append("bdmagic=%x segs=%s"%(_magic,",".join("%s@%x+%x"%(a,b,d) for a,b,c,d,e in _segs)))
+ def _bva(off):
+  for _sn,_tva,_tvs,_tfo,_tfs in _segs:
+   if _tfo<=off<_tfo+_tfs: return _tva+(off-_tfo)
+ for _needle in (b"MainScreenScale is not valid",b"BKMainDisplayScale",b"main-screen-scale",b"artwork-scale-factor",b"display-scale"):
+  _pos=_bd.find(_needle)
+  if _pos<0: _mss.append(_needle.decode()+":absent"); continue
+  _v=_bva(_pos); _mss.append("%s@va%x"%(_needle.decode()[:20],_v or 0))
+  _tx=[x for x in _segs if x[0]=="__TEXT"][0]
+  _words=_stb.unpack_from("<%dI"%(_tx[4]//4),_bd,_tx[3])
+  for i in range(len(_words)-1):
+   w=_words[i]
+   if w & 0x9F000000 != 0x90000000: continue
+   _imm=(((w>>5)&0x7FFFF)<<2)|((w>>29)&3)
+   if _imm & (1<<20): _imm-=1<<21
+   _base=((_tx[1]+4*i)&~0xFFF)+(_imm<<12)
+   w2=_words[i+1]
+   if w2 & 0xFFC00000 != 0x91000000: continue
+   if ((w2>>5)&31)!=(w&31): continue
+   _tgt=_base+(((w2>>10)&0xFFF)<<(12 if (w2>>22)&3 else 0))
+   if _tgt==_v:
+    _mss.append("xref%x:"%(_tx[1]+4*i)+"".join("%08x"%x for x in _words[max(0,i-40):i+10]))
+    break
+except Exception as _e: _mss.append("bderr:"+repr(_e)[:100])
 except Exception as _e: _mss=["err:"+repr(_e)[:80]]
 fields.append(('mssev',' | '.join(_mss)[:1700] or 'none'))
 # run #83: dstr contains main-screen-scale but owner/neighbours unknown.
