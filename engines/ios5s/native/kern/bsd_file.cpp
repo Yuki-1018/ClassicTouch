@@ -256,6 +256,15 @@ Ret sys_writev(Kernel& k, const uint32_t* a) {
         return r;
     }
     ssize_t n = hostio::writev(k.hfd(a[0]), iov.data(), (int)a[2]);
+    // Same stderr echo as sys_write: NSException/abort messages arrive via
+    // writev, and without this the reason never reaches the boot log.
+    static const bool echo = getenv("IOSUSER_ECHO_STDERR") != nullptr;
+    if (echo && a[0] == 2 && n > 0) {
+        std::string all;
+        for (auto& v : iov) all.append((const char*)v.iov_base, v.iov_len);
+        fprintf(stderr, "[stderr %d] %.*s
+", k.task().pid, (int)std::min<size_t>(all.size(), 1024), all.data());
+    }
     return n < 0 ? Ret::fail(errno) : Ret::ok(n);
 }
 Ret sys_readv(Kernel& k, const uint32_t* a) {
