@@ -1220,7 +1220,8 @@ void Registry::load_device_tree(const std::string& path) {
         // this on every version; do the same for iOS 10+ (missing or zero).
         if ((profile::os().gfx_v6 || profile::os().mfb_swap_v6 || profile::ios10plus()) && (!ds || (ds && ds->str.size() >= 4 && !memcmp(ds->str.data(), "\0\0\0\0", 4)))) {
             uint32_t sc = profile::dev().display_scale ? profile::dev().display_scale : profile::dev().screen_w >= 640 ? 2 : 1;
-            c->set("display-scale", Value::d(std::string((const char*)&sc, 4)));
+            uint32_t enc = profile::ios10plus() ? __builtin_bswap32(sc) : sc;  // DT integers are BE; MG main-screen-scale reads chosen/display-scale as BE (LE 2 rejected -> 0, run #84)
+            c->set("display-scale", Value::d(std::string((const char*)&enc, 4)));
             fprintf(stderr, "[iokit] chosen/display-scale filled=%u (was %s)\n", sc, ds ? "zero" : "absent");
         }
     }
@@ -1695,7 +1696,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         }
         ValueRef fb;
         if (!v && (fb = fallback_property(name, target))) v = fb.get();
-        if (k_.trace || !v) fprintf(stderr, "[iokit] get_property_recursively(%s, \"%s\") -> %s\n", target ? target->name.c_str() : "?", name.c_str(), v ? "ok" : "not found");
+        if (k_.trace || !v || name == "display-scale") fprintf(stderr, "[iokit] get_property_recursively(%s, \"%s\") -> %s\n", target ? target->name.c_str() : "?", name.c_str(), v ? "ok" : "not found");
         if (!v) { simple(kIOReturnNotFound); break; }
         ool_value(*v);
         break;
