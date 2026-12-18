@@ -1610,8 +1610,9 @@ try:
  del _cd
 except Exception as _e: _mg8.append("err:"+repr(_e)[:80])
 fields.append(('mg8',' | '.join(_mg8)[:1800] or 'none'))
-# run #157: no unexpected-params log (run #156). Decode MG +0x25f4
-# (called twice before framebuffer path; 4/8 skips it) words.
+# run #158: 25f4 is idiom getter comparing artwork-device-idiom
+# string (run #157). Our DT value is 'phone'. Dump compare strings
+# at MG 0x28880 and return-value words 0x27b0-0x2834.
 _mg9=[]
 try:
  import glob as _g9, struct as _st10
@@ -1641,8 +1642,10 @@ try:
   _pp+=_cs
  _tva,_tfo,_tfs=_tx
  _words=_st10.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
- _lo=(0x25f4-(_tva-_base))//4
- _mg9.append("mg25f4:"+"".join("%08x"%x for x in _words[_lo:_lo+96]))
+ _lo=(0x27b0-(_tva-_base))//4
+ _mg9.append("mg27b0:"+"".join("%08x"%x for x in _words[_lo:_lo+33]))
+ _so=_off9(_base+0x28880)
+ _mg9.append("idiomstr:"+repr(_cd[_so:_so+160]))
  del _cd
 except Exception as _e: _mg9.append("err:"+repr(_e)[:120])
 fields.append(('mg9',' | '.join(_mg9)[:3000] or 'none'))
