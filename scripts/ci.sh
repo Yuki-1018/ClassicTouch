@@ -392,6 +392,19 @@ bb = [re.sub(r'\s+', '_', l.strip())[:90] for l in lines if ('backboardd' in l o
 fields.append(('bbprop', ' | '.join(bb) or 'none'))
 sc=[re.sub(r"\s+","_",l.strip())[:160] for l in lines if ("display-scale" in l or "DisplayAttributes" in l or "AppleCLCD sel" in l or "[gfx]" in l)][:10]
 fields.append(('scale', ' | '.join(sc) or 'none'))
+# run #81: display-scale filled=2 yet MainScreenScale=0; backboardd reads
+# AppleCLCD DisplayAttributes (fallback Width/Height only). Extract guest
+# strings naming scale keys from backboardd/IOMobileFramebuffer binaries.
+ds=[]
+try:
+ import glob as _g
+ for _f in _g.glob("build/diagnose-pkg/rootfs/usr/libexec/backboardd")+_g.glob("build/diagnose-pkg/rootfs/System/Library/PrivateFrameworks/IOMobileFramebuffer.framework/*")+_g.glob("build/diagnose-pkg/rootfs/System/Library/PrivateFrameworks/BackBoardServices.framework/*"):
+  _d=open(_f,"rb").read()
+  for _m in re.finditer(rb"[ -~]{4,64}", _d):
+   _t=_m.group().decode()
+   if ("Scale" in _t or "scale" in _t) and " " not in _t and _t not in ds: ds.append(_t)
+except Exception as _e: ds=["err:"+str(_e)[:60]]
+fields.append(('dstr', ','.join(ds[:24]) or 'none'))
 ac = []
 for i, l in enumerate(lines):
     if 'assertion failed' in l.lower() and 'launchd.domain.system' not in l:
@@ -582,7 +595,7 @@ fields.append(('krpc', ' | '.join(krpc) or 'none'))
 fields.append(('tail', ' | '.join(tail)))
 
 # run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
-_pri=[k for k in ("scale","exc","pre123","bbprop") ]
+_pri=[k for k in ("dstr","scale","exc") ]
 _head=[kv for kv in fields if kv[0] in _pri]
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in ("sigctx","frames")]
 print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))
