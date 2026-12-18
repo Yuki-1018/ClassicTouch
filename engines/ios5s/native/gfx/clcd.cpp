@@ -278,6 +278,7 @@ struct ClcdClient : UserClient {
         auto ret = [&](std::initializer_list<uint64_t> v) {
             uint32_t i = 0;
             for (uint64_t x : v) { if (i < outCap && sOut) sOut[i] = x; i++; }
+            if (profile::ios10plus() && (sel == 8 || sel == 18 || sel == 28)) fprintf(stderr, "[gfx] AppleCLCD sel %u reply0=%llu reply1=%llu outcap=%u\n", sel, sOut&&outCap>0?(unsigned long long)sOut[0]:0, sOut&&outCap>1?(unsigned long long)sOut[1]:0, outCap);
             if (nOut) *nOut = i < outCap ? i : outCap;
             return kIOReturnSuccess;
         };
@@ -350,7 +351,9 @@ struct ClcdClient : UserClient {
                 // Real struct layout still unimplemented (zero reply).
                 if (stOut && stCap > 0) {
                     size_t n = std::min<size_t>(stCap, 0x40);
-                    memset(stOut, 0, n);
+                    // DIAG probe: fill every 4 bytes with float 2.0 so a
+                    // scale field at any offset reads 2 (double ~2 too).
+                    for (size_t i = 0; i + 4 <= n; i += 4) { float f = 2.0f; memcpy((uint8_t*)stOut + i, &f, 4); }
                     *stOutSize = n;
                 }
                 return ret({0});
