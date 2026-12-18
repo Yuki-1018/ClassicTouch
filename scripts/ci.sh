@@ -371,6 +371,14 @@ for i, l in enumerate(lines):
         sigctx.append(' >> '.join(prev + nxt))
         if len(sigctx) >= 2: break
 fields.append(('sigctx', ' || '.join(sigctx) or 'none'))
+# run #71: first deaths are NSException (THRD) in backboardd+SpringBoard,
+# same pc/frames; reason line was cut at 80 chars. Capture full stderr
+# exception lines + full frames64 for pid122/123 deaths.
+exc = [re.sub(r'\s+', '_', l.strip())[:220] for l in lines
+       if ('[stderr_122]' in l or '[stderr_123]' in l) and len(l.strip()) > 14][:6]
+fr = [re.sub(r'\s+', '_', l.strip())[:220] for l in lines if '[frames64]' in l][:2]
+fields.append(('exc', ' | '.join(exc) or 'none'))
+fields.append(('frames', ' | '.join(fr) or 'none'))
 bb = [re.sub(r'\s+', '_', l.strip())[:90] for l in lines if ('backboardd' in l or 'SpringBoard' in l) and ('get_property' in l or 'get_matching' in l or 'service_open' in l)][-4:]
 fields.append(('bbprop', ' | '.join(bb) or 'none'))
 ac = []
