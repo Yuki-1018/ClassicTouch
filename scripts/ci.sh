@@ -1610,16 +1610,11 @@ try:
  del _cd
 except Exception as _e: _mg8.append("err:"+repr(_e)[:80])
 fields.append(('mg8',' | '.join(_mg8)[:1800] or 'none'))
-# run #156: GetDotPitch export is a vtable stub (run #155). The MG
-# unexpected-params log prints height/width/scale/pitch; capture it.
-# run #155: export offset is cache-absolute (run #154 recursion).
-# run #154: LC_DYLD_INFO_ONLY is 0x80000022 (run #153 exp=None).
-# run #153: selector-site scan was false positives (run #152). Parse
-# IOMFB export trie for GetDotPitch/GetDisplaySize/GetMainDisplay
-# offsets and dump GetDotPitch words to see how pitch is obtained.
+# run #157: no unexpected-params log (run #156). Decode MG +0x25f4
+# (called twice before framebuffer path; 4/8 skips it) words.
 _mg9=[]
 try:
- import glob as _g9, struct as _st10, bisect as _b9
+ import glob as _g9, struct as _st10
  _cache=[c for c in sorted(_g9.glob("build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64*")) if not c.endswith(".symbols")][0]
  _cd=open(_cache,"rb").read()
  _mo,_mc,_io,_ic=_st10.unpack_from("<IIII",_cd,16)
@@ -1632,52 +1627,24 @@ try:
  def _off9(va):
   for a,sz,fo,_mx,_ip in _maps:
    if a<=va<a+sz: return fo+(va-a)
- for _base,_path in _imgs:
-  if "IOMobileFramebuffer.framework/IOMobileFramebuffer" not in _path: continue
-  _o=_off9(_base); _nc,_sc=_st10.unpack_from("<II",_cd,_o+16); _pp=_o+32; _exp=None; _tx=None
-  for _ in range(_nc):
-   _cmd,_cs=_st10.unpack_from("<II",_cd,_pp)
-   if _cmd==0x80000033:
-    _exp=_st10.unpack_from("<II",_cd,_pp+8)
-   elif _cmd in (0x22,0x80000022):
-    _exp=_st10.unpack_from("<II",_cd,_pp+40)
-   if _cmd==0x19 and _cd[_pp+8:_pp+24].split(b"\0")[0]==b"__TEXT":
-    _tva,_tvs,_tfo,_tfs=_st10.unpack_from("<QQQQ",_cd,_pp+24); _tx=(_tva,_tfo,_tfs)
-   _pp+=_cs
-  _mg9.append("exp=%s tx=%s"%(_exp,_tx))
-  if _exp:
-   _eo,_es=_exp; _trie=_cd[_eo:_eo+_es] if _eo>0x1000000 else _cd[_o+_eo:_o+_eo+_es]
-   def _uleb(pos):
-    r=0; sh=0
-    while True:
-     b=_trie[pos]; pos+=1; r|=(b&0x7f)<<sh; sh+=7
-     if not b&0x80: return r,pos
-   _found={}
-   def _walk(pos,prefix):
-    ts,pos2=_uleb(pos)
-    if ts:
-     flags,p3=_uleb(pos2)
-     if flags&3==0:
-      addr,p4=_uleb(p3); _found[prefix]=addr
-     pos2+=ts
-    n=_trie[pos2]; pos2+=1
-    for _ in range(n):
-     e=_trie.find(b"\0",pos2); label=_trie[pos2:e].decode("utf-8","replace"); pos2=e+1
-     off,pos2=_uleb(pos2)
-     _walk(off,prefix+label)
-   _walk(0,"")
-   _sel={k:v for k,v in _found.items() if "DotPitch" in k or "DisplaySize" in k or "MainDisplay" in k}
-   _mg9.append("exports n=%d "%len(_found)+" ".join("%s=%x"%(k,v) for k,v in sorted(_sel.items())))
-   if _tx:
-    _tva,_tfo,_tfs=_tx
-    _words=_st10.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
-    for k,v in sorted(_sel.items()):
-     if "DotPitch" in k:
-      _lo=(v-(_tva-_base))//4
-      _mg9.append("dotpitchwords:"+"".join("%08x"%x for x in _words[_lo:_lo+64]))
+ _pos=_cd.find(b"display-scale\0")
+ _va=None
+ for a,sz,fo,_mx,_ip in _maps:
+  if fo<=_pos<fo+sz: _va=a+(_pos-fo)
+ _owner=[x for x in _imgs if x[0]<=_va][-1]
+ _base,_path=_owner
+ _o=_off9(_base); _nc,_sc=_st10.unpack_from("<II",_cd,_o+16); _pp=_o+32; _tx=None
+ for _ in range(_nc):
+  _cmd,_cs=_st10.unpack_from("<II",_cd,_pp)
+  if _cmd==0x19 and _cd[_pp+8:_pp+24].split(b"\0")[0]==b"__TEXT":
+   _tva,_tvs,_tfo,_tfs=_st10.unpack_from("<QQQQ",_cd,_pp+24); _tx=(_tva,_tfo,_tfs)
+  _pp+=_cs
+ _tva,_tfo,_tfs=_tx
+ _words=_st10.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
+ _lo=(0x25f4-(_tva-_base))//4
+ _mg9.append("mg25f4:"+"".join("%08x"%x for x in _words[_lo:_lo+96]))
  del _cd
 except Exception as _e: _mg9.append("err:"+repr(_e)[:120])
-_mg9.append('unexp:'+' || '.join(_l.strip()[:200] for _l in lines if 'unexpected' in _l or 'MGScreen' in _l or 'static screen' in _l)[:900])
 fields.append(('mg9',' | '.join(_mg9)[:3000] or 'none'))
 # run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
 _pri=["first_frame","mg9","exc"]
