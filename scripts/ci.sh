@@ -1610,6 +1610,8 @@ try:
  del _cd
 except Exception as _e: _mg8.append("err:"+repr(_e)[:80])
 fields.append(('mg8',' | '.join(_mg8)[:1800] or 'none'))
+# run #156: GetDotPitch export is a vtable stub (run #155). The MG
+# unexpected-params log prints height/width/scale/pitch; capture it.
 # run #155: export offset is cache-absolute (run #154 recursion).
 # run #154: LC_DYLD_INFO_ONLY is 0x80000022 (run #153 exp=None).
 # run #153: selector-site scan was false positives (run #152). Parse
@@ -1675,6 +1677,7 @@ try:
       _mg9.append("dotpitchwords:"+"".join("%08x"%x for x in _words[_lo:_lo+64]))
  del _cd
 except Exception as _e: _mg9.append("err:"+repr(_e)[:120])
+_mg9.append('unexp:'+' || '.join(_l.strip()[:200] for _l in lines if 'unexpected' in _l or 'MGScreen' in _l or 'static screen' in _l)[:900])
 fields.append(('mg9',' | '.join(_mg9)[:3000] or 'none'))
 # run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
 _pri=["first_frame","mg9","exc"]
