@@ -1610,6 +1610,7 @@ try:
  del _cd
 except Exception as _e: _mg8.append("err:"+repr(_e)[:80])
 fields.append(('mg8',' | '.join(_mg8)[:1800] or 'none'))
+# run #154: LC_DYLD_INFO_ONLY is 0x80000022 (run #153 exp=None).
 # run #153: selector-site scan was false positives (run #152). Parse
 # IOMFB export trie for GetDotPitch/GetDisplaySize/GetMainDisplay
 # offsets and dump GetDotPitch words to see how pitch is obtained.
@@ -1635,7 +1636,7 @@ try:
    _cmd,_cs=_st10.unpack_from("<II",_cd,_pp)
    if _cmd==0x80000033:
     _exp=_st10.unpack_from("<II",_cd,_pp+8)
-   elif _cmd==0x22:
+   elif _cmd in (0x22,0x80000022):
     _exp=_st10.unpack_from("<II",_cd,_pp+40)
    if _cmd==0x19 and _cd[_pp+8:_pp+24].split(b"\0")[0]==b"__TEXT":
     _tva,_tvs,_tfo,_tfs=_st10.unpack_from("<QQQQ",_cd,_pp+24); _tx=(_tva,_tfo,_tfs)
