@@ -359,64 +359,93 @@ lines = log.strip().splitlines()
 # annotation cap cannot truncate them.
 ai0 = min([i for i,l in enumerate(lines) if 'assertion failed: false' in l.lower()] or [len(lines)-1])
 actx = [re.sub(r'\s+', '_', re.sub(r'/Users/runner/work/[^ ]*?/(rootfs|overlay)/', r'\1/', l.strip()))[:90]
-        for l in lines[max(0,ai0-60):ai0+2] if 'Preferences/Logging' not in l and '[krpc]' not in l][-12:]
+        for l in lines[max(0,ai0-60):ai0+2] if 'Preferences/Logging' not in l and '[krpc]' not in l][-6:]
 fields.append(('actx', ' | '.join(actx) or 'none'))
 ev = []
 try:
-    import glob, plistlib, struct, bisect
+    # run #53: assertion is QuartzCore CADeviceInfo.cpp init_alignment,
+    # right after get_property(AGXAccelerator, BaseAddressAlignmentRequirement).
+    # run #54: dump instruction words around the ADRP+ADD xrefs to those
+    # strings inside QuartzCore __TEXT so the exact condition can be decoded
+    # offline (capstone) instead of guessed.
+    import glob, struct, bisect
     root = 'build/diagnose-pkg/rootfs'
-    for p in sorted(glob.glob(root + '/System/Library/Extensions/*/Info.plist')):
-        try:
-            with open(p, 'rb') as fh: d = plistlib.load(fh)
-        except Exception:
-            continue
-        s = repr(d)
-        if 'AGX' not in s and 'IOAccelerator' not in s: continue
-        name = p.split('/Extensions/')[1].split('/')[0]
-        pers = d.get('IOKitPersonalities') or {}
-        keep = {k: d[k] for k in ('CFBundleExecutable','NSPrincipalClass','CFBundleIdentifier') if k in d}
-        ev.append('%s:%s:pers=%s' % (name, keep, repr(pers)[:700]))
-        if len(ev) >= 3: break
     caches = [c for c in sorted(glob.glob(root + '/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64*'))
               if not c.endswith('.symbols')]
-    if caches:
-        data = open(caches[0], 'rb').read()
-        mo, mc, io_, ic = struct.unpack_from('<IIII', data, 16)
-        maps = [struct.unpack_from('<QQQII', data, mo + 32*i) for i in range(mc)]
-        imgs = []
-        for i in range(ic):
-            addr, = struct.unpack_from('<Q', data, io_ + 32*i)
-            poff, = struct.unpack_from('<I', data, io_ + 32*i + 24)
-            end = data.find(b'\0', poff)
-            imgs.append((addr, data[poff:end].decode('utf-8', 'replace')))
-        imgs.sort()
-        starts = [a for a, _ in imgs]
-        def owner(off):
-            va = None
-            for a, sz, fo, _mx, _ip in maps:
-                if fo <= off < fo + sz: va = a + (off - fo); break
-            if va is None: return '?va'
-            j = bisect.bisect_right(starts, va) - 1
-            return imgs[j][1].rsplit('/', 1)[-1] if j >= 0 else '?img'
-        for needle in (b'BaseAddressAlignmentRequirement', b'MetalPluginName', b'IOGLESBundleName',
-                       b'IOGLESMetalBundleName', b'AGXAccelerator', b'Unimplemented'):
-            occ, pos = [], 0
-            while len(occ) < 6:
-                pos = data.find(needle + b'\0', pos)
-                if pos < 0: break
-                occ.append(pos); pos += 1
-            ev.append('%s@%s' % (needle.decode(), ','.join(owner(o) for o in occ) or 'none'))
-            if needle == b'BaseAddressAlignmentRequirement' and occ:
-                win = data[max(0, occ[0]-500):occ[0]+500]
-                strs = [x.decode('utf-8', 'replace') for x in win.split(b'\0')
-                        if len(x) >= 4 and all(32 <= c < 127 for c in x)]
-                ev.append('nbr=' + ','.join(strs)[:600])
-        del data
-    else:
-        ev.append('nocache')
+    data = open(caches[0], 'rb').read()
+    mo, mc, io_, ic = struct.unpack_from('<IIII', data, 16)
+    maps = [struct.unpack_from('<QQQII', data, mo + 32*i) for i in range(mc)]
+    imgs = []
+    for i in range(ic):
+        addr, = struct.unpack_from('<Q', data, io_ + 32*i)
+        poff, = struct.unpack_from('<I', data, io_ + 32*i + 24)
+        end = data.find(b'\0', poff)
+        imgs.append((addr, data[poff:end].decode('utf-8', 'replace')))
+    imgs.sort()
+    def va_of(off):
+        for a, sz, fo, _mx, _ip in maps:
+            if fo <= off < fo + sz: return a + (off - fo)
+        return None
+    def off_of(va):
+        for a, sz, fo, _mx, _ip in maps:
+            if a <= va < a + sz: return fo + (va - a)
+        return None
+    qc = [a for a, pth in imgs if pth.endswith('/QuartzCore.framework/QuartzCore')][0]
+    qoff = off_of(qc)
+    # Mach-O 64 header: magic, cputype, cpusub, filetype, ncmds, sizeofcmds, flags, reserved
+    ncmds, sizeofcmds = struct.unpack_from('<II', data, qoff + 16)
+    text = None
+    pos = qoff + 32
+    for _ in range(ncmds):
+        cmd, cmdsize = struct.unpack_from('<II', data, pos)
+        if cmd == 0x19:  # LC_SEGMENT_64
+            segname = data[pos+8:pos+24].split(b'\0')[0]
+            vmaddr, vmsize, fileoff, filesize = struct.unpack_from('<QQQQ', data, pos + 24)
+            if segname == b'__TEXT': text = (vmaddr, fileoff, filesize)
+        pos += cmdsize
+    ev.append('qc=%x text=%x,%x,%x' % (qc, text[0], text[1], text[2]))
+    targets = {}
+    for needle in (b'BaseAddressAlignmentRequirement', b'init_alignment', b'AGXAccelerator',
+                   b'alignment_values[kCAAlignmentPropertyImageBytes]'):
+        occ, p2 = [], 0
+        while len(occ) < 8:
+            p2 = data.find(needle, p2)
+            if p2 < 0: break
+            occ.append(p2); p2 += 1
+        vas = [va_of(o) for o in occ]
+        # keep only the QuartzCore-owned occurrence(s): VA inside __TEXT
+        vas = [v for v in vas if v and text[0] <= v < text[0] + text[2]]
+        targets[needle.decode()] = vas
+        ev.append('%s=%s' % (needle.decode()[:24], ','.join('%x' % v for v in vas) or 'none'))
+    want = {}
+    for name, vas in targets.items():
+        for v in vas: want[v] = name
+    tva, toff, tsz = text
+    words = struct.unpack_from('<%dI' % (tsz // 4), data, toff)
+    xrefs = []
+    for i in range(len(words) - 1):
+        w = words[i]
+        if w & 0x9F000000 != 0x90000000: continue
+        imm = (((w >> 5) & 0x7FFFF) << 2) | ((w >> 29) & 3)
+        if imm & (1 << 20): imm -= 1 << 21
+        base = ((tva + 4*i) & ~0xFFF) + (imm << 12)
+        w2 = words[i+1]
+        if w2 & 0xFFC00000 != 0x91000000: continue
+        if ((w2 >> 5) & 31) != (w & 31): continue
+        tgt = base + (((w2 >> 10) & 0xFFF) << (12 if (w2 >> 22) & 3 else 0))
+        if tgt in want:
+            xrefs.append((tva + 4*i, want[tgt]))
+    ev.append('xrefs=' + ','.join('%x:%s' % (a, n[:18]) for a, n in xrefs) or 'xrefs=none')
+    # dump words around the first init_alignment/BaseAddress xref cluster
+    if xrefs:
+        c0 = min(a for a, _n in xrefs)
+        start = max(tva, c0 - 4*120)
+        si = (start - tva) // 4
+        ev.append('dump@%x=' % start + ''.join('%08x' % w for w in words[si:si+260]))
+    del data
 except Exception as e:
     ev.append('ev_err=%r' % (e,))
-fields.append(('ev', ' | '.join(re.sub(r'\s+', '_', x) for x in ev)[:2200] or 'none'))
+fields.append(('ev', ' | '.join(re.sub(r'\s+', '_', x) for x in ev)[:3000] or 'none'))
 missing = sorted(set(re.findall(r'get_matching_services? (?:<dict>.*?<string>([A-Za-z0-9_.-]+)</string>|([A-Za-z0-9_.-]+)) -> 0', log)[0:0] + [a or b for a,b in re.findall(r'get_matching_services? (?:<dict>.*?<string>([A-Za-z0-9_.-]+)</string>|([A-Za-z0-9_.-]+)) -> 0', log)]))
 lines = log.strip().splitlines()
 tail = [re.sub(r'\s+', '_', l.strip())[:160] for l in lines[-6:]]
