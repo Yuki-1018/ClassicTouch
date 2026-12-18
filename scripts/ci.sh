@@ -419,6 +419,26 @@ for _l in lines:
   _v=(_m.group(1) if _m else _l.strip()[:60]).replace(" ","")
   if _v not in _seq: _seq.append(_v)
 ds.append("seq123:"+">".join(_seq[:20]))
+# run #84: main-screen-scale neighbours are MG keys; pid123 never reads
+# chosen/display-scale. Find MobileGestalt cache in overlay/rootfs.
+_mg=[]
+try:
+ for _base in ("build/diagnose/overlay","build/diagnose-pkg/rootfs/private/var","build/diagnose-pkg/rootfs/System/Library/Caches"):
+  for _r,_dd,_ff in _o.walk(_base):
+   for _fn in _ff:
+    if "MobileGestalt" in _fn or "gestalt" in _fn.lower():
+     _path=_o.path.join(_r,_fn); _mg.append(_path.replace(" ","_")[:120])
+     try:
+      _raw=open(_path,"rb").read()
+      for _m in re.finditer(rb"[ -~]{4,80}",_raw):
+       _t=_m.group().decode()
+       if "scale" in _t.lower() or "screen" in _t.lower(): _mg.append(_t.replace(" ","_")[:60])
+     except Exception: pass
+   if len(_mg)>24: break
+except Exception as _e: _mg=["err:"+str(_e)[:60]]
+ds.append("mg:"+",".join(_mg[:24]))
+_gl=[re.sub(r"\s+","_",_l.strip())[:120] for _l in lines if "gestalt" in _l.lower() or "MobileGestalt" in _l][:6]
+ds.append("glog:"+"|".join(_gl))
 fields.append(('dstr', ' | '.join(ds)[:1400] or 'none'))
 ac = []
 for i, l in enumerate(lines):
