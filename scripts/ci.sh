@@ -494,6 +494,66 @@ try:
  del _cd
 except Exception as _e: _c74=["err:"+repr(_e)[:80]]
 fields.append(('sel74caller',' | '.join(_c74)[:1700] or 'none'))
+# run #112: sel74 probes inert. Find MainScreenScale/BKMainDisplay string
+# owners in dyld cache + ADRP/ADD xrefs + surrounding words in owner image.
+_mss=[]
+try:
+ import glob as _gm, struct as _stm
+ _cache=[c for c in sorted(_gm.glob("build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64*")) if not c.endswith(".symbols")][0]
+ _cd=open(_cache,"rb").read()
+ _mo,_mc,_io,_ic=_stm.unpack_from("<IIII",_cd,16)
+ _maps=[_stm.unpack_from("<QQQII",_cd,_mo+32*i) for i in range(_mc)]
+ _imgs=[]
+ for i in range(_ic):
+  _a,=_stm.unpack_from("<Q",_cd,_io+32*i); _po,=_stm.unpack_from("<I",_cd,_io+32*i+24)
+  _e=_cd.find(b"\0",_po); _imgs.append((_a,_cd[_po:_e].decode("utf-8","replace")))
+ _imgs.sort()
+ def _va(off):
+  for a,sz,fo,_mx,_ip in _maps:
+   if fo<=off<fo+sz: return a+(off-fo)
+ def _offm(va):
+  for a,sz,fo,_mx,_ip in _maps:
+   if a<=va<a+sz: return fo+(va-a)
+ def _owner(va):
+  import bisect as _b
+  i=_b.bisect_right([a for a,_ in _imgs],va)-1
+  return _imgs[i] if i>=0 else (0,"?")
+ for _needle in (b"MainScreenScale is not valid",b"BKMainDisplay"):
+  _pos=0; _found=0
+  while _found<3:
+   _pos=_cd.find(_needle,_pos)
+   if _pos<0: break
+   _v=_va(_pos); _ob,_op=_owner(_v)
+   _mss.append("%s@%s+%x"%(_needle.decode()[:18],_op.rsplit("/",1)[-1],_v-_ob))
+   # xref scan in owner __TEXT
+   _o=_offm(_ob); _nc,_sc=_stm.unpack_from("<II",_cd,_o+16); _pp=_o+32; _text=None
+   for _ in range(_nc):
+    _cmd,_cs=_stm.unpack_from("<II",_cd,_pp)
+    if _cmd==0x19:
+     _sn=_cd[_pp+8:_pp+24].split(b"\0")[0]
+     _tva,_tvs,_tfo,_tfs=_stm.unpack_from("<QQQQ",_cd,_pp+24)
+     if _sn==b"__TEXT": _text=(_tva,_tfo,_tfs)
+    _pp+=_cs
+   if _text:
+    _tva,_tfo,_tfs=_text
+    _words=_stm.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
+    for i in range(len(_words)-1):
+     w=_words[i]
+     if w & 0x9F000000 != 0x90000000: continue
+     _imm=(((w>>5)&0x7FFFF)<<2)|((w>>29)&3)
+     if _imm & (1<<20): _imm-=1<<21
+     _base=((_tva+4*i)&~0xFFF)+(_imm<<12)
+     w2=_words[i+1]
+     if w2 & 0xFFC00000 != 0x91000000: continue
+     if ((w2>>5)&31)!=(w&31): continue
+     _tgt=_base+(((w2>>10)&0xFFF)<<(12 if (w2>>22)&3 else 0))
+     if _tgt==_v:
+      _mss.append("xref%x:"%(_tva+4*i)+"".join("%08x"%x for x in _words[max(0,i-30):i+10]))
+      break
+   _pos+=1; _found+=1
+ del _cd
+except Exception as _e: _mss=["err:"+repr(_e)[:80]]
+fields.append(('mssev',' | '.join(_mss)[:1700] or 'none'))
 # run #83: dstr contains main-screen-scale but owner/neighbours unknown.
 # Per-file hyphenated scale keys + cstring neighbours of DisplayAttributes /
 # main-screen-scale in backboardd + pid123 get_property sequence (unique).
@@ -793,7 +853,7 @@ fields.append(('krpc', ' | '.join(krpc) or 'none'))
 fields.append(('tail', ' | '.join(tail)))
 
 # run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
-_pri=["sel74caller","sel74ev","gfxsel","gfxn","svcopen_u","mss","topdup","exc","first_frame","shown","sb_term","bootlog_lines","scale"]
+_pri=["mssev","sel74caller","sel74ev","gfxsel","gfxn","svcopen_u","mss","topdup","exc","first_frame","shown","sb_term","bootlog_lines","scale"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in ("sigctx","frames")]
 print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))
