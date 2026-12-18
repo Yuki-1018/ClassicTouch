@@ -361,14 +361,14 @@ ai0 = min([i for i,l in enumerate(lines) if 'assertion failed: false' in l.lower
 actx = [re.sub(r'\s+', '_', re.sub(r'/Users/runner/work/[^ ]*?/(rootfs|overlay)/', r'\1/', l.strip()))[:90]
         for l in lines[max(0,ai0-80):ai0+2] if 'Preferences/Logging' not in l and '[krpc]' not in l][-12:]
 fields.append(('actx', ' | '.join(actx) or 'none'))
-bb = [re.sub(r'\s+', '_', l.strip())[:150] for l in lines if ('backboardd' in l or 'SpringBoard' in l) and ('get_property' in l or 'ool_xml' in l or 'get_matching' in l or 'service_open' in l)][-14:]
+bb = [re.sub(r'\s+', '_', l.strip())[:110] for l in lines if ('backboardd' in l or 'SpringBoard' in l) and ('get_property' in l or 'ool_xml' in l or 'get_matching' in l or 'service_open' in l)][-20:]
 fields.append(('bbprop', ' | '.join(bb) or 'none'))
 ac = []
 for i, l in enumerate(lines):
-    if 'assertion failed' in l.lower() and len(ac) < 5:
+    if 'assertion failed' in l.lower() and 'launchd.domain.system' not in l:
         prev = [re.sub(r'\s+', '_', x.strip())[:110] for x in lines[max(0,i-25):i] if 'Preferences/Logging' not in x and '[krpc]' not in x and 'BSD Name' not in x][-3:]
         ac.append(' >> '.join(prev + [re.sub(r'\s+', '_', l.strip())[:80]]))
-fields.append(('asserts', ' || '.join(ac) or 'none'))
+fields.append(('asserts', ' || '.join(ac[-5:]) or 'none'))
 ev = []
 try:
     # run #53: assertion is QuartzCore CADeviceInfo.cpp init_alignment,
