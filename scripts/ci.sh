@@ -1045,6 +1045,21 @@ try:
   _bk8.append("cf@%x ptr=%x len=%d %s"%(_o,_ptr,_ln,_c.decode("utf-8","replace")))
 except Exception as _e: _bk8.append("err:"+repr(_e)[:80])
 fields.append(('bk8',' | '.join(_bk8)[:3400] or 'none'))
+# run #129: GSCapabilities screen-dimensions/main-screen-scale source check
+_bk9=[]
+try:
+ import os as _os9
+ _root="build/diagnose-pkg/rootfs"
+ for _dp,_dn,_fn in _os9.walk(_root):
+  for _f in _fn:
+   if "GSCapabilit" in _f or "GraphicsServices" in _f:
+    _bk9.append(_os9.path.join(_dp,_f)[len(_root):])
+  _dn[:]=[d for d in _dn if d not in ("dyld",)]
+ _log=open("build/diagnose/boot.log","rb").read().decode("utf-8","replace").splitlines()
+ _hits=[l for l in _log if "GSCapabilit" in l or "screen-dimensions" in l]
+ _bk9.append("loghits=%d %s"%(len(_hits)," || ".join(h[:160] for h in _hits[:6])))
+except Exception as _e: _bk9.append("err:"+repr(_e)[:80])
+fields.append(('bk9',' | '.join(_bk9)[:3400] or 'none'))
 # run #83: dstr contains main-screen-scale but owner/neighbours unknown.
 # Per-file hyphenated scale keys + cstring neighbours of DisplayAttributes /
 # main-screen-scale in backboardd + pid123 get_property sequence (unique).
@@ -1344,7 +1359,7 @@ fields.append(('krpc', ' | '.join(krpc) or 'none'))
 fields.append(('tail', ' | '.join(tail)))
 
 # run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
-_pri=["bk8","exc","first_frame","sb_term","bootlog_lines"]
+_pri=["bk9","exc","first_frame","sb_term","bootlog_lines"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in ("sigctx","frames")]
 print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))
