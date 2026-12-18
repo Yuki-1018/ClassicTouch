@@ -268,7 +268,7 @@ struct ClcdClient : UserClient {
 
     int externalMethod(uint32_t sel, const uint64_t* sIn, uint32_t nIn, const void* stIn, size_t stInSize,
                        uint64_t* sOut, uint32_t* nOut, void* stOut, size_t* stOutSize) override {
-        if (g->cfg.trace || profile::ios10plus()) fprintf(stderr, "[gfx] AppleCLCD sel %u nIn=%u st=%zu outcap=%u stcap=%zu\n", sel, nIn, stInSize,
+        if (g->cfg.trace || profile::ios10plus()) fprintf(stderr, "[gfx] AppleCLCD sel %u nIn=%u in0=%llu in1=%llu st=%zu outcap=%u stcap=%zu\n", sel, nIn, nIn>0&&sIn?(unsigned long long)sIn[0]:0, nIn>1&&sIn?(unsigned long long)sIn[1]:0, stInSize,
                                   nOut ? *nOut : 0, stOutSize ? *stOutSize : (size_t)0);
         uint32_t outCap = nOut ? *nOut : 0;
         if (nOut) *nOut = 0;
