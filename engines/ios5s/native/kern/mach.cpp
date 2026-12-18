@@ -701,7 +701,7 @@ void Kernel::kernel_mig(Task& sender, std::unique_ptr<Message> mp, Task* target,
             types.insert(types.end(), (uint8_t*)&ty, (uint8_t*)&ty + 4);
         }
         uint32_t cnt = (uint32_t)tt.space.names.size();
-        Reply r(m); r.ool(std::move(names)); r.ool(std::move(types)); r.ndr(); r.u32(cnt); r.u32(cnt);
+        Reply r(m); r.ool(std::move(names)); r.ool(std::move(types)); r.ndr(); r.u32(0); r.u32(cnt); r.u32(cnt);
         rep = r.build();
         break;
     }
@@ -776,7 +776,7 @@ void Kernel::kernel_mig(Task& sender, std::unique_ptr<Message> mp, Task* target,
             v.insert(v.end(), (uint8_t*)&n, (uint8_t*)&n + 4);
         }
         uint32_t cnt = (uint32_t)e->pset->members.size();
-        Reply r(m); r.ool(std::move(v)); r.ndr(); r.u32(cnt);
+        Reply r(m); r.ool(std::move(v)); r.ndr(); r.u32(0); r.u32(cnt);
         rep = r.build();
         break;
     }
@@ -1042,7 +1042,7 @@ void Kernel::kernel_mig(Task& sender, std::unique_ptr<Message> mp, Task* target,
         std::vector<Right> v;
         for (Thread* th : tt.threads) v.push_back(send_right(th->port));
         uint32_t cnt = (uint32_t)v.size();
-        Reply r(m); r.ool_ports(std::move(v), PORT_SEND); r.ndr(); r.u32(cnt);
+        Reply r(m); r.ool_ports(std::move(v), PORT_SEND); r.ndr(); r.u32(0); r.u32(cnt);
         rep = r.build();
         break;
     }
@@ -1060,7 +1060,7 @@ void Kernel::kernel_mig(Task& sender, std::unique_ptr<Message> mp, Task* target,
     case 3404: {  // mach_ports_lookup -> init_port_set[]
         std::vector<Right> v;
         for (auto& p : tt.registered) v.push_back(send_right(p));
-        Reply r(m); r.ool_ports(std::move(v), PORT_SEND); r.ndr(); r.u32(3);
+        Reply r(m); r.ool_ports(std::move(v), PORT_SEND); r.ndr(); r.u32(0); r.u32(3);
         rep = r.build();
         break;
     }
@@ -1187,7 +1187,7 @@ void Kernel::kernel_mig(Task& sender, std::unique_ptr<Message> mp, Task* target,
         if (ports.empty()) { ports.push_back(nullptr); masks.push_back(want); behs.push_back(1); flavs.push_back(13); }   // no handlers: one null entry
         Reply r(m);
         for (int i = 0; i < 32; i++) r.port((size_t)i < ports.size() ? send_right(ports[i]) : Right{});
-        r.ndr(); r.u32((uint32_t)ports.size());
+        r.ndr(); r.u32(0); r.u32((uint32_t)ports.size());
         for (uint32_t v : masks) r.u32(v);
         for (uint32_t v : behs) r.u32(v);
         for (uint32_t v : flavs) r.u32(v);
@@ -1433,7 +1433,7 @@ void Kernel::kernel_mig(Task& sender, std::unique_ptr<Message> mp, Task* target,
         if (size > (64u << 20) || src + size > 0x100000000ull) { simple(KERN_INVALID_ADDRESS); break; }
         std::vector<uint8_t> buf(size);
         if (!tt.mem->read((uint32_t)src, buf.data(), size)) { simple(KERN_INVALID_ADDRESS); break; }
-        Reply r(m); r.ool(std::move(buf)); r.ndr(); r.u32((uint32_t)size);
+        Reply r(m); r.ool(std::move(buf)); r.ndr(); r.u32(0); r.u32((uint32_t)size);
         rep = r.build();
         break;
     }
@@ -1451,7 +1451,7 @@ void Kernel::kernel_mig(Task& sender, std::unique_ptr<Message> mp, Task* target,
         uint32_t info[16];
         uint32_t n = region_info(flavor, cnt, rg, info);
         if (!n) { simple(KERN_INVALID_ARGUMENT); break; }
-        Reply r(m); r.port(Right{}); r.ndr();
+        Reply r(m); r.port(Right{}); r.ndr(); r.u32(0);
         if (w) { r.u64(abi64::out(*tt.mem, rg.start)); r.u64(rg.end - rg.start); } else { r.u32((uint32_t)rg.start); r.u32((uint32_t)(rg.end - rg.start)); }
         r.u32(n);
         for (uint32_t i = 0; i < n; i++) r.u32(info[i]);
@@ -1528,7 +1528,7 @@ void Kernel::kernel_mig(Task& sender, std::unique_ptr<Message> mp, Task* target,
         e->size = (uint32_t)size;
         if (!e->host) { simple(KERN_FAILURE); break; }
         PortRef p = ipc.new_port("mem_entry", e);
-        Reply r(m); r.port(send_right(p)); r.ndr(); r.u64(size);
+        Reply r(m); r.port(send_right(p)); r.ndr(); r.u32(0); r.u64(size);
         rep = r.build();
         static const bool etrace = getenv("IOSUSER_MEMENTRY_TRACE") != nullptr;
         if (trace || etrace) fprintf(stderr, "[mig]   pid %d make_memory_entry(0x%llx, 0x%llx, perm 0x%x) host %p\n", tt.pid, (unsigned long long)off, (unsigned long long)size, perm, e->host);
@@ -1782,7 +1782,7 @@ void Kernel::kernel_mig(Task& sender, std::unique_ptr<Message> mp, Task* target,
         if (bad) { simple(KERN_INVALID_ARGUMENT); break; }
         uint32_t cnt = (uint32_t)v.size();
         std::vector<uint8_t> bytes((uint8_t*)v.data(), (uint8_t*)v.data() + 4 * v.size());
-        Reply r(m); r.ool(std::move(bytes)); r.ndr(); r.u32(nc); r.u32(cnt);
+        Reply r(m); r.ool(std::move(bytes)); r.ndr(); r.u32(0); r.u32(nc); r.u32(cnt);
         rep = r.build();
         break;
     }
@@ -1823,7 +1823,7 @@ void Kernel::kernel_mig(Task& sender, std::unique_ptr<Message> mp, Task* target,
         // with none: one null-port entry carrying the mask, as 3414. iOS 8 launchd asserts (brk) if the call fails.
         Reply r(m);
         for (int i = 0; i < 32; i++) r.port(Right{});
-        r.ndr(); r.u32(1); r.u32(q.arg(0)); r.u32(1); r.u32(13);
+        r.ndr(); r.u32(0); r.u32(1); r.u32(q.arg(0)); r.u32(1); r.u32(13);
         rep = r.build();
         break;
     }
@@ -1834,7 +1834,7 @@ void Kernel::kernel_mig(Task& sender, std::unique_ptr<Message> mp, Task* target,
     case 419: {  // host_processor_sets -> processor_sets[] (OOL send rights to the set name ports)
         std::vector<Right> v;
         v.push_back(send_right(host_port));
-        Reply r(m); r.ool_ports(std::move(v), PORT_SEND); r.ndr(); r.u32(1);
+        Reply r(m); r.ool_ports(std::move(v), PORT_SEND); r.ndr(); r.u32(0); r.u32(1);
         rep = r.build();
         break;
     }
@@ -1848,7 +1848,7 @@ void Kernel::kernel_mig(Task& sender, std::unique_ptr<Message> mp, Task* target,
         for (auto& tp : tasks)
             if (tp && !tp->zombie && tp->self) v.push_back(send_right(tp->self));
         uint32_t cnt = (uint32_t)v.size();
-        Reply r(m); r.ool_ports(std::move(v), PORT_SEND); r.ndr(); r.u32(cnt);
+        Reply r(m); r.ool_ports(std::move(v), PORT_SEND); r.ndr(); r.u32(0); r.u32(cnt);
         rep = r.build();
         break;
     }

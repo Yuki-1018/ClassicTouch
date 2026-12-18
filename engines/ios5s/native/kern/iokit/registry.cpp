@@ -1592,7 +1592,11 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         std::vector<uint8_t> b(x.begin(), x.end());
         b.push_back(0);
         uint32_t n = (uint32_t)b.size();
-        Reply r(m); r.ool(std::move(b)); r.ndr(); r.u32(n);
+        // MIG reply layout: descriptors, NDR, RetCode, then out counts.
+        // Omitting RetCode made the count (e.g. 37 for the alignment XML)
+        // read as a kern_return_t error, so IOKitLib discarded every OOL
+        // property and QuartzCore saw no CFNumber (run #62 root cause).
+        Reply r(m); r.ool(std::move(b)); r.ndr(); r.u32(0); r.u32(n);
         rep = r.build();
     };
     auto plane_children = [&](Entry* e, const std::string& plane) {
