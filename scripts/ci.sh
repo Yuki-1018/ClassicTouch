@@ -1610,9 +1610,9 @@ try:
  del _cd
 except Exception as _e: _mg8.append("err:"+repr(_e)[:80])
 fields.append(('mg8',' | '.join(_mg8)[:1800] or 'none'))
-# run #149: validation compares a packed 64-bit screen-params tuple
-# against known devices (run #148 words), not pitch alone. Dump the
-# packing code 0x1eb7c-0x1ee04 to see which field mismatches.
+# run #150: tuple is max<<24|min<<40|scale<<16|pitch and the 5s tuple
+# 0002_8004_7002_0146 (class 5) is in the table (run #149), so one
+# guest field differs. Dump DT int reader 0x215c8-0x217c8 words.
 _mg9=[]
 try:
  _gr=[_l.strip()[:90] for _l in lines if "AppleCLCD sel" in _l and "reply" in _l]
@@ -1649,8 +1649,8 @@ try:
  if _tx:
   _tva,_tfo,_tfs=_tx
   _words=_st10.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
-  _lo=(0x1eb7c-(_tva-_ob))//4; _hi=(0x1ee04-(_tva-_ob))//4
-  _mg9.append("mgwords1eb7c:"+"".join("%08x"%x for x in _words[_lo:_hi]))
+  _lo=(0x215c8-(_tva-_ob))//4; _hi=(0x217c8-(_tva-_ob))//4
+  _mg9.append("mgwords215c8:"+"".join("%08x"%x for x in _words[_lo:_hi]))
  for _base,_path in _imgs:
   if "Framebuffer" not in _path: continue
   _tx=_text9(_base)
