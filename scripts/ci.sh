@@ -1610,9 +1610,10 @@ try:
  del _cd
 except Exception as _e: _mg8.append("err:"+repr(_e)[:80])
 fields.append(('mg8',' | '.join(_mg8)[:1800] or 'none'))
-# run #150: tuple is max<<24|min<<40|scale<<16|pitch and the 5s tuple
-# 0002_8004_7002_0146 (class 5) is in the table (run #149), so one
-# guest field differs. Dump DT int reader 0x215c8-0x217c8 words.
+# run #151: DT reader parses CFData len4 LE / CFNumber, scale=2 is
+# correct (run #150). Remaining suspect pitch=-1: GetDotPitch wrapper
+# may not write the out int for our sel28 reply. Scan IOMFB __TEXT
+# for movz reg,#28 and movz reg,#8 sites with surrounding words.
 _mg9=[]
 try:
  _gr=[_l.strip()[:90] for _l in lines if "AppleCLCD sel" in _l and "reply" in _l]
@@ -1650,7 +1651,7 @@ try:
   _tva,_tfo,_tfs=_tx
   _words=_st10.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
   _lo=(0x215c8-(_tva-_ob))//4; _hi=(0x217c8-(_tva-_ob))//4
-  _mg9.append("mgwords215c8:"+"".join("%08x"%x for x in _words[_lo:_hi]))
+  _mg9.append("mgwords215c8:skip")
  for _base,_path in _imgs:
   if "Framebuffer" not in _path: continue
   _tx=_text9(_base)
@@ -1659,7 +1660,7 @@ try:
   _words=_st10.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
   _hits=[]
   for i,w in enumerate(_words):
-   if w==0x52800381:
+   if w & 0xFFFFFFE0 in (0x52800380,0x52800100):
     _hits.append("%x:"%(_tva+4*i-_base)+"".join("%08x"%x for x in _words[max(0,i-16):i+24]))
   _mg9.append("fbimg:"+_path[-60:]+" iomfb28 n=%d "%len(_hits)+" ".join(_hits[:2]))
  del _cd
