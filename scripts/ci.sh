@@ -390,6 +390,8 @@ for i,l in enumerate(lines):
 fields.append(('pre123',' >> '.join(pre) or 'none'))
 bb = [re.sub(r'\s+', '_', l.strip())[:90] for l in lines if ('backboardd' in l or 'SpringBoard' in l) and ('get_property' in l or 'get_matching' in l or 'service_open' in l)][-4:]
 fields.append(('bbprop', ' | '.join(bb) or 'none'))
+sc=[re.sub(r"\s+","_",l.strip())[:160] for l in lines if ("display-scale" in l or "DisplayAttributes" in l or "AppleCLCD sel" in l or "[gfx]" in l)][:10]
+fields.append(('scale', ' | '.join(sc) or 'none'))
 ac = []
 for i, l in enumerate(lines):
     if 'assertion failed' in l.lower() and 'launchd.domain.system' not in l:
@@ -580,7 +582,7 @@ fields.append(('krpc', ' | '.join(krpc) or 'none'))
 fields.append(('tail', ' | '.join(tail)))
 
 # run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
-_pri=[k for k in ("ev","exc","pre123","bbprop") ]
+_pri=[k for k in ("scale","exc","pre123","bbprop") ]
 _head=[kv for kv in fields if kv[0] in _pri]
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in ("sigctx","frames")]
 print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))

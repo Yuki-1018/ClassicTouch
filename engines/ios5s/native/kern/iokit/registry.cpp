@@ -1221,6 +1221,8 @@ void Registry::load_device_tree(const std::string& path) {
         if ((profile::os().gfx_v6 || profile::os().mfb_swap_v6 || profile::ios10plus()) && (!ds || (ds && ds->str.size() >= 4 && !memcmp(ds->str.data(), "\0\0\0\0", 4)))) {
             uint32_t sc = profile::dev().display_scale ? profile::dev().display_scale : profile::dev().screen_w >= 640 ? 2 : 1;
             c->set("display-scale", Value::d(std::string((const char*)&sc, 4)));
+            fprintf(stderr, "[iokit] chosen/display-scale filled=%u (was %s)
+", sc, ds ? "zero" : "absent");
         }
     }
     // iBoot fills arm-io/clcd/dot-pitch (the panel's ppi; 0 in the image except on the 3GS). iOS 6 MobileGestalt
