@@ -377,7 +377,7 @@ fields.append(('sigctx', ' || '.join(sigctx) or 'none'))
 exc = [re.sub(r"\s+", "_", l.strip())[:280] for l in lines
        if ("[stderr 122]" in l or "[stderr 123]" in l or "[asl" in l or "exception" in l.lower() or "reason" in l.lower()) and len(l.strip()) > 14 and ('reason' in l.lower() or 'Terminating' in l)][:4]
 fr = [re.sub(r'\s+', '_', l.strip())[:220] for l in lines if '[frames64]' in l][:2]
-fields.append(('exc', ' | '.join(exc) or 'none'))
+fields.append(('exc', ' | '.join(exc[:2]) or 'none'))
 fields.append(('frames', ' | '.join(fr) or 'none'))
 # run #73: exc reason absent from stderr; frimg shows dispatch->main exe.
 # Capture last pid123 lines before first death to see what it was doing.
@@ -403,7 +403,7 @@ for _l in lines:
  if any(('[gfx] AppleCLCD sel %d '%_n) in _l for _n in (8,18,28,74)):
   _v=_l.strip()[:110]
   if _v not in _gfx: _gfx.append(_v)
-fields.append(('gfxsel', ' | '.join(_gfx[:10]) or 'none'))
+fields.append(('gfxsel', ' | '.join(_gfx[:6]) or 'none'))
 fields.append(('gfxn', str(cnt(r"\[gfx\] AppleCLCD sel"))))
 _sv=[]
 for _l in lines:
@@ -832,7 +832,7 @@ try:
   _nm=_props.get("name",b"").split(b"\0")[0].decode("utf-8","replace")
   _here=path+"/"+_nm if _nm else path
   if _nm in ("chosen","product"):
-   _mg4.append(_here+":"+",".join("%s=%s"%(k,v.hex()[:24] if len(v)<=16 else v[:24].hex()+"..") for k,v in _props.items())[:900])
+   _mg4.append(_here+":"+",".join("%s=%s"%(k,v.hex()[:24] if len(v)<=16 else v[:24].hex()+"..") for k,v in _props.items())[:250])
   for _ in range(_nc): _node(_here)
  _node("")
 except Exception as _e: _mg4.append("dterr:"+repr(_e)[:80])
