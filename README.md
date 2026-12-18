@@ -9,6 +9,8 @@ ClassicTouch is a native, high-performance ARM virtualization and emulation app 
 ### iPhone 5s 64-bit iOS 12 Engine (`libios5s.dylib`)
 - **iPhone 5s (`iPhone6,1` / `n51ap`)**: iOS 12.5.8 (`16H88`, primary) and iOS 12.5.7 (`16H81`) on a completely isolated Purplish-derived usermode Darwin/XNU + Dynarmic A64 engine (`dlopen`ed with `RTLD_LOCAL`, exporting only `_ios5s_*`). Includes hardware EAGL2 GPU acceleration (`OpenGLES-arm64.gz`), dual-mapped/flip/MAP_JIT shared code cache + persistent JIT cache, soft-table COW memory, 79-daemon lightweight pruning, Wi-Fi (`en0`), and host `AudioUnit` / AAC sound.
 
+Touch-controller policy (user directive 2026-12-18): on-screen controls follow the real iPhone 5s hardware layout and buttons — Home below the display, sleep/wake on top, volume +/- and the mute (silent) switch on the left side. Boot/frame work keeps priority; layout alignment follows once frames render.
+
 ### Classic iOS (Apple SoC Engine — `libqemu-arm.dylib`)
 The built-in catalog (`firmware-catalog.json`) supports **329+ official firmware builds**, plus custom and beta IPSW support with automated MobileGestalt / `data_ark.plist` activation fallbacks:
 

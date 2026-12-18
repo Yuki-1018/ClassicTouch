@@ -392,21 +392,34 @@ bb = [re.sub(r'\s+', '_', l.strip())[:90] for l in lines if ('backboardd' in l o
 fields.append(('bbprop', ' | '.join(bb) or 'none'))
 sc=[re.sub(r"\s+","_",l.strip())[:160] for l in lines if ("display-scale" in l or "DisplayAttributes" in l or "AppleCLCD sel" in l or "[gfx]" in l)][:10]
 fields.append(('scale', ' | '.join(sc) or 'none'))
-# run #81: display-scale filled=2 yet MainScreenScale=0; backboardd reads
-# AppleCLCD DisplayAttributes (fallback Width/Height only). Extract guest
-# strings naming scale keys from backboardd/IOMobileFramebuffer binaries.
+# run #83: dstr contains main-screen-scale but owner/neighbours unknown.
+# Per-file hyphenated scale keys + cstring neighbours of DisplayAttributes /
+# main-screen-scale in backboardd + pid123 get_property sequence (unique).
 ds=[]
 try:
- import glob as _g
- for _f in _g.glob("build/diagnose-pkg/rootfs/usr/libexec/backboardd")+_g.glob("build/diagnose-pkg/rootfs/System/Library/PrivateFrameworks/IOMobileFramebuffer.framework/*")+_g.glob("build/diagnose-pkg/rootfs/System/Library/PrivateFrameworks/BackBoardServices.framework/*"):
-  import os as _o
+ import glob as _g, os as _o
+ for _f in _g.glob("build/diagnose-pkg/rootfs/usr/libexec/backboardd")+_g.glob("build/diagnose-pkg/rootfs/System/Library/PrivateFrameworks/IOMobileFramebuffer.framework/IOMobileFramebuffer")+_g.glob("build/diagnose-pkg/rootfs/System/Library/PrivateFrameworks/BackBoardServices.framework/BackBoardServices"):
   if not _o.path.isfile(_f): continue
   _d=open(_f,"rb").read()
-  for _m in re.finditer(rb"[ -~]{4,64}", _d):
-   _t=_m.group().decode()
-   if ("Scale" in _t or "scale" in _t) and " " not in _t and _t not in ds: ds.append(_t)
+  _ss=[_m.group().decode() for _m in re.finditer(rb"[ -~]{4,80}", _d)]
+  _keys=[]
+  for _t in _ss:
+   if ("scale" in _t or "Scale" in _t) and ("-" in _t or "_" in _t) and " " not in _t and _t not in _keys: _keys.append(_t)
+  ds.append(_o.path.basename(_f)+":"+",".join(_keys[:12]))
+  for _probe in ("DisplayAttributes","main-screen-scale","MainScreenScale"):
+   for _i,_t in enumerate(_ss):
+    if _probe in _t:
+     ds.append(_probe+"~"+",".join(x.replace(" ","_")[:40] for x in _ss[max(0,_i-4):_i+5]))
+     break
 except Exception as _e: ds=["err:"+str(_e)[:60]]
-fields.append(('dstr', ','.join(ds[:24]) or 'none'))
+_seq=[]
+for _l in lines:
+ if "get_property_pid123" in _l or ("pid123" in _l and "get_property" in _l):
+  _m=re.search(r"\(([^)]*)\)",_l)
+  _v=(_m.group(1) if _m else _l.strip()[:60]).replace(" ","")
+  if _v not in _seq: _seq.append(_v)
+ds.append("seq123:"+">".join(_seq[:20]))
+fields.append(('dstr', ' | '.join(ds)[:1400] or 'none'))
 ac = []
 for i, l in enumerate(lines):
     if 'assertion failed' in l.lower() and 'launchd.domain.system' not in l:
