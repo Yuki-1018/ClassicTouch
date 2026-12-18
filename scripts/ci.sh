@@ -1610,13 +1610,12 @@ try:
  del _cd
 except Exception as _e: _mg8.append("err:"+repr(_e)[:80])
 fields.append(('mg8',' | '.join(_mg8)[:1800] or 'none'))
-# run #151: DT reader parses CFData len4 LE / CFNumber, scale=2 is
-# correct (run #150). Remaining suspect pitch=-1: GetDotPitch wrapper
-# may not write the out int for our sel28 reply. Scan IOMFB __TEXT
-# for movz reg,#28 and movz reg,#8 sites with surrounding words.
+# run #152: no movz #28/#8 in IOMFB __TEXT (run #151), so GetDotPitch
+# may read an IOKit property instead of a selector. List pitch strings
+# in the IOMFB image and pitch lines from bootlog.
 _mg9=[]
 try:
- _gr=[_l.strip()[:90] for _l in lines if "AppleCLCD sel" in _l and "reply" in _l]
+ _gr=[_l.strip()[:90] for _l in lines if "AppleCLCD sel" in _l and "reply" in _l]+[_l.strip()[:110] for _l in lines if "pitch" in _l.lower()][:6]
  _mg9.append("gfxreply:"+" | ".join(dict.fromkeys(_gr)))
  import glob as _g9, struct as _st10, bisect as _b9
  _cache=[c for c in sorted(_g9.glob("build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64*")) if not c.endswith(".symbols")][0]
@@ -1660,8 +1659,12 @@ try:
   _words=_st10.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
   _hits=[]
   for i,w in enumerate(_words):
-   if w & 0xFFFFFFE0 in (0x52800380,0x52800100):
+   if w & 0xFFFFFFE0 in (0x52800380,0x52800100) or w in (0x320007e1,0x110073e1,0xd2800381):
     _hits.append("%x:"%(_tva+4*i-_base)+"".join("%08x"%x for x in _words[max(0,i-16):i+24]))
+  import re as _re9
+  _seg=_cd[_off9(_base):_off9(_base)+0x80000]
+  _ps=sorted(set(x.decode() for x in _re9.findall(rb"[ -~]{4,}",_seg) if b"pitch" in x.lower() or b"Pitch" in x))
+  _mg9.append("pitchstr:"+"|".join(_ps[:20]))
   _mg9.append("fbimg:"+_path[-60:]+" iomfb28 n=%d "%len(_hits)+" ".join(_hits[:2]))
  del _cd
 except Exception as _e: _mg9.append("err:"+repr(_e)[:80])
