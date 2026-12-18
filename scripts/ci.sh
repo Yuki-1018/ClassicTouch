@@ -436,12 +436,26 @@ try:
         if tgt in want:
             xrefs.append((tva + 4*i, want[tgt]))
     ev.append('xrefs=' + ','.join('%x:%s' % (a, n[:18]) for a, n in xrefs) or 'xrefs=none')
-    # dump words around the first init_alignment/BaseAddress xref cluster
-    if xrefs:
-        c0 = min(a for a, _n in xrefs)
-        start = max(tva, c0 - 4*120)
-        si = (start - tva) // 4
-        ev.append('dump@%x=' % start + ''.join('%08x' % w for w in words[si:si+260]))
+    # run #54 decoded init_alignment (0x1853fb710): values[0]=values[1]=
+    # CFNumberGetValue(BaseAddressAlignmentRequirement, SInt32); asserts
+    # values[0]>=values[2] and values[1]>=values[3] (Needed). 16384 fails,
+    # so dump initial alignment_values (0x1ba56aa20) and callers of the
+    # needed-raising helper 0x1853fb688 / init_alignment itself.
+    avo = off_of(0x1ba56aa20)
+    ev.append('align_init=' + ','.join(str(x) for x in struct.unpack_from('<4Q', data, avo)))
+    tva, toff, tsz = text
+    words = struct.unpack_from('<%dI' % (tsz // 4), data, toff)
+    for tgt in (0x1853fb688, 0x1853fb710):
+        callers = []
+        for i, w in enumerate(words):
+            if w & 0xFC000000 != 0x94000000: continue
+            imm = w & 0x3FFFFFF
+            if imm & (1 << 25): imm -= 1 << 26
+            if tva + 4*i + 4*imm == tgt: callers.append(tva + 4*i)
+        ev.append('callers_%x=' % tgt + ','.join('%x' % c for c in callers[:8]))
+        if callers:
+            si = max(0, (callers[0] - tva)//4 - 36)
+            ev.append('cdump@%x=' % (tva + 4*si) + ''.join('%08x' % w for w in words[si:si+48]))
     del data
 except Exception as e:
     ev.append('ev_err=%r' % (e,))
