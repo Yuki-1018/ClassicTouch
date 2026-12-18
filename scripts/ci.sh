@@ -816,6 +816,44 @@ try:
  del _cd
 except Exception as _e: _mg3.append("err:"+repr(_e)[:80])
 fields.append(('mg3',' | '.join(_mg3)[:3400] or 'none'))
+# run #120: DT chosen/product raw props + full MG plist + gfx callers.
+_mg4=[]
+try:
+ import struct as _st5
+ _dt=open("build/diagnose-pkg/DeviceTree.bin","rb").read(); _pos=[0]
+ def _u32():
+  v,=_st5.unpack_from("<I",_dt,_pos[0]); _pos[0]+=4; return v
+ def _node(path):
+  _np=_u32(); _nc=_u32(); _props={}
+  for _ in range(_np):
+   _name=_dt[_pos[0]:_pos[0]+32].split(b"\0")[0].decode("utf-8","replace"); _pos[0]+=32
+   _len=_u32()&0x7fffffff; _val=_dt[_pos[0]:_pos[0]+_len]; _pos[0]+=(_len+3)&~3
+   _props[_name]=_val
+  _nm=_props.get("name",b"").split(b"\0")[0].decode("utf-8","replace")
+  _here=path+"/"+_nm if _nm else path
+  if _nm in ("chosen","product"):
+   _mg4.append(_here+":"+",".join("%s=%s"%(k,v.hex()[:24] if len(v)<=16 else v[:24].hex()+"..") for k,v in _props.items())[:900])
+  for _ in range(_nc): _node(_here)
+ _node("")
+except Exception as _e: _mg4.append("dterr:"+repr(_e)[:80])
+try:
+ import plistlib as _pl5
+ _obj=_pl5.load(open("build/diagnose/overlay/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.mobilegestaltcache/Library/Caches/com.apple.MobileGestalt.plist","rb"))
+ _flat={}
+ def _walk5(o,prefix=""):
+  if isinstance(o,dict):
+   for k,v in o.items(): _walk5(v,prefix+"/"+str(k))
+  else: _flat[prefix]=o
+ _walk5(_obj)
+ _mg4.append("mgall:"+",".join(k.rsplit("/",1)[-1]+"="+str(v)[:28] for k,v in _flat.items())[:1400])
+except Exception as _e: _mg4.append("mgerr:"+repr(_e)[:80])
+_gfx2=[]
+for _l in lines:
+ if "[gfx] AppleCLCD sel" in _l:
+  _v=_l.strip()[:120]
+  if _v not in _gfx2: _gfx2.append(_v)
+_mg4.append("gfxwho:"+" | ".join(_gfx2[:14]))
+fields.append(('mg4',' | '.join(_mg4)[:3400] or 'none'))
 # run #83: dstr contains main-screen-scale but owner/neighbours unknown.
 # Per-file hyphenated scale keys + cstring neighbours of DisplayAttributes /
 # main-screen-scale in backboardd + pid123 get_property sequence (unique).
@@ -1115,7 +1153,7 @@ fields.append(('krpc', ' | '.join(krpc) or 'none'))
 fields.append(('tail', ' | '.join(tail)))
 
 # run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
-_pri=["mg3","exc","first_frame","sb_term","bootlog_lines"]
+_pri=["mg4","exc","first_frame","sb_term","bootlog_lines"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in ("sigctx","frames")]
 print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))

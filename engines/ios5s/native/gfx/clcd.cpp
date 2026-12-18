@@ -11,9 +11,7 @@
 #include <memory>
 #include <thread>
 #include <vector>
-#ifdef __APPLE__
 #include <pthread.h>
-#endif
 
 #include "gfx.h"
 #include "host/perf.h"
@@ -271,8 +269,8 @@ struct ClcdClient : UserClient {
         // Cap per-selector logging (first 4 each): uncapped ios10plus logging
         // flooded boot.log (186k lines run #105) and buried DIAG fields.
         static std::atomic<int> selLogged[128];
-        if ((g->cfg.trace || profile::ios10plus()) && sel < 128 && selLogged[sel].fetch_add(1) < 4) fprintf(stderr, "[gfx] AppleCLCD sel %u nIn=%u in0=%llu in1=%llu in2=%llu st=%zu outcap=%u stcap=%zu\n", sel, nIn, nIn>0&&sIn?(unsigned long long)sIn[0]:0, nIn>1&&sIn?(unsigned long long)sIn[1]:0, nIn>2&&sIn?(unsigned long long)sIn[2]:0, stInSize,
-                                  nOut ? *nOut : 0, stOutSize ? *stOutSize : (size_t)0);
+        if ((g->cfg.trace || profile::ios10plus()) && sel < 128 && selLogged[sel].fetch_add(1) < 4) { char who[64]="?"; pthread_getname_np(pthread_self(), who, sizeof who); fprintf(stderr, "[gfx] AppleCLCD sel %u who=%s nIn=%u in0=%llu in1=%llu in2=%llu st=%zu outcap=%u stcap=%zu\n", sel, who, nIn, nIn>0&&sIn?(unsigned long long)sIn[0]:0, nIn>1&&sIn?(unsigned long long)sIn[1]:0, nIn>2&&sIn?(unsigned long long)sIn[2]:0, stInSize,
+                                  nOut ? *nOut : 0, stOutSize ? *stOutSize : (size_t)0); }
         uint32_t outCap = nOut ? *nOut : 0;
         if (nOut) *nOut = 0;
         size_t stCap = stOutSize ? *stOutSize : 0;
