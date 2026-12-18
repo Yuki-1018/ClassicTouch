@@ -769,6 +769,53 @@ try:
  del _cd
 except Exception as _e: _mg2.append("err:"+repr(_e)[:80])
 fields.append(('mg2',' | '.join(_mg2)[:3400] or 'none'))
+# run #119: no ADRP xref to display-scale in libMobileGestalt -> referenced
+# via pointer table (question definitions / CFString). Dump qwords around
+# pointer hits, resolving va-like qwords to image+offset/string.
+_mg3=[]
+try:
+ import glob as _g4, struct as _st4, bisect as _b4
+ _cache=[c for c in sorted(_g4.glob("build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64*")) if not c.endswith(".symbols")][0]
+ _cd=open(_cache,"rb").read()
+ _mo,_mc,_io,_ic=_st4.unpack_from("<IIII",_cd,16)
+ _maps=[_st4.unpack_from("<QQQII",_cd,_mo+32*i) for i in range(_mc)]
+ _imgs=[]
+ for i in range(_ic):
+  _a,=_st4.unpack_from("<Q",_cd,_io+32*i); _po,=_st4.unpack_from("<I",_cd,_io+32*i+24)
+  _e=_cd.find(b"\0",_po); _imgs.append((_a,_cd[_po:_e].decode("utf-8","replace")))
+ _imgs.sort()
+ def _va4(off):
+  for a,sz,fo,_mx,_ip in _maps:
+   if fo<=off<fo+sz: return a+(off-fo)
+ def _off4(va):
+  for a,sz,fo,_mx,_ip in _maps:
+   if a<=va<a+sz: return fo+(va-a)
+ def _desc4(q):
+  i=_b4.bisect_right([a for a,_ in _imgs],q)-1
+  if i<0 or q-_imgs[i][0]>0x800000: return "%x"%q
+  _o=_off4(q); _prev=""
+  if _o is not None:
+   _win=_cd[_o:_o+48]
+   if all(32<=c<127 for c in _win[:8]): _prev=":"+_win.split(b"\0")[0].decode("utf-8","replace").replace(" ","_")[:32]
+  return "%s+%x%s"%(_imgs[i][1].rsplit("/",1)[-1],q-_imgs[i][0],_prev)
+ for _needle in (b"display-scale\0",b"display-rotation\0",b"main-screen-scale\0"):
+  _pos=0; _done=0
+  while _done<2:
+   _pos=_cd.find(_needle,_pos)
+   if _pos<0: break
+   _v=_va4(_pos); _mg3.append("%s va=%x %s"%(_needle[:-1].decode(),_v,_desc4(_v)))
+   _pp=0; _hits=0
+   while _hits<3:
+    _pp=_cd.find(_st4.pack("<Q",_v),_pp)
+    if _pp<0: break
+    _lo=max(0,_pp-64); _qs=_st4.unpack_from("<24Q",_cd,_lo)
+    _mg3.append("ptr@%s ctx:"%_desc4(_va4(_pp))+" ".join(_desc4(q) for q in _qs))
+    _pp+=8; _hits+=1
+   if not _hits: _mg3.append("ptr:none")
+   _pos+=1; _done+=1
+ del _cd
+except Exception as _e: _mg3.append("err:"+repr(_e)[:80])
+fields.append(('mg3',' | '.join(_mg3)[:3400] or 'none'))
 # run #83: dstr contains main-screen-scale but owner/neighbours unknown.
 # Per-file hyphenated scale keys + cstring neighbours of DisplayAttributes /
 # main-screen-scale in backboardd + pid123 get_property sequence (unique).
@@ -1068,7 +1115,7 @@ fields.append(('krpc', ' | '.join(krpc) or 'none'))
 fields.append(('tail', ' | '.join(tail)))
 
 # run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
-_pri=["mg2","exc","first_frame","sb_term","bootlog_lines"]
+_pri=["mg3","exc","first_frame","sb_term","bootlog_lines"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in ("sigctx","frames")]
 print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))
