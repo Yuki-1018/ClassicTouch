@@ -346,7 +346,7 @@ struct ClcdClient : UserClient {
             case 57:  // GetMaxSwapLayers (iOS 12)
                 return ret({3});
             case 74: { // GetBlock / GetDisplayParam (iOS 12)
-                // DIAGNOSTIC PROBE (run #110, temporary): wrapper is
+                // DIAGNOSTIC PROBE (run #111, temporary; #110 u32=2 fill was inert): wrapper is
                 // (fb, param=0, u32* scalarOut, void* structOut64) and
                 // MainScreenScale=0 with all-zero reply. Fill scalar and
                 // every u32 struct word with 2 to test whether scale is
@@ -354,7 +354,7 @@ struct ClcdClient : UserClient {
                 // Not a root fix: replace with the real struct layout.
                 if (stOut && stCap > 0) {
                     size_t n = std::min<size_t>(stCap, 0x40);
-                    for (size_t i = 0; i + 4 <= n; i += 4) *(uint32_t*)((uint8_t*)stOut + i) = 2;
+                    for (size_t i = 0; i + 8 <= n; i += 8) *(double*)((uint8_t*)stOut + i) = 2.0;
                     *stOutSize = n;
                 }
                 return ret({2});
