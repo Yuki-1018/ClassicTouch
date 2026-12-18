@@ -853,7 +853,7 @@ for _l in lines:
   _v=_l.strip()[:120]
   if _v not in _gfx2: _gfx2.append(_v)
 _mg4.append("gfxwho:"+" | ".join(_gfx2[:14]))
-fields.append(('mg4',' | '.join(_mg4)[:3400] or 'none'))
+fields.append(('mg4',' | '.join(_mg4)[:1500] or 'none'))
 # run #123: display-rotation fill inert (#122). Decode BKMainDisplayScale:
 # ADRP+ADD/LDR xrefs to main-screen-scale CFString (cfva from #116) in
 # backboardd __TEXT, dump words; also full gfxwho list.
@@ -1360,7 +1360,7 @@ fields.append(('krpc', ' | '.join(krpc) or 'none'))
 fields.append(('tail', ' | '.join(tail)))
 
 # run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
-_pri=["first_frame","exc","mss","gfxsel","mg","scale","sb_term","bootlog_lines"]
+_pri=["first_frame","exc","gfxsel","mg","mg4","dstr","sb_term","bootlog_lines"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in ("sigctx","frames")]
 print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))
