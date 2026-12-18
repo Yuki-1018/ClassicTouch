@@ -399,6 +399,8 @@ ds=[]
 try:
  import glob as _g
  for _f in _g.glob("build/diagnose-pkg/rootfs/usr/libexec/backboardd")+_g.glob("build/diagnose-pkg/rootfs/System/Library/PrivateFrameworks/IOMobileFramebuffer.framework/*")+_g.glob("build/diagnose-pkg/rootfs/System/Library/PrivateFrameworks/BackBoardServices.framework/*"):
+  import os as _o
+  if not _o.path.isfile(_f): continue
   _d=open(_f,"rb").read()
   for _m in re.finditer(rb"[ -~]{4,64}", _d):
    _t=_m.group().decode()
