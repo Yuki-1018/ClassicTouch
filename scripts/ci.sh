@@ -1610,8 +1610,77 @@ try:
  del _cd
 except Exception as _e: _mg8.append("err:"+repr(_e)[:80])
 fields.append(('mg8',' | '.join(_mg8)[:1800] or 'none'))
+# run #143: MGIOMFBSupport.c __FILE__ refs cluster at image offsets
+# 0x1ea3c-0x2057c (run #142). Decode BL targets and ADRP+ADD string
+# refs in 0x1d000-0x21000 to map the screen-params function.
+_mg9=[]
+try:
+ import glob as _g9, struct as _st10, bisect as _b9
+ _cache=[c for c in sorted(_g9.glob("build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64*")) if not c.endswith(".symbols")][0]
+ _cd=open(_cache,"rb").read()
+ _mo,_mc,_io,_ic=_st10.unpack_from("<IIII",_cd,16)
+ _maps=[_st10.unpack_from("<QQQII",_cd,_mo+32*i) for i in range(_mc)]
+ _imgs=[]
+ for i in range(_ic):
+  _a,=_st10.unpack_from("<Q",_cd,_io+32*i); _po,=_st10.unpack_from("<I",_cd,_io+32*i+24)
+  _e=_cd.find(b"\0",_po); _imgs.append((_a,_cd[_po:_e].decode("utf-8","replace")))
+ _imgs.sort()
+ def _va9(off):
+  for a,sz,fo,_mx,_ip in _maps:
+   if fo<=off<fo+sz: return a+(off-fo)
+ def _off9(va):
+  for a,sz,fo,_mx,_ip in _maps:
+   if a<=va<a+sz: return fo+(va-a)
+ def _owner9(va):
+  i=_b9.bisect_right([a for a,_ in _imgs],va)-1
+  return _imgs[i] if i>=0 else (0,"?")
+ _pos=_cd.find(b"display-scale\0")
+ _v=_va9(_pos); _ob,_op=_owner9(_v)
+ _o=_off9(_ob); _nc,_sc=_st10.unpack_from("<II",_cd,_o+16); _pp=_o+32; _tx=None
+ for _ in range(_nc):
+  _cmd,_cs=_st10.unpack_from("<II",_cd,_pp)
+  if _cmd==0x19 and _cd[_pp+8:_pp+24].split(b"\0")[0]==b"__TEXT":
+   _tva,_tvs,_tfo,_tfs=_st10.unpack_from("<QQQQ",_cd,_pp+24); _tx=(_tva,_tfo,_tfs)
+  _pp+=_cs
+ if _tx:
+  _tva,_tfo,_tfs=_tx
+  _words=_st10.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
+  def _str9(tva):
+   _o2=_off9(tva)
+   if _o2 is None: return ""
+   _win=_cd[_o2:_o2+40]
+   if all(32<=c<127 for c in _win[:6]):
+    return ":"+_win.split(b"\0")[0].decode("utf-8","replace").replace(" ","_")[-28:]
+   return ""
+  _refs=[]
+  for i in range(len(_words)):
+   _addr=_tva+4*i; _rel=_addr-_ob
+   if _rel<0x1d000 or _rel>=0x21000: continue
+   w=_words[i]
+   if w & 0xFC000000 == 0x94000000:
+    _imm=w&0x3FFFFFF
+    if _imm & (1<<25): _imm-=1<<26
+    _tgt=_addr+(_imm<<2)
+    _tb,_tp=_owner9(_tgt)
+    _refs.append("%x>bl%s+%x"%(_rel,_tp.rsplit("/",1)[-1][:18],_tgt-_tb))
+   elif w & 0x9F000000 == 0x90000000:
+    _imm=(((w>>5)&0x7FFFF)<<2)|((w>>29)&3)
+    if _imm & (1<<20): _imm-=1<<21
+    _base=((_addr)&~0xFFF)+(_imm<<12); _reg=w&31
+    for j in range(1,4):
+     if i+j>=len(_words): break
+     w2=_words[i+j]
+     if w2 & 0xFFC00000 == 0x91000000 and ((w2>>5)&31)==_reg:
+      _tgt=_base+(((w2>>10)&0xFFF)<<(12 if (w2>>22)&3 else 0))
+      _s=_str9(_tgt)
+      if _s: _refs.append("%x>str%x%s"%(_rel,_tgt-_ob,_s))
+      break
+  _mg9.append("refs n=%d "%len(_refs)+" ".join(_refs))
+ del _cd
+except Exception as _e: _mg9.append("err:"+repr(_e)[:80])
+fields.append(('mg9',' | '.join(_mg9)[:1800] or 'none'))
 # run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
-_pri=["first_frame","mg8","exc"]
+_pri=["first_frame","mg9","exc"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in ("sigctx","frames")]
 print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))
