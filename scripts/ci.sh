@@ -897,6 +897,49 @@ for _l in lines:
    if _v not in _gfx3: _gfx3.append(_v)
 _bk3.append("gfxwho:"+",".join(_gfx3[:30]))
 fields.append(('bk3',' | '.join(_bk3)[:3400] or 'none'))
+# run #124: no direct ADRP xref to CFString -> GOT slot. Find qwords equal
+# to cfva in backboardd, convert slot fileoff to va, xref that, dump words.
+_bk4=[]
+try:
+ import struct as _st7
+ _bd=open("build/diagnose-pkg/rootfs/usr/libexec/backboardd","rb").read()
+ _nc,_sc=_st7.unpack_from("<II",_bd,16); _pp=32; _segs=[]
+ for _ in range(_nc):
+  _cmd,_cs=_st7.unpack_from("<II",_bd,_pp)
+  if _cmd==0x19:
+   _sn=_bd[_pp+8:_pp+24].split(b"\0")[0].decode("utf-8","replace")
+   _tva,_tvs,_tfo,_tfs=_st7.unpack_from("<QQQQ",_bd,_pp+24)
+   _segs.append((_sn,_tva,_tvs,_tfo,_tfs))
+  _pp+=_cs
+ def _va7(off):
+  for _sn,_tva,_tvs,_tfo,_tfs in _segs:
+   if _tfo<=off<_tfo+_tfs: return _tva+(off-_tfo)
+ _tx=[x for x in _segs if x[0]=="__TEXT"][0]
+ _words=_st7.unpack_from("<%dI"%(_tx[4]//4),_bd,_tx[3])
+ _bk4.append("segs:"+",".join("%s@%x+%x/%x"%(a,b,c,d) for a,b,c,d,e in _segs))
+ for _cfva,_tn in ((0x100099ce0,"mss"),(0x100099d00,"MSS")):
+  _pos=0; _slots=[]
+  while len(_slots)<4:
+   _pos=_bd.find(_st7.pack("<Q",_cfva),_pos)
+   if _pos<0: break
+   _slots.append(_va7(_pos)); _pos+=8
+  _bk4.append("%s slots=%s"%(_tn,",".join("%x"%(x or 0) for x in _slots) or "none"))
+  for _slot in _slots:
+   if not _slot: continue
+   for i in range(len(_words)-1):
+    w=_words[i]
+    if w & 0x9F000000 != 0x90000000: continue
+    _imm=(((w>>5)&0x7FFFF)<<2)|((w>>29)&3)
+    if _imm & (1<<20): _imm-=1<<21
+    _base=((_tx[1]+4*i)&~0xFFF)+(_imm<<12); w2=_words[i+1]; _t=None
+    if w2 & 0xFFC00000 == 0x91000000 and ((w2>>5)&31)==(w&31):
+     _t=_base+(((w2>>10)&0xFFF)<<(12 if (w2>>22)&3 else 0))
+    elif w2 & 0xFFC00000 == 0xF9400000 and ((w2>>5)&31)==(w&31):
+     _t=_base+(((w2>>10)&0xFFF)<<3)
+    if _t==_slot:
+     _lo=max(0,i-56); _bk4.append("%sxref%x lo%x:"%(_tn,_tx[1]+4*i,_tx[1]+4*_lo)+"".join("%08x"%x for x in _words[_lo:i+56])); break
+except Exception as _e: _bk4.append("err:"+repr(_e)[:80])
+fields.append(('bk4',' | '.join(_bk4)[:3400] or 'none'))
 # run #83: dstr contains main-screen-scale but owner/neighbours unknown.
 # Per-file hyphenated scale keys + cstring neighbours of DisplayAttributes /
 # main-screen-scale in backboardd + pid123 get_property sequence (unique).
@@ -1196,7 +1239,7 @@ fields.append(('krpc', ' | '.join(krpc) or 'none'))
 fields.append(('tail', ' | '.join(tail)))
 
 # run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
-_pri=["bk3","exc","first_frame","sb_term","bootlog_lines"]
+_pri=["bk4","exc","first_frame","sb_term","bootlog_lines"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in ("sigctx","frames")]
 print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))
