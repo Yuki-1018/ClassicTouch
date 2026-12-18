@@ -704,6 +704,71 @@ try:
  _bk2.append("mgvals:"+",".join(k+"="+str(v)[:24] for k,v in _flat.items() if any(t in k.lower() for t in ("scale","screen","artwork","display"))))
 except Exception as _e: _bk2.append("mgerr:"+repr(_e)[:80])
 fields.append(('bk2',' | '.join(_bk2)[:3400] or 'none'))
+# run #117: libMobileGestalt computes main-screen-* from chosen/display-scale
+# + IOMobileFramebufferGetMainDisplay/GetDisplaySize (dyld neighbours #116).
+# Owner+xref words for those strings; MG error lines in bootlog.
+_mg2=[]
+for _pat in ("unexpected","GetMainDisplay","GetDisplaySize","screen_parameters","MobileGestalt","gestalt"):
+ _hits=[re.sub(r"\s+","_",l.strip())[:160] for l in lines if _pat.lower() in l.lower() and "get_property" not in l and "ool_xml" not in l]
+ _u=[]
+ for _h in _hits:
+  if _h not in _u: _u.append(_h)
+ _mg2.append("log:%s n=%d %s"%(_pat,len(_hits)," || ".join(_u[:3])))
+try:
+ import glob as _g3, struct as _st3, bisect as _b3
+ _cache=[c for c in sorted(_g3.glob("build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64*")) if not c.endswith(".symbols")][0]
+ _cd=open(_cache,"rb").read()
+ _mo,_mc,_io,_ic=_st3.unpack_from("<IIII",_cd,16)
+ _maps=[_st3.unpack_from("<QQQII",_cd,_mo+32*i) for i in range(_mc)]
+ _imgs=[]
+ for i in range(_ic):
+  _a,=_st3.unpack_from("<Q",_cd,_io+32*i); _po,=_st3.unpack_from("<I",_cd,_io+32*i+24)
+  _e=_cd.find(b"\0",_po); _imgs.append((_a,_cd[_po:_e].decode("utf-8","replace")))
+ _imgs.sort()
+ def _va3(off):
+  for a,sz,fo,_mx,_ip in _maps:
+   if fo<=off<fo+sz: return a+(off-fo)
+ def _off3(va):
+  for a,sz,fo,_mx,_ip in _maps:
+   if a<=va<a+sz: return fo+(va-a)
+ def _owner3(va):
+  i=_b3.bisect_right([a for a,_ in _imgs],va)-1
+  return _imgs[i] if i>=0 else (0,"?")
+ def _text3(base):
+  _o=_off3(base); _nc,_sc=_st3.unpack_from("<II",_cd,_o+16); _pp=_o+32
+  for _ in range(_nc):
+   _cmd,_cs=_st3.unpack_from("<II",_cd,_pp)
+   if _cmd==0x19 and _cd[_pp+8:_pp+24].split(b"\0")[0]==b"__TEXT":
+    _tva,_tvs,_tfo,_tfs=_st3.unpack_from("<QQQQ",_cd,_pp+24); return (_tva,_tfo,_tfs)
+   _pp+=_cs
+ for _needle in (b"display-scale\0",b"screen_parameters_are_unexpected",b"IOMobileFramebufferGetDisplaySize_failed"):
+  _pos=0; _done=0
+  while _done<2:
+   _pos=_cd.find(_needle,_pos)
+   if _pos<0: break
+   _v=_va3(_pos); _ob,_op=_owner3(_v)
+   _mg2.append("%s@%s+%x"%(_needle[:24].decode(),_op.rsplit("/",1)[-1],_v-_ob))
+   _tx=_text3(_ob)
+   if _tx:
+    _tva,_tfo,_tfs=_tx
+    _words=_st3.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
+    for i in range(len(_words)-1):
+     w=_words[i]
+     if w & 0x9F000000 != 0x90000000: continue
+     _imm=(((w>>5)&0x7FFFF)<<2)|((w>>29)&3)
+     if _imm & (1<<20): _imm-=1<<21
+     _base=((_tva+4*i)&~0xFFF)+(_imm<<12); w2=_words[i+1]
+     _tgt=None
+     if w2 & 0xFFC00000 == 0x91000000 and ((w2>>5)&31)==(w&31):
+      _tgt=_base+(((w2>>10)&0xFFF)<<(12 if (w2>>22)&3 else 0))
+     elif w2 & 0xFFC00000 == 0xF9400000 and ((w2>>5)&31)==(w&31):
+      _tgt=_base+(((w2>>10)&0xFFF)<<3)
+     if _tgt==_v:
+      _mg2.append("xref%x:"%(_tva+4*i)+"".join("%08x"%x for x in _words[max(0,i-48):i+40])); break
+   _pos+=1; _done+=1
+ del _cd
+except Exception as _e: _mg2.append("err:"+repr(_e)[:80])
+fields.append(('mg2',' | '.join(_mg2)[:3400] or 'none'))
 # run #83: dstr contains main-screen-scale but owner/neighbours unknown.
 # Per-file hyphenated scale keys + cstring neighbours of DisplayAttributes /
 # main-screen-scale in backboardd + pid123 get_property sequence (unique).
@@ -1003,7 +1068,7 @@ fields.append(('krpc', ' | '.join(krpc) or 'none'))
 fields.append(('tail', ' | '.join(tail)))
 
 # run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
-_pri=["bk2","exc","first_frame","shown","sb_term","bootlog_lines","gfxsel","gfxn","svcopen_u","mss","scale"]
+_pri=["mg2","bk2","exc","first_frame","shown","sb_term","bootlog_lines","gfxsel","gfxn","svcopen_u","mss","scale"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in ("sigctx","frames")]
 print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))
