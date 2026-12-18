@@ -1447,6 +1447,13 @@ void Kernel::continue_task(Task& t) {
 // Default action "terminate" (with the core flag for SA_CORE signals). Ipc::mu held.
 static void terminate_by_signal(Kernel& k, Task& t, int sig) {
     fprintf(stderr, "[sig] pid %d (%s) terminated by signal %d\n", t.pid, t.exe.c_str(), sig);
+    // DIAG run #69: QuartzCore alignment_values (VA 0x1ba56aa20, window offset
+    // 0xba56aa20) at backboardd death: is values[0] garbage (CFNumberGetValue
+    // failed) or values[2] raised above 16384?
+    if (t.mem && t.mem->is64 && t.exe.find("backboardd") != std::string::npos)
+        fprintf(stderr, "[sig] align_values=%llu,%llu,%llu,%llu\n",
+                (unsigned long long)t.mem->r64(0xba56aa20), (unsigned long long)t.mem->r64(0xba56aa28),
+                (unsigned long long)t.mem->r64(0xba56aa30), (unsigned long long)t.mem->r64(0xba56aa38));
     if (Thread* cur = Kernel::current(); cur && cur->task == &t && cur->cpu && t.mem) {
         // Self-inflicted (abort, assert): print the frame chain (r7 = frame pointer on iOS).
         cpu::Cpu& c = *cur->cpu;
