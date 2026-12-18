@@ -1215,7 +1215,10 @@ void Registry::load_device_tree(const std::string& path) {
         // the main screen scale from it (0: scale 1, a 640-point screen, so UIKit picked the iPad idiom and
         // ~ipad artwork). Gated to iOS 4.3+ to keep the 3.x/4.2.1 boots byte-identical; real iBoot sets it on every version.
         const Value* ds = c->props.get("display-scale");
-        if ((profile::os().gfx_v6 || profile::os().mfb_swap_v6) && ds && ds->str.size() >= 4 && !memcmp(ds->str.data(), "\0\0\0\0", 4)) {
+        // iOS 12 backboardd BKMainDisplayScale asserts scale != 0 (run #78
+        // MainScreenScale 0.000000; FBSDisplayMode 640x1136/0). iBoot fills
+        // this on every version; do the same for iOS 10+ (missing or zero).
+        if ((profile::os().gfx_v6 || profile::os().mfb_swap_v6 || profile::ios10plus()) && (!ds || (ds && ds->str.size() >= 4 && !memcmp(ds->str.data(), "\0\0\0\0", 4)))) {
             uint32_t sc = profile::dev().display_scale ? profile::dev().display_scale : profile::dev().screen_w >= 640 ? 2 : 1;
             c->set("display-scale", Value::d(std::string((const char*)&sc, 4)));
         }
