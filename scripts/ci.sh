@@ -553,6 +553,7 @@ try:
    _pos+=1; _found+=1
  del _cd
 
+except Exception as _e: _mss=["err:"+repr(_e)[:80]]
 # run #113: strings not in dyld cache (mssev=none) -> backboardd executable.
 try:
  import struct as _stb
@@ -590,7 +591,6 @@ try:
     _mss.append("xref%x:"%(_tx[1]+4*i)+"".join("%08x"%x for x in _words[max(0,i-40):i+10]))
     break
 except Exception as _e: _mss.append("bderr:"+repr(_e)[:100])
-except Exception as _e: _mss=["err:"+repr(_e)[:80]]
 fields.append(('mssev',' | '.join(_mss)[:1700] or 'none'))
 # run #83: dstr contains main-screen-scale but owner/neighbours unknown.
 # Per-file hyphenated scale keys + cstring neighbours of DisplayAttributes /
