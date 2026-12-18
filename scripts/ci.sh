@@ -437,9 +437,24 @@ try:
    if len(_mg)>24: break
 except Exception as _e: _mg=["err:"+str(_e)[:60]]
 ds.append("mg:"+",".join(_mg[:24]))
+# run #87: BE display-scale still scale=0. MG cache plist exists in overlay;
+# dump its scale/screen answers (plistlib, CacheExtra included).
+try:
+ import plistlib as _pl
+ _mgp="build/diagnose/overlay/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.mobilegestaltcache/Library/Caches/com.apple.MobileGestalt.plist"
+ _obj=_pl.load(open(_mgp,"rb"))
+ _flat={}
+ def _walk(o,prefix=""):
+  if isinstance(o,dict):
+   for k,v in o.items(): _walk(v,prefix+"/"+str(k))
+  else: _flat[prefix]=o
+ _walk(_obj)
+ _hits=[k+"="+str(v)[:40] for k,v in _flat.items() if "scale" in k.lower() or "screen" in k.lower() or "artwork" in k.lower()]
+ ds.append("mgplist:"+",".join(_hits[:24])+" keys="+str(len(_flat)))
+except Exception as _e: ds.append("mgplist:err:"+str(_e)[:80])
 _gl=[re.sub(r"\s+","_",_l.strip())[:120] for _l in lines if "gestalt" in _l.lower() or "MobileGestalt" in _l][:6]
 ds.append("glog:"+"|".join(_gl))
-fields.append(('dstr', ' | '.join([x for x in ds if x.startswith(('mg:','glog:','seq123:'))])[:1400] or 'none'))
+fields.append(('dstr', ' | '.join([x for x in ds if x.startswith(('mgplist:','mg:','glog:'))])[:1400] or 'none'))
 ac = []
 for i, l in enumerate(lines):
     if 'assertion failed' in l.lower() and 'launchd.domain.system' not in l:
