@@ -1234,6 +1234,7 @@ void Registry::load_device_tree(const std::string& path) {
         uint32_t sc = profile::dev().display_scale ? profile::dev().display_scale : profile::dev().screen_w >= 640 ? 2 : 1;
         for (auto& c : pe->children) {
             if (c->dt_name != "product") continue;
+            for (auto& kv : c->props.dict) if (kv.first.rfind("artwork-",0)==0 || kv.first=="product-description") { fprintf(stderr, "[iokit] product/%s kind=%d hex=", kv.first.c_str(), (int)kv.second->kind); for (size_t i=0;i<kv.second->str.size() && i<32;i++) fprintf(stderr, "%02x", (uint8_t)kv.second->str[i]); fprintf(stderr, " num=%llu\n", (unsigned long long)kv.second->num); }
             const Value* as = c->props.get("artwork-scale-factor");
             fprintf(stderr, "[iokit] product/artwork-scale-factor was %s hex=",
                     !as ? "absent" : as->str.size() >= 4 && !memcmp(as->str.data(), "\0\0\0\0", 4) ? "zero" : "nonzero");
@@ -1695,7 +1696,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         const Value* v = target ? target->props.get(name) : nullptr;
         ValueRef fb;
         if (!v && (fb = fallback_property(name, target))) v = fb.get();
-        if (k_.trace || !v || sender.exe.find("backboardd") != std::string::npos || sender.exe.find("SpringBoard") != std::string::npos || name == "display-scale") fprintf(stderr, "[iokit] get_property pid%d %s (%s, \"%s\") -> %s kind=%d\n", sender.pid, sender.exe.c_str(), target ? target->name.c_str() : "?", name.c_str(), v ? "ok" : "not found", v ? (int)v->kind : -1);
+        if (k_.trace || !v || sender.exe.find("backboardd") != std::string::npos || sender.exe.find("SpringBoard") != std::string::npos || sender.exe.find("MobileGestaltHelper") != std::string::npos || name == "display-scale") fprintf(stderr, "[iokit] get_property pid%d %s (%s, \"%s\") -> %s kind=%d\n", sender.pid, sender.exe.c_str(), target ? target->name.c_str() : "?", name.c_str(), v ? "ok" : "not found", v ? (int)v->kind : -1);
         if (!v) { simple(kIOReturnNotFound); break; }
         ool_value(*v);
         break;

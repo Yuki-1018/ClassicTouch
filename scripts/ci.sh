@@ -392,11 +392,11 @@ bb = [re.sub(r'\s+', '_', l.strip())[:90] for l in lines if ('backboardd' in l o
 fields.append(('bbprop', ' | '.join(bb) or 'none'))
 sc=[]
 for _i,_l in enumerate(lines):
- if "artwork-scale-factor" in _l or '"display-scale"' in _l or "display-scale_filled" in _l:
+ if "artwork-" in _l or "product-description" in _l or '"display-scale"' in _l or "display-scale_filled" in _l:
   sc.append(re.sub(r"\s+","_",_l.strip())[:140])
   for _j in range(_i+1,min(_i+4,len(lines))):
    if "ool_xml" in lines[_j]: sc.append(re.sub(r"\s+","_",lines[_j].strip())[:140]); break
-sc=sc[:12]
+sc=sc[:20]
 fields.append(('scale', ' | '.join(sc) or 'none'))
 # run #83: dstr contains main-screen-scale but owner/neighbours unknown.
 # Per-file hyphenated scale keys + cstring neighbours of DisplayAttributes /
