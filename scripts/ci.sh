@@ -522,7 +522,7 @@ fields.append(('errwarn', ','.join(f'{k}={v}' for k,v in errs.items())))
 fields.append(('unimpl', ' | '.join(unimpl) or 'none'))
 fails = [re.sub(r'\s+', '_', l.strip())[:200] for l in lines if '[fail]' in l][-10:]
 fields.append(('fails', ' | '.join(fails) or 'none'))
-sig = [re.sub(r'\s+', '_', l.strip())[:200] for l in lines if '[sig]' in l][-4:]
+sig = [re.sub(r'\s+', '_', l.strip())[:200] for l in lines if 'align_values=' in l or ('[sig]' in l and 'terminated' in l)][-8:]
 fields.append(('sig', ' | '.join(sig) or 'none'))
 iokit123 = [re.sub(r'\s+', '_', l.strip())[:140] for l in lines if l.startswith('[iokit] 123 ')][-16:]
 fields.append(('iokit123', ' | '.join(iokit123) or 'none'))
