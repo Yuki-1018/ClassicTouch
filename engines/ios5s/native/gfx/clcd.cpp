@@ -351,9 +351,9 @@ struct ClcdClient : UserClient {
                 // Real struct layout still unimplemented (zero reply).
                 if (stOut && stCap > 0) {
                     size_t n = std::min<size_t>(stCap, 0x40);
-                    // DIAG probe: fill every 4 bytes with float 2.0 so a
-                    // scale field at any offset reads 2 (double ~2 too).
-                    for (size_t i = 0; i + 4 <= n; i += 4) { float f = 2.0f; memcpy((uint8_t*)stOut + i, &f, 4); }
+                    // run #132: all-float 2.0 probe inert (scale death
+                    // precedes sel74); restore explicit zero reply.
+                    memset(stOut, 0, n);
                     *stOutSize = n;
                 }
                 return ret({0});

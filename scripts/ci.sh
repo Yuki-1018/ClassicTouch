@@ -400,7 +400,7 @@ sc=sc[:10]
 fields.append(('scale', ' | '.join(sc) or 'none'))
 _gfx=[]
 for _l in lines:
- if '[gfx] AppleCLCD sel' in _l:
+ if any(('[gfx] AppleCLCD sel %d '%_n) in _l for _n in (8,18,28,74)):
   _v=_l.strip()[:110]
   if _v not in _gfx: _gfx.append(_v)
 fields.append(('gfxsel', ' | '.join(_gfx[:10]) or 'none'))
@@ -1117,7 +1117,7 @@ try:
    for k,v in o.items(): _walk(v,prefix+"/"+str(k))
   else: _flat[prefix]=o
  _walk(_obj)
- _hits=[k+"="+str(v)[:30] for k,v in _flat.items()]
+ _hits=[k+"="+str(v)[:30] for k,v in _flat.items() if any(t in k.lower() for t in ("scale","screen","artwork","width","height","pitch","rotation","display"))]
  ds.append("mgplist:"+",".join(_hits[:24])+" keys="+str(len(_flat)))
 except Exception as _e: ds.append("mgplist:err:"+str(_e)[:80])
 _gl=[re.sub(r"\s+","_",_l.strip())[:120] for _l in lines if "gestalt" in _l.lower() or "MobileGestalt" in _l][:6]
@@ -1169,6 +1169,7 @@ try:
  del _cd
 except Exception as _e: _hg.append("nb2:err:"+str(_e)[:60])
 fields.append(('dstr', ' | '.join(_hg)[:900] or 'none'))
+fields.append(('mg', ' | '.join(x for x in ds if x.startswith(('mgplist:','mg:')))[:1200] or 'none'))
 ac = []
 for i, l in enumerate(lines):
     if 'assertion failed' in l.lower() and 'launchd.domain.system' not in l:
@@ -1359,7 +1360,7 @@ fields.append(('krpc', ' | '.join(krpc) or 'none'))
 fields.append(('tail', ' | '.join(tail)))
 
 # run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
-_pri=["bk9","exc","first_frame","sb_term","bootlog_lines"]
+_pri=["first_frame","exc","mss","gfxsel","mg","scale","sb_term","bootlog_lines"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in ("sigctx","frames")]
 print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))
