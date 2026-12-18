@@ -414,6 +414,43 @@ fields.append(('mss', str(cnt(r"MainScreenScale"))))
 from collections import Counter as _C
 _top=_C(re.sub(r"\d+","#",_l.strip())[:90] for _l in lines if _l.strip())
 fields.append(('topdup', ' | '.join("%dx%s"%(n,t) for t,n in _top.most_common(4))))
+# run #107: sel74 (nIn=1,in0=0,stcap=64, all-zero struct) is the scale
+# suspect. Guest evidence: IOMobileFramebuffer exported Get* names +
+# instruction words around mov w1,#74 call sites in its __TEXT.
+_s74=[]
+try:
+ import glob as _g74, struct as _st74
+ _cache=[c for c in sorted(_g74.glob("build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64*")) if not c.endswith(".symbols")][0]
+ _cd=open(_cache,"rb").read()
+ _mo,_mc,_io,_ic=_st74.unpack_from("<IIII",_cd,16)
+ _maps=[_st74.unpack_from("<QQQII",_cd,_mo+32*i) for i in range(_mc)]
+ _imgs=[]
+ for i in range(_ic):
+  _a,=_st74.unpack_from("<Q",_cd,_io+32*i); _po,=_st74.unpack_from("<I",_cd,_io+32*i+24)
+  _e=_cd.find(b"\0",_po); _imgs.append((_a,_cd[_po:_e].decode("utf-8","replace")))
+ def _off(va):
+  for a,sz,fo,_mx,_ip in _maps:
+   if a<=va<a+sz: return fo+(va-a)
+ _iom=[a for a,pth in _imgs if pth.endswith("/IOMobileFramebuffer.framework/IOMobileFramebuffer")][0]
+ _o=_off(_iom); _nc,_sc=_st74.unpack_from("<II",_cd,_o+16); _pos=_o+32; _text=None
+ for _ in range(_nc):
+  _cmd,_cs=_st74.unpack_from("<II",_cd,_pos)
+  if _cmd==0x19:
+   _sn=_cd[_pos+8:_pos+24].split(b"\0")[0]
+   _va,_vs,_fo,_fs=_st74.unpack_from("<QQQQ",_cd,_pos+24)
+   if _sn==b"__TEXT": _text=(_va,_fo,_fs)
+  _pos+=_cs
+ _names=sorted(set(m.group().decode() for m in re.finditer(rb"IOMobileFramebuffer[A-Za-z0-9_]{3,60}",_cd[_off(_iom):_off(_iom)+0x400000])))
+ _s74.append("names="+",".join(n.replace("IOMobileFramebuffer","") for n in _names if any(k in n for k in ("Display","Scale","Param","Mode","Info")))[:500])
+ _tva,_toff,_tsz=_text
+ _words=_st74.unpack_from("<%dI"%(_tsz//4),_cd,_toff)
+ _hits=[i for i,w in enumerate(_words) if w in (0x52800941,0x52800942,0x52800940)]
+ _s74.append("mov74=%d"%len(_hits))
+ for i in _hits[:3]:
+  _s74.append("%x:"%(_tva+4*i)+"".join("%08x"%w for w in _words[max(0,i-24):i+40]))
+ del _cd
+except Exception as _e: _s74=["err:"+repr(_e)[:80]]
+fields.append(('sel74ev',' | '.join(_s74)[:1600]))
 # run #83: dstr contains main-screen-scale but owner/neighbours unknown.
 # Per-file hyphenated scale keys + cstring neighbours of DisplayAttributes /
 # main-screen-scale in backboardd + pid123 get_property sequence (unique).
@@ -713,7 +750,7 @@ fields.append(('krpc', ' | '.join(krpc) or 'none'))
 fields.append(('tail', ' | '.join(tail)))
 
 # run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
-_pri=["gfxsel","gfxn","svcopen_u","mss","topdup","exc","first_frame","shown","sb_term","bootlog_lines","scale"]
+_pri=["sel74ev","gfxsel","gfxn","svcopen_u","mss","topdup","exc","first_frame","shown","sb_term","bootlog_lines","scale"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in ("sigctx","frames")]
 print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))
