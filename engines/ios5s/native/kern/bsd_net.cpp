@@ -413,8 +413,14 @@ Ret sys_sendto(Kernel& k, const uint32_t* a) {
         fprintf(stderr, "[syslog %d] %s\n", k.task().pid, t.c_str());
     }
     static const bool logEcho = getenv("IOSUSER_ECHO_ASL") != nullptr;   // syslog datagrams (iPhone OS 2 syslog()); README debug aids
-    if (logEcho && a[2] > 3 && ((const char*)buf.data())[0] == '<')
-        fprintf(stderr, "[syslog %d] %.*s\n", k.task().pid, (int)std::min<uint32_t>(a[2], 1024), (const char*)buf.data());
+    if (logEcho && a[2] > 3 && ((const char*)buf.data())[0] == '<') {
+        // Cap identical syslog echoes at 3: a guest assertion loop otherwise
+        // floods boot.log (91k assertion lines, run #105).
+        static std::unordered_map<size_t,int> seen;
+        size_t h = std::hash<std::string>{}(std::string((const char*)buf.data(), std::min<uint32_t>(a[2],256)));
+        if (seen[h]++ < 3)
+            fprintf(stderr, "[syslog %d] %.*s\n", k.task().pid, (int)std::min<uint32_t>(a[2], 1024), (const char*)buf.data());
+    }
     int sfl = (int)a[3];
 #ifndef __APPLE__
     // On Darwin, AF_UNIX SOCK_DGRAM sendto never blocks when the peer queue is full (returns ENOBUFS);

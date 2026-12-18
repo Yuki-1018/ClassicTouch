@@ -297,7 +297,7 @@ PYEOF
     step diagnose-boot
     rm -rf build/diagnose/overlay build/diagnose/png && mkdir -p build/diagnose/overlay build/diagnose/png
     set +e
-    IOSUSER_JIT64_CACHE_MB=64 IOSUSER_IOKIT_PID=123 IOSUSER_ECHO_STDERR=1 IOSUSER_ECHO_ASL=1 IOSUSER_DUMP_SYSLOG=1 "$IOS_USER" \
+    IOSUSER_JIT64_CACHE_MB=64 IOSUSER_IOKIT_PID=123 IOSUSER_ECHO_STDERR=1 IOSUSER_ECHO_ASL=1 "$IOS_USER" \
         --profile "ios$DIAG_IOS:n51ap" \
         --root "$ROOT/build/diagnose-pkg/rootfs" \
         --devicetree "$ROOT/build/diagnose-pkg/DeviceTree.bin" \
@@ -400,8 +400,20 @@ sc=sc[:10]
 fields.append(('scale', ' | '.join(sc) or 'none'))
 _gfx=[]
 for _l in lines:
- if '[gfx] AppleCLCD sel' in _l and _l.strip()[:60] not in _gfx: _gfx.append(_l.strip()[:60])
-fields.append(('gfxsel', ','.join(_gfx[:16]) or 'none'))
+ if '[gfx] AppleCLCD sel' in _l:
+  _v=_l.strip()[:110]
+  if _v not in _gfx: _gfx.append(_v)
+fields.append(('gfxsel', ' | '.join(_gfx[:10]) or 'none'))
+fields.append(('gfxn', str(cnt(r"\[gfx\] AppleCLCD sel"))))
+_sv=[]
+for _l in lines:
+ _m=re.search(r"service_open_extended\(([^)]+)\)",_l)
+ if _m and _m.group(1) not in _sv: _sv.append(_m.group(1))
+fields.append(('svcopen_u', ','.join(_sv[:24]) or 'none'))
+fields.append(('mss', str(cnt(r"MainScreenScale"))))
+from collections import Counter as _C
+_top=_C(re.sub(r"\d+","#",_l.strip())[:90] for _l in lines if _l.strip())
+fields.append(('topdup', ' | '.join("%dx%s"%(n,t) for t,n in _top.most_common(4))))
 # run #83: dstr contains main-screen-scale but owner/neighbours unknown.
 # Per-file hyphenated scale keys + cstring neighbours of DisplayAttributes /
 # main-screen-scale in backboardd + pid123 get_property sequence (unique).
@@ -701,8 +713,8 @@ fields.append(('krpc', ' | '.join(krpc) or 'none'))
 fields.append(('tail', ' | '.join(tail)))
 
 # run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
-_pri=[k for k in ("gfxsel","exc","scale","dstr") ]
-_head=[kv for kv in fields if kv[0] in _pri]
+_pri=["gfxsel","gfxn","svcopen_u","mss","topdup","exc","first_frame","shown","sb_term","bootlog_lines","scale"]
+_head=[kv for k in _pri for kv in fields if kv[0]==k]
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in ("sigctx","frames")]
 print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))
 PYEOF

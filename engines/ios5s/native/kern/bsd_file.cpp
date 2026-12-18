@@ -1,3 +1,4 @@
+#include <unordered_map>
 #include <cstddef>
 // BSD file syscalls. Guest fds are host fds (pass-through); paths go through the Vfs.
 // Struct layouts are translated by hand: ILP32 armv7 with 4-byte aligned 64-bit fields.
@@ -217,8 +218,12 @@ Ret sys_write(Kernel& k, const uint32_t* a) {
     // stderr is usually a launchd pipe or /dev/null, which hides assertion messages).
     static const bool echo = getenv("IOSUSER_ECHO_STDERR") != nullptr;
     static const bool aslEcho = getenv("IOSUSER_ECHO_ASL") != nullptr;   // asl_input messages; README debug aids
-    if (aslEcho && n > 16 && memmem(buf.data(), (size_t)n, "[Sender ", 8))
-        fprintf(stderr, "[asl %d] %.*s\n", k.task().pid, (int)std::min<ssize_t>(n, 1024), (const char*)buf.data());
+    if (aslEcho && n > 16 && memmem(buf.data(), (size_t)n, "[Sender ", 8)) {
+        static std::unordered_map<size_t,int> seen;
+        size_t h = std::hash<std::string>{}(std::string((const char*)buf.data(), std::min<ssize_t>(n,256)));
+        if (seen[h]++ < 3)
+            fprintf(stderr, "[asl %d] %.*s\n", k.task().pid, (int)std::min<ssize_t>(n, 1024), (const char*)buf.data());
+    }
     if (echo && a[0] == 2 && n > 0)
         fprintf(stderr, "[stderr %d] %.*s\n", k.task().pid, (int)std::min<ssize_t>(n, 1024), (const char*)buf.data());
     return n < 0 ? Ret::fail(errno) : Ret::ok(n);
