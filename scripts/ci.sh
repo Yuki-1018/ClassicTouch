@@ -379,6 +379,15 @@ exc = [re.sub(r'\s+', '_', l.strip())[:220] for l in lines
 fr = [re.sub(r'\s+', '_', l.strip())[:220] for l in lines if '[frames64]' in l][:2]
 fields.append(('exc', ' | '.join(exc) or 'none'))
 fields.append(('frames', ' | '.join(fr) or 'none'))
+# run #73: exc reason absent from stderr; frimg shows dispatch->main exe.
+# Capture last pid123 lines before first death to see what it was doing.
+pre=[]
+for i,l in enumerate(lines):
+    if '[sig]' in l and 'pid 123' in l and 'terminated' in l:
+        pre=[re.sub(r'\s+','_',x.strip())[:100] for x in lines[max(0,i-220):i]
+             if ('123' in x or 'backboardd' in x) and 'Preferences/Logging' not in x and '[krpc]' not in x][-14:]
+        break
+fields.append(('pre123',' >> '.join(pre) or 'none'))
 bb = [re.sub(r'\s+', '_', l.strip())[:90] for l in lines if ('backboardd' in l or 'SpringBoard' in l) and ('get_property' in l or 'get_matching' in l or 'service_open' in l)][-4:]
 fields.append(('bbprop', ' | '.join(bb) or 'none'))
 ac = []
