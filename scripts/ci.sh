@@ -1610,10 +1610,9 @@ try:
  del _cd
 except Exception as _e: _mg8.append("err:"+repr(_e)[:80])
 fields.append(('mg8',' | '.join(_mg8)[:1800] or 'none'))
-# run #148: GetMainDisplay/GetDisplaySize failure jumps to validation
-# with -1 params (run #147 words); helper reached sel18/8/28 so the
-# success path at 0x1ee7c (GetDotPitch + validation tail) decides.
-# Dump MG words 0x1ee00-0x1f200 and Framebuffer image paths.
+# run #149: validation compares a packed 64-bit screen-params tuple
+# against known devices (run #148 words), not pitch alone. Dump the
+# packing code 0x1eb7c-0x1ee04 to see which field mismatches.
 _mg9=[]
 try:
  _gr=[_l.strip()[:90] for _l in lines if "AppleCLCD sel" in _l and "reply" in _l]
@@ -1650,8 +1649,8 @@ try:
  if _tx:
   _tva,_tfo,_tfs=_tx
   _words=_st10.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
-  _lo=(0x1ee00-(_tva-_ob))//4; _hi=(0x1f200-(_tva-_ob))//4
-  _mg9.append("mgwords1ee00:"+"".join("%08x"%x for x in _words[_lo:_hi]))
+  _lo=(0x1eb7c-(_tva-_ob))//4; _hi=(0x1ee04-(_tva-_ob))//4
+  _mg9.append("mgwords1eb7c:"+"".join("%08x"%x for x in _words[_lo:_hi]))
  for _base,_path in _imgs:
   if "Framebuffer" not in _path: continue
   _tx=_text9(_base)
