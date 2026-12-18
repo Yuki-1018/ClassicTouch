@@ -1220,12 +1220,27 @@ void Registry::load_device_tree(const std::string& path) {
         // this on every version; do the same for iOS 10+ (missing or zero).
         if ((profile::os().gfx_v6 || profile::os().mfb_swap_v6 || profile::ios10plus()) && (!ds || (ds && ds->str.size() >= 4 && !memcmp(ds->str.data(), "\0\0\0\0", 4)))) {
             uint32_t sc = profile::dev().display_scale ? profile::dev().display_scale : profile::dev().screen_w >= 640 ? 2 : 1;
-            // run #91: MobileGestaltHelper reads chosen/display-scale ok (kind=data)
-            // yet ArtworkDeviceScaleFactor=0.0 in MG cache, both LE (#79) and BE (#87).
-            // Publish as OSNumber on iOS 10+; older guests expect the data form.
-            if (profile::ios10plus()) c->set("display-scale", Value::n(sc));
-            else c->set("display-scale", Value::d(std::string((const char*)&sc, 4)));
+            // run #92: OSNumber form also left ArtworkDeviceScaleFactor=0.0;
+            // DT integers are LE u32 data, keep that form on every version.
+            c->set("display-scale", Value::d(std::string((const char*)&sc, 4)));
             fprintf(stderr, "[iokit] chosen/display-scale filled=%u (was %s)\n", sc, ds ? "zero" : "absent");
+        }
+    }
+    // run #92: chosen/display-scale in data LE/BE and OSNumber forms all left
+    // MG ArtworkDeviceScaleFactor=0.0. That answer comes from the /product
+    // node's artwork-scale-factor (LE u32, iBoot-filled, zeroed in the
+    // decrypted DeviceTree.bin like display-scale). Fill it the same way.
+    if (profile::ios10plus()) {
+        uint32_t sc = profile::dev().display_scale ? profile::dev().display_scale : profile::dev().screen_w >= 640 ? 2 : 1;
+        for (auto& c : pe->children) {
+            if (c->dt_name != "product") continue;
+            const Value* as = c->props.get("artwork-scale-factor");
+            fprintf(stderr, "[iokit] product/artwork-scale-factor was %s\n",
+                    !as ? "absent" : as->str.size() >= 4 && !memcmp(as->str.data(), "\0\0\0\0", 4) ? "zero" : "nonzero");
+            if (!as || (as->str.size() >= 4 && !memcmp(as->str.data(), "\0\0\0\0", 4))) {
+                c->set("artwork-scale-factor", Value::d(std::string((const char*)&sc, 4)));
+                fprintf(stderr, "[iokit] product/artwork-scale-factor filled=%u\n", sc);
+            }
         }
     }
     // iBoot fills arm-io/clcd/dot-pitch (the panel's ppi; 0 in the image except on the 3GS). iOS 6 MobileGestalt

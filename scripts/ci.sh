@@ -390,7 +390,7 @@ for i,l in enumerate(lines):
 fields.append(('pre123',' >> '.join(pre) or 'none'))
 bb = [re.sub(r'\s+', '_', l.strip())[:90] for l in lines if ('backboardd' in l or 'SpringBoard' in l) and ('get_property' in l or 'get_matching' in l or 'service_open' in l)][-4:]
 fields.append(('bbprop', ' | '.join(bb) or 'none'))
-sc=[re.sub(r"\s+","_",l.strip())[:160] for l in lines if ("display-scale" in l or "(chosen" in l)][:12]
+sc=[re.sub(r"\s+","_",l.strip())[:160] for l in lines if ("display-scale" in l or "artwork-scale-factor" in l or "(chosen" in l)][:12]
 fields.append(('scale', ' | '.join(sc) or 'none'))
 # run #83: dstr contains main-screen-scale but owner/neighbours unknown.
 # Per-file hyphenated scale keys + cstring neighbours of DisplayAttributes /
