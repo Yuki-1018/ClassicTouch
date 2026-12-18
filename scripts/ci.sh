@@ -592,6 +592,34 @@ try:
     break
 except Exception as _e: _mss.append("bderr:"+repr(_e)[:100])
 fields.append(('mssev',' | '.join(_mss)[:1700] or 'none'))
+# run #115: backboardd embeds MG key "main-screen-scale". Find CFString/
+# pointer refs to it in backboardd + bootlog order of display-scale fill,
+# helper read, MG cache write.
+_bk=[]
+try:
+ import struct as _stk
+ _bd=open("build/diagnose-pkg/rootfs/usr/libexec/backboardd","rb").read()
+ for _tgt in (0x100081634,0x10008164e,0x100081674):
+  for _pat,_nm in ((_stk.pack("<Q",_tgt),"va"),(_stk.pack("<Q",_tgt-0x100000000),"off")):
+   _pos=0; _hits=[]
+   while len(_hits)<6:
+    _pos=_bd.find(_pat,_pos)
+    if _pos<0: break
+    _hits.append(hex(_pos)); _pos+=8
+   if _hits: _bk.append("%x/%s:%s"%(_tgt,_nm,",".join(_hits)))
+ # words around first va hit (CFString struct: isa,flags,ptr,len)
+ _pos=_bd.find(_stk.pack("<Q",0x100081634))
+ if _pos>=16:
+  _bk.append("cfctx:"+" ".join("%x"%x for x in _stk.unpack_from("<8Q",_bd,_pos-16)))
+except Exception as _e: _bk.append("err:"+repr(_e)[:80])
+try:
+ _lines=open("build/diagnose-boot.log",errors="replace").read().splitlines()
+ for _pat in ("display-scale","MobileGestalt","main-screen-scale","ArtworkDeviceScaleFactor","gestalt"):
+  _hits=[i for i,l in enumerate(_lines) if _pat in l]
+  _bk.append("%s:n=%d first=%s"%(_pat,len(_hits),_hits[:3]))
+  for i in _hits[:2]: _bk.append("L%d:%s"%(i,_lines[i][:150]))
+except Exception as _e: _bk.append("logerr:"+repr(_e)[:80])
+fields.append(('bkev',' | '.join(_bk)[:1700] or 'none'))
 # run #83: dstr contains main-screen-scale but owner/neighbours unknown.
 # Per-file hyphenated scale keys + cstring neighbours of DisplayAttributes /
 # main-screen-scale in backboardd + pid123 get_property sequence (unique).
@@ -891,7 +919,7 @@ fields.append(('krpc', ' | '.join(krpc) or 'none'))
 fields.append(('tail', ' | '.join(tail)))
 
 # run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
-_pri=["mssev","sel74caller","sel74ev","gfxsel","gfxn","svcopen_u","mss","topdup","exc","first_frame","shown","sb_term","bootlog_lines","scale"]
+_pri=["bkev","mssev","sel74caller","sel74ev","gfxsel","gfxn","svcopen_u","mss","topdup","exc","first_frame","shown","sb_term","bootlog_lines","scale"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in ("sigctx","frames")]
 print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))
