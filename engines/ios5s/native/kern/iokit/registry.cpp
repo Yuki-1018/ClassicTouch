@@ -112,8 +112,15 @@ void ser(const Value& v, std::string& o) {
     case Value::String: o += "<string>" + esc(v.str) + "</string>"; break;
     case Value::Data: o += "<data>" + b64(v.str) + "</data>"; break;
     case Value::Number: {
+        // Decimal, not 0x hex: run #56/#57 decoded QuartzCore
+        // init_alignment - it asserts CFNumberGetValue(
+        // BaseAddressAlignmentRequirement) >= 4 with initial
+        // alignment_values=32,32,4,4 and helper raising only after init,
+        // so the guest was reading our 16384 as <4 (0). The guest
+        // IOCFUnserialize integer parser reads decimal; "0x4000" parses
+        // as 0. CF plist <integer> is decimal.
         char b[64];
-        snprintf(b, sizeof b, "<integer size=\"%d\">0x%llx</integer>", v.bits, (unsigned long long)v.num);
+        snprintf(b, sizeof b, "<integer size=\"%d\">%llu</integer>", v.bits, (unsigned long long)v.num);
         o += b;
         break;
     }
