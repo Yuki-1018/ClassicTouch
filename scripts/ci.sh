@@ -396,7 +396,7 @@ for _i,_l in enumerate(lines):
   sc.append(re.sub(r"\s+","_",_l.strip())[:140])
   for _j in range(_i+1,min(_i+4,len(lines))):
    if "ool_xml" in lines[_j]: sc.append(re.sub(r"\s+","_",lines[_j].strip())[:140]); break
-sc=sc[:20]
+sc=sc[:10]
 fields.append(('scale', ' | '.join(sc) or 'none'))
 _gfx=[]
 for _l in lines:
@@ -510,7 +510,7 @@ try:
   _hg.append("nb2:"+_probe.decode()+"~"+" || ".join(_found))
  del _cd
 except Exception as _e: _hg.append("nb2:err:"+str(_e)[:60])
-fields.append(('dstr', ' | '.join(_hg)[:2200] or 'none'))
+fields.append(('dstr', ' | '.join(_hg)[:900] or 'none'))
 ac = []
 for i, l in enumerate(lines):
     if 'assertion failed' in l.lower() and 'launchd.domain.system' not in l:
@@ -701,7 +701,7 @@ fields.append(('krpc', ' | '.join(krpc) or 'none'))
 fields.append(('tail', ' | '.join(tail)))
 
 # run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
-_pri=[k for k in ("dstr","scale","exc") ]
+_pri=[k for k in ("gfxsel","exc","scale","dstr") ]
 _head=[kv for kv in fields if kv[0] in _pri]
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in ("sigctx","frames")]
 print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))

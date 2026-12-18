@@ -879,7 +879,7 @@ ValueRef fallback_property(const std::string& name, const Entry* target = nullpt
     if (name == "IOUserClientClass") return Value::s(target && (target->name.find("AGX") != std::string::npos || target->name.find("Accelerator") != std::string::npos) ? "AGXUserClient" : "");
     if (name == "IOProviderClass") return Value::s("IOService");
     auto dict = [] { auto v = std::make_shared<Value>(); v->kind = Value::Dict; return v; };
-    if (name == "DisplayAttributes") { auto v = dict(); v->dict.push_back({"Width", Value::n(640)}); v->dict.push_back({"Height", Value::n(1136)}); return v; }
+    if (name == "DisplayAttributes") { auto v = dict(); v->dict.push_back({"Width", Value::n(640)}); v->dict.push_back({"Height", Value::n(1136)}); v->dict.push_back({"Scale", Value::n(2)}); return v; // run101 test: DisplayAttributes scale key }
     if (name == "DisplayContainerID") return Value::n(0);
     if (name == "DisplayPipePlaneBaseAlignment") return Value::n(4096, 64);
     if (name == "DisplayPipeStrideRequirements") return dict();
@@ -1241,7 +1241,7 @@ void Registry::load_device_tree(const std::string& path) {
             if (as) for (size_t i = 0; i < as->str.size() && i < 16; i++) fprintf(stderr, "%02x", (uint8_t)as->str[i]);
             fprintf(stderr, "\n");
             if (true) {
-                c->set("artwork-scale-factor", Value::n(sc)); // run100: data form read ok yet MG scale=0.0, try OSNumber
+                c->set("artwork-scale-factor", Value::d(std::string((const char*)&sc, 4))); // run101: OSNumber form also scale=0, restore DT data
                 fprintf(stderr, "[iokit] product/artwork-scale-factor filled=%u\n", sc);
             }
         }
