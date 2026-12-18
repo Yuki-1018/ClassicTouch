@@ -1610,19 +1610,15 @@ try:
  del _cd
 except Exception as _e: _mg8.append("err:"+repr(_e)[:80])
 fields.append(('mg8',' | '.join(_mg8)[:1800] or 'none'))
-# run #145: screen-params fn ~0x1e900: chosen reads, then
-# IOMobileFramebufferGetMainDisplay/GetDisplaySize/GetDotPitch, then
-# "parameters are unexpected" validation (run #144). Decode only
-# compare/branch/mov-imm insns in 0x1e900-0x1f100 to get the exact
-# validation conditions; helper IOKit reads first.
+# run #146: validation is a dotPitch switch (132/163/264/326/458...)
+# plus w19<=255 and w11==0 (run #145); helper calls CLCD sel18/8/28
+# yet scale=0, so sel28 reply format is suspect (int 326 vs double).
+# Dump MG words 0x1e900-0x1eb90, IOMobileFramebuffer mov w1,#28 call
+# sites, and gfx reply log lines.
 _mg9=[]
 try:
- _hl=[]
- for _l in lines:
-  if "MobileGestaltHelper" in _l and ("get_property" in _l or "AppleCLCD sel" in _l or "service_open" in _l or "get_matching" in _l):
-   _t=_l.strip().split("] ",1)[-1][:100]
-   if _t not in _hl: _hl.append(_t)
- _mg9.append("helper:"+" | ".join(_hl[:12]))
+ _gr=[_l.strip()[:90] for _l in lines if "AppleCLCD sel" in _l and "reply" in _l]
+ _mg9.append("gfxreply:"+" | ".join(dict.fromkeys(_gr)))
  import glob as _g9, struct as _st10, bisect as _b9
  _cache=[c for c in sorted(_g9.glob("build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64*")) if not c.endswith(".symbols")][0]
  _cd=open(_cache,"rb").read()
@@ -1642,50 +1638,32 @@ try:
  def _owner9(va):
   i=_b9.bisect_right([a for a,_ in _imgs],va)-1
   return _imgs[i] if i>=0 else (0,"?")
+ def _text9(base):
+  _o=_off9(base); _nc,_sc=_st10.unpack_from("<II",_cd,_o+16); _pp=_o+32
+  for _ in range(_nc):
+   _cmd,_cs=_st10.unpack_from("<II",_cd,_pp)
+   if _cmd==0x19 and _cd[_pp+8:_pp+24].split(b"\0")[0]==b"__TEXT":
+    _tva,_tvs,_tfo,_tfs=_st10.unpack_from("<QQQQ",_cd,_pp+24); return (_tva,_tfo,_tfs)
+   _pp+=_cs
  _pos=_cd.find(b"display-scale\0")
  _v=_va9(_pos); _ob,_op=_owner9(_v)
- _o=_off9(_ob); _nc,_sc=_st10.unpack_from("<II",_cd,_o+16); _pp=_o+32; _tx=None
- for _ in range(_nc):
-  _cmd,_cs=_st10.unpack_from("<II",_cd,_pp)
-  if _cmd==0x19 and _cd[_pp+8:_pp+24].split(b"\0")[0]==b"__TEXT":
-   _tva,_tvs,_tfo,_tfs=_st10.unpack_from("<QQQQ",_cd,_pp+24); _tx=(_tva,_tfo,_tfs)
-  _pp+=_cs
+ _tx=_text9(_ob)
  if _tx:
   _tva,_tfo,_tfs=_tx
   _words=_st10.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
-  _cc=["eq","ne","cs","cc","mi","pl","vs","vc","hi","ls","ge","lt","gt","le","al","nv"]
-  _out=[]
-  for i in range(len(_words)):
-   _addr=_tva+4*i; _rel=_addr-_ob
-   if _rel<0x1e900 or _rel>=0x1f100: continue
-   w=_words[i]
-   def _simm(v,b):
-    return v-(1<<b) if v&(1<<(b-1)) else v
-   if w & 0xFF800000 in (0xF1000000,0x71000000) and (w&31)==31:
-    _out.append("%x:cmp%s%d,#%d"%(_rel,"x" if w>>31 else "w",(w>>5)&31,((w>>10)&0xFFF)<<(12 if (w>>22)&1 else 0)))
-   elif w & 0xFF200000 == 0xEB000000 and (w&31)==31:
-    _out.append("%x:cmpx%d,x%d"%( _rel,(w>>5)&31,(w>>16)&31))
-   elif w & 0xFF200000 == 0x6B000000 and (w&31)==31:
-    _out.append("%x:cmpw%d,w%d"%(_rel,(w>>5)&31,(w>>16)&31))
-   elif w & 0xFF800000 in (0xF2400000,0x72000000) and (w&31)==31:
-    _out.append("%x:tst%s%d,#%x"%(_rel,"x" if w>>31 else "w",(w>>5)&31,w))
-   elif w & 0xFF000000 in (0xB4000000,0x34000000):
-    _out.append("%x:cbz%s%d>%x"%(_rel,"x" if w>>31 else "w",w&31,_rel+(_simm((w>>5)&0x7FFFF,19)<<2)))
-   elif w & 0xFF000000 in (0xB5000000,0x35000000):
-    _out.append("%x:cbnz%s%d>%x"%(_rel,"x" if w>>31 else "w",w&31,_rel+(_simm((w>>5)&0x7FFFF,19)<<2)))
-   elif w & 0x7F000000 == 0x36000000:
-    _out.append("%x:tbz%d,%d>%x"%(_rel,w&31,((w>>31)&1)<<5|((w>>19)&31),_rel+(_simm((w>>5)&0x3FFF,14)<<2)))
-   elif w & 0x7F000000 == 0x37000000:
-    _out.append("%x:tbnz%d,%d>%x"%(_rel,w&31,((w>>31)&1)<<5|((w>>19)&31),_rel+(_simm((w>>5)&0x3FFF,14)<<2)))
-   elif w & 0xFF000010 == 0x54000000:
-    _out.append("%x:b.%s>%x"%(_rel,_cc[w&15],_rel+(_simm((w>>5)&0x7FFFF,19)<<2)))
-   elif w & 0x7F800000 == 0x52800000:
-    _out.append("%x:mov%s%d,#%d"%(_rel,"x" if w>>31 else "w",w&31,((w>>5)&0xFFFF)<<(((w>>21)&3)*16)))
-   elif w & 0xFF20FC00 in (0x1E202000,0x1E602000):
-    _out.append("%x:fcmp%d,%d"%(_rel,(w>>5)&31,(w>>16)&31))
-   elif w & 0xFF201F00 in (0x1E201000,0x1E601000):
-    _out.append("%x:fmov%d,#%02x"%(_rel,w&31,(w>>13)&0xFF))
-  _mg9.append("cond n=%d "%len(_out)+" ".join(_out))
+  _lo=(0x1e900-(_tva-_ob))//4; _hi=(0x1eb90-(_tva-_ob))//4
+  _mg9.append("mgwords1e900:"+"".join("%08x"%x for x in _words[_lo:_hi]))
+ for _base,_path in _imgs:
+  if "IOMobileFramebuffer" not in _path: continue
+  _tx=_text9(_base)
+  if not _tx: continue
+  _tva,_tfo,_tfs=_tx
+  _words=_st10.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
+  _hits=[]
+  for i,w in enumerate(_words):
+   if w==0x52800381:
+    _hits.append("%x:"%(_tva+4*i-_base)+"".join("%08x"%x for x in _words[max(0,i-16):i+24]))
+  _mg9.append("iomfb28 n=%d "%len(_hits)+" ".join(_hits[:3]))
  del _cd
 except Exception as _e: _mg9.append("err:"+repr(_e)[:80])
 fields.append(('mg9',' | '.join(_mg9)[:3000] or 'none'))
