@@ -1610,9 +1610,9 @@ try:
  del _cd
 except Exception as _e: _mg8.append("err:"+repr(_e)[:80])
 fields.append(('mg8',' | '.join(_mg8)[:1800] or 'none'))
-# run #143: MGIOMFBSupport.c __FILE__ refs cluster at image offsets
-# 0x1ea3c-0x2057c (run #142). Decode BL targets and ADRP+ADD string
-# refs in 0x1d000-0x21000 to map the screen-params function.
+# run #144: mg9 refs n=536 truncated at 0x1d63c before the screen-params
+# cluster. Narrow to 0x1e800-0x21000; also list MobileGestaltHelper
+# IOKit reads + CLCD selectors from bootlog in the same field.
 _mg9=[]
 try:
  import glob as _g9, struct as _st10, bisect as _b9
@@ -1655,7 +1655,7 @@ try:
   _refs=[]
   for i in range(len(_words)):
    _addr=_tva+4*i; _rel=_addr-_ob
-   if _rel<0x1d000 or _rel>=0x21000: continue
+   if _rel<0x1e800 or _rel>=0x21000: continue
    w=_words[i]
    if w & 0xFC000000 == 0x94000000:
     _imm=w&0x3FFFFFF
@@ -1676,9 +1676,16 @@ try:
       if _s: _refs.append("%x>str%x%s"%(_rel,_tgt-_ob,_s))
       break
   _mg9.append("refs n=%d "%len(_refs)+" ".join(_refs))
+ _hl=[]
+ for _l in lines:
+  if "MobileGestaltHelper" in _l and ("get_property" in _l or "AppleCLCD sel" in _l or "service_open" in _l or "get_matching" in _l):
+   _t=_l.strip()
+   _t=_t.split("] ",1)[-1][:110]
+   if _t not in _hl: _hl.append(_t)
+ _mg9.append("helper:"+" | ".join(_hl[:14]))
  del _cd
 except Exception as _e: _mg9.append("err:"+repr(_e)[:80])
-fields.append(('mg9',' | '.join(_mg9)[:1800] or 'none'))
+fields.append(('mg9',' | '.join(_mg9)[:2600] or 'none'))
 # run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
 _pri=["first_frame","mg9","exc"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
