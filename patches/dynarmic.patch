@@ -4077,3 +4077,75 @@ index 121a8455..825db44a 100644
      UserDefined1 = 0x01000000,
      UserDefined2 = 0x02000000,
      UserDefined3 = 0x04000000,
+diff --git a/src/dynarmic/backend/arm64/emit_arm64_vector.cpp b/src/dynarmic/backend/arm64/emit_arm64_vector.cpp
+index e14effca..89b5f457 100644
+--- a/src/dynarmic/backend/arm64/emit_arm64_vector.cpp
++++ b/src/dynarmic/backend/arm64/emit_arm64_vector.cpp
+@@ -864,10 +864,12 @@ void EmitIR<IR::Opcode::VectorMaxS32>(oaknut::CodeGenerator& code, EmitContext&
+ 
+ template<>
+ void EmitIR<IR::Opcode::VectorMaxS64>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+-    (void)code;
+-    (void)ctx;
+-    (void)inst;
+-    ASSERT_FALSE("Unimplemented");
++    // No SMAX/UMAX/SMIN/UMIN .2d form: compare into scratch V0, then BSL.
++    EmitThreeOp(code, ctx, inst, [&](auto& Qresult, auto& Qa, auto& Qb) {
++        code.CMGT(V0.D2(), Qa->D2(), Qb->D2());
++        code.ORR(Qresult->B16(), V0.B16(), V0.B16());
++        code.BSL(Qresult->B16(), Qa->B16(), Qb->B16());
++    });
+ }
+ 
+ template<>
+@@ -887,10 +889,12 @@ void EmitIR<IR::Opcode::VectorMaxU32>(oaknut::CodeGenerator& code, EmitContext&
+ 
+ template<>
+ void EmitIR<IR::Opcode::VectorMaxU64>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+-    (void)code;
+-    (void)ctx;
+-    (void)inst;
+-    ASSERT_FALSE("Unimplemented");
++    // No SMAX/UMAX/SMIN/UMIN .2d form: compare into scratch V0, then BSL.
++    EmitThreeOp(code, ctx, inst, [&](auto& Qresult, auto& Qa, auto& Qb) {
++        code.CMHI(V0.D2(), Qa->D2(), Qb->D2());
++        code.ORR(Qresult->B16(), V0.B16(), V0.B16());
++        code.BSL(Qresult->B16(), Qa->B16(), Qb->B16());
++    });
+ }
+ 
+ template<>
+@@ -910,10 +914,12 @@ void EmitIR<IR::Opcode::VectorMinS32>(oaknut::CodeGenerator& code, EmitContext&
+ 
+ template<>
+ void EmitIR<IR::Opcode::VectorMinS64>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+-    (void)code;
+-    (void)ctx;
+-    (void)inst;
+-    ASSERT_FALSE("Unimplemented");
++    // No SMAX/UMAX/SMIN/UMIN .2d form: compare into scratch V0, then BSL.
++    EmitThreeOp(code, ctx, inst, [&](auto& Qresult, auto& Qa, auto& Qb) {
++        code.CMGT(V0.D2(), Qa->D2(), Qb->D2());
++        code.ORR(Qresult->B16(), V0.B16(), V0.B16());
++        code.BSL(Qresult->B16(), Qb->B16(), Qa->B16());
++    });
+ }
+ 
+ template<>
+@@ -933,10 +939,12 @@ void EmitIR<IR::Opcode::VectorMinU32>(oaknut::CodeGenerator& code, EmitContext&
+ 
+ template<>
+ void EmitIR<IR::Opcode::VectorMinU64>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+-    (void)code;
+-    (void)ctx;
+-    (void)inst;
+-    ASSERT_FALSE("Unimplemented");
++    // No SMAX/UMAX/SMIN/UMIN .2d form: compare into scratch V0, then BSL.
++    EmitThreeOp(code, ctx, inst, [&](auto& Qresult, auto& Qa, auto& Qb) {
++        code.CMHI(V0.D2(), Qa->D2(), Qb->D2());
++        code.ORR(Qresult->B16(), V0.B16(), V0.B16());
++        code.BSL(Qresult->B16(), Qb->B16(), Qa->B16());
++    });
+ }
+ 
+ template<>
