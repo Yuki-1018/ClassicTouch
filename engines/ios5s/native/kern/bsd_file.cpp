@@ -1852,8 +1852,9 @@ void fake_root_statfs(Kernel& k, GuestStatfs& f) {
     f.f_flags = MNT_RDONLY | MNT_ROOTFS | MNT_LOCAL;
     // f_fsid must equal getattrlist FSID / stat st_dev for this mount (see
     // build_attrs): {guest_dev, 0x11}, not the host volume's fsid.
-    f.f_fsid.val[0] = (int32_t)k.vfs.guest_dev("/");
-    f.f_fsid.val[1] = 0x11;
+    { int32_t v[2] = {(int32_t)k.vfs.guest_dev("/"), 0x11}; memcpy(&f.f_fsid, v, 8); }
+    f.f_type = 0x11;   // matches getattrlist ATTR_VOL_FSTYPE
+    f.f_owner = 0;
 }
 // The data partition (/private/var) is the overlay: a writable mount with the host's free space.
 // With only the full read-only rootfs (0 bytes free), Camera refused to start ("Cannot Take
@@ -1889,8 +1890,9 @@ void fake_data_statfs(Kernel& k, GuestStatfs& f) {
     strlcpy(f.f_mntfromname, "/dev/disk0s2", sizeof f.f_mntfromname);
     strlcpy(f.f_fstypename, "hfs", sizeof f.f_fstypename);
     f.f_flags = MNT_LOCAL | MNT_NOSUID | MNT_NODEV;
-    f.f_fsid.val[0] = (int32_t)k.vfs.guest_dev("/private/var");
-    f.f_fsid.val[1] = 0x11;
+    { int32_t v[2] = {(int32_t)k.vfs.guest_dev("/private/var"), 0x11}; memcpy(&f.f_fsid, v, 8); }
+    f.f_type = 0x11;
+    f.f_owner = 0;
 }
 bool is_data_path(const std::string& g) {
     return g == "/var" || g.rfind("/var/", 0) == 0 || g == "/private/var" || g.rfind("/private/var/", 0) == 0;

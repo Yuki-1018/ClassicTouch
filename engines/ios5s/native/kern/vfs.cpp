@@ -375,14 +375,12 @@ unsigned Vfs::guest_dev(const std::string& n) const {
     // iPhone OS 1.x libc getfsent builds the root fstab entry with devname(stat("/").st_dev, S_IFBLK), so it needs
     // that match (else fs_spec is NULL: fsck -p and mount -a fail and launchd drops to single user). Only for iOS 1
     // for now; the other profiles keep the host st_dev until they are A/B-checked with it.
-    if (profile::os().version[0] == '1' && profile::os().version[1] == '.') return makedev(14, data ? 2 : 1);
-    struct stat st;
-    if (data) {
-        if (!data_dev) data_dev = stat(overlay.empty() ? "/" : overlay.c_str(), &st) == 0 ? (unsigned)st.st_dev : 2;
-        return data_dev;
-    }
-    if (!root_dev) root_dev = stat(root.c_str(), &st) == 0 ? (unsigned)st.st_dev : 1;
-    return root_dev;
+    // Always the fake disk nodes' rdev, on every profile: rootfs and overlay
+    // usually share one host volume, so host st_dev made the two guest mounts
+    // collide (same st_dev/fsid) and LaunchServices could not map FSNodes to
+    // a volume. On a real device st_dev is makedev(14, partition).
+    (void)root_dev; (void)data_dev;
+    return makedev(14, data ? 2 : 1);
 }
 
 // --- set-user-ID marks -------------------------------------------------------------------------------
