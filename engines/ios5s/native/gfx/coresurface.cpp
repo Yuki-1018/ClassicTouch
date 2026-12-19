@@ -509,8 +509,7 @@ struct CoreSurfaceClient : UserClient {
                 case 21: sel = 24; break;
                 case 22: sel = 25; break;
                 case 7: case 33: case 34:
-                    fprintf(stderr, "[fail] gfx IOCoreSurfaceRoot iOS12 selector %u unimplemented
-", sel);
+                    fprintf(stderr, "[fail] gfx IOCoreSurfaceRoot iOS12 selector %u unimplemented\n", sel);
                     return kIOReturnUnsupported;
                 default: break;
             }
