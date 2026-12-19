@@ -1728,8 +1728,8 @@ try:
   _ls2=open(_f,errors="replace").read().splitlines()
   _key=[x for x in _ls2 if any(k in x for k in ("Enumerate","complete","Error","error","MCM","scan","Scan","Gather","failed","Partial"))]
   _tail.append(_f.split("overlay/")[-1]+":"+str(len(_ls2)))
-  _tail+=_key[-4:]+_ls2[-4:]
- fields.append(("milog"," | ".join(x.strip()[:170] for x in _tail) or "none"))
+  _tail+=_key[-3:]
+ fields.append(("milog"," | ".join(x.strip()[:130] for x in _tail) or "none"))
 except Exception as _e:
  fields.append(("milog","err:"+repr(_e)[:80]))
 try:
@@ -1737,7 +1737,7 @@ try:
  fields.append(("stall",("wall=%s,cpu=%s,pct=%s,tasks=%s,threads=%s"%(_m.group(1),_m.group(2),_m.group(3),_m.group(5),_m.group(6))) if _m else "none"))
 except Exception as _e:
  fields.append(("stall","err"))
-_pri=["first_frame","stall","host_exit","sbx","cmgr_neg1","csstore","clcd_sel","swap","milog","lsctx","csapps","migfiles","sbctx","exc","crashes","hostbt","boottail","unimplctx","assertctx","bbtail","agxev","topdup","mg_ok","nonblack"]
+_pri=["first_frame","stall","host_exit","csstore","csapps","sb_term","bundleId_lines","nonblack","mg_ok","exc","milog","swap","clcd_sel","lsctx","migfiles","sbctx","crashes","hostbt","boottail","unimplctx","assertctx","bbtail","agxev","topdup"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]
