@@ -459,8 +459,7 @@ struct AccelESClient : UserClient {
                        uint32_t* nout, void* sout, size_t* soutSize) override {
         static int logged = 0;
         if (logged++ < 40)
-            fprintf(stderr, "[accel-es] sel=%u nin=%u sin=%zu in0=%llx in1=%llx noutcap=%u soutcap=%zu
-", sel, nin,
+            fprintf(stderr, "[accel-es] sel=%u nin=%u sin=%zu in0=%llx in1=%llx noutcap=%u soutcap=%zu\n", sel, nin,
                     sinSize, nin > 0 ? (unsigned long long)in[0] : 0ull, nin > 1 ? (unsigned long long)in[1] : 0ull,
                     nout ? *nout : 0, soutSize ? *soutSize : 0);
         if (nout) *nout = 0;
