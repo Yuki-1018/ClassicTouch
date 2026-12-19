@@ -1718,6 +1718,7 @@ try:
  fields.append(("csapps",str(_cnt)))
  _blob=b"".join(open(_f,"rb").read() for _f in _cs)
  fields.append(("csstr",",".join(k for k in ["/Applications/","CoreServices","SpringBoard","Setup.app","com.apple.springboard","/System/Library"] if k.encode() in _blob) or "none"))
+ fields.append(("csid",",".join(k for k in ["com.apple.Preferences","com.apple.mobilesafari","com.apple.mobilephone","com.apple.MobileSMS","com.apple.springboard","com.apple.setupapp","com.apple.calculator"] if k.encode() in _blob) or "none"))
  _mig=_gl2.glob("build/diagnose/overlay/**/*[Mm]igration*",recursive=True)
  fields.append(("migfiles"," | ".join(_mig[:6]) or "none"))
 except Exception as _e:
@@ -1730,8 +1731,8 @@ try:
   _ls2=open(_f,errors="replace").read().splitlines()
   _key=[x for x in _ls2 if any(k in x for k in ("Scanned","Enumerate","complete","MCM","Gather","Partial"))]
   _tail.append(_f.split("overlay/")[-1]+":"+str(len(_ls2)))
-  _tail+=_key[-8:]
- fields.append(("milog"," | ".join(x.strip()[:130] for x in _tail) or "none"))
+  _tail+=_key[-5:]
+ fields.append(("milog"," | ".join(x.strip()[:110] for x in _tail) or "none"))
 except Exception as _e:
  fields.append(("milog","err:"+repr(_e)[:80]))
 try:
@@ -1741,10 +1742,14 @@ except Exception as _e:
  fields.append(("stall","err"))
 try:
  import glob as _gl4
- _w=[]
+ _w=[]; _ec=0; _cnt=[]
  for _f in _gl4.glob("build/diagnose/overlay/**/mobile_installation.log*",recursive=True):
-  _w+=[x.strip()[:200] for x in open(_f,errors="replace").read().splitlines() if "<warn>" in x or "<err>" in x]
- fields.append(("miwarn"," | ".join(_w[-6:]) or "none"))
+  _all=open(_f,errors="replace").read().splitlines()
+  _w+=[x.strip()[:260] for x in _all if "<warn>" in x]
+  _ec=sum(1 for x in _all if "<err>" in x)
+  _cnt=[x.strip()[:150] for x in _all if any(k in x for k in ("Gatherer","launchServicesDictionary","entries","bundles","dict"))]
+ fields.append(("miwarn","errs=%d "%_ec+(" | ".join(_w[:3]) or "nowarn")))
+ fields.append(("micnt"," | ".join(_cnt[-4:]) or "none"))
 except Exception as _e:
  fields.append(("miwarn","err:"+repr(_e)[:80]))
 try:
@@ -1753,14 +1758,17 @@ try:
  fields.append(("sbpre"," | ".join(_pre) or "none"))
  _lsd=[_l.strip()[:180] for _l in lines if "[stderr" in _l and ("lsd" in _l or "LaunchServices" in _l)][-6:]
  fields.append(("lsderr"," | ".join(_lsd) or "none"))
+ _lk=[_l.strip()[:150] for _l in lines if "lsd" in _l and "[krpc]" not in _l and any(k in _l.lower() for k in ("seed","enumerat","register","complete","error","fail","launchservices","csstore","database"))]
+ fields.append(("lsdlog","n=%d "%len(_lk)+(" | ".join(_lk[-4:]) or "none")))
  import re as _re3
  _m=_re3.search(r"stderr (\d+).*SBApplicationInfo|SBApplicationInfo.*stderr (\d+)",lines[_si2[0]]) if _si2 else None
- _pid="122"
+ _pm=_re3.search(r"SpringBoard\[(\d+):",lines[_si2[0]]) if _si2 else None
+ _pid=_pm.group(1) if _pm else "122"
  _pl=[_l.strip()[:160] for _l in lines[max(0,_si2[0]-3000):_si2[0]] if ("pid"+_pid in _l or " "+_pid+" " in _l or "[stderr "+_pid+"]" in _l) and "Preferences/Logging" not in _l][-12:] if _si2 else []
  fields.append(("sbpid"," | ".join(_pl) or "none"))
 except Exception as _e:
  fields.append(("sbpre","err:"+repr(_e)[:80]))
-_pri=["first_frame","stall","host_exit","csstore","csapps","csstr","sb_term","nonblack","sbpid","miwarn","exc","milog"]
+_pri=["first_frame","stall","host_exit","csstore","csapps","csid","csstr","sb_term","nonblack","miwarn","micnt","lsdlog","sbpid","exc","milog"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]
