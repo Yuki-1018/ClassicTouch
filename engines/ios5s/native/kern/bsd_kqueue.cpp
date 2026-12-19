@@ -775,13 +775,19 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                     }
                     if (!err) {
                         kn->dead = false;
-                        kn->udata = c.udata;
-                        kn->qos = c.qos;
-                        kn->direct = (c.fflags & kMachRcvMsg) != 0;
-                        kn->fflags = c.fflags;
-                        kn->ext0 = c.ext0;
-                        kn->ext1 = c.ext1;
-                        kn->flags = c.flags & (EV_ONESHOT | EV_CLEAR | EV_DISPATCH | 0x0100u);
+                        // XNU: a bare EV_ENABLE/EV_DISABLE keeps the registered
+                        // attributes; only EV_ADD (re)defines direct/fflags/ext/flags.
+                        // Overwriting on enable zeroed direct/fflags (libdispatch
+                        // sends enable-only changes) and deafened workloop ports.
+                        if (c.flags & EV_ADD) {
+                            kn->udata = c.udata;
+                            kn->qos = c.qos;
+                            kn->direct = (c.fflags & kMachRcvMsg) != 0;
+                            kn->fflags = c.fflags;
+                            kn->ext0 = c.ext0;
+                            kn->ext1 = c.ext1;
+                            kn->flags = c.flags & (EV_ONESHOT | EV_CLEAR | EV_DISPATCH | 0x0100u);
+                        }
                         if (c.flags & EV_DISABLE) kn->enabled = false;
                         if (c.flags & (EV_ENABLE | EV_ADD)) { kn->enabled = !(c.flags & EV_DISABLE); kn->in_flight = false; }
                     }

@@ -44,12 +44,14 @@ void registerUserClients(std::shared_ptr<Hid> h, bool sensors, bool compass) {
     using kern::iokit::register_user_client;
     using kern::iokit::register_service;
     register_service(kTouchscreenClass, {kTouchscreenClass, "IOHIDEventService"}, props(0x0d, 0x0c, "Multitouch", true));
-    // Buttons also carries telephony page 0x0B/0x01: BRInterfaceLegacy (ButtonResolver)
-    // matches {PrimaryUsagePage=0x0B, PrimaryUsage=0x01, Built-In} via DeviceUsagePairs and
+    register_service(kButtonsClass, {kButtonsClass, "IOHIDEventService"}, props(0x0c, 0x01, "Buttons"));
+    // BRInterfaceLegacy (ButtonResolver) matches PrimaryUsagePage=0x0B/PrimaryUsage=0x01/
+    // Built-In directly (DeviceUsagePairs do not satisfy it); without a matching service
     // backboardd's BKButtonHapticsController waits forever for its ready notification.
-    register_service(kButtonsClass, {kButtonsClass, "IOHIDEventService"}, props(0x0c, 0x01, "Buttons", false, 0x0b, 0x01));
+    register_service(kTelephonyButtonsClass, {kTelephonyButtonsClass, "IOHIDEventService"}, props(0x0b, 0x01, "TelephonyButtons"));
     register_user_client(kTouchscreenClass, [h](const std::string&, uint32_t) { return makeTouchscreenClient(h); });
     register_user_client(kButtonsClass, [h](const std::string&, uint32_t) { return makeButtonsClient(h); });
+    register_user_client(kTelephonyButtonsClass, [h](const std::string&, uint32_t) { return makeButtonsClient(h); });
     if (sensors) {   // iOS 4+ (SENSORS-PLAN.md); events come from Hid::motion
         register_service(kAccelClass, {kAccelClass, "IOHIDEventService"}, props(0xff00, 3, "Accelerometer"));
         register_service(kGyroClass, {kGyroClass, "IOHIDEventService"}, props(0xff00, 9, "Gyro"));

@@ -14,6 +14,7 @@ namespace hid {
 // Service class names our factories are registered under (see README for the registry entries).
 constexpr const char* kTouchscreenClass = "CMHIDTouchscreen";
 constexpr const char* kButtonsClass = "CMHIDButtons";
+constexpr const char* kTelephonyButtonsClass = "CMHIDTelephonyButtons";  // PrimaryUsage 0x0B/0x01 (ButtonResolver)
 constexpr const char* kAccelClass = "CMHIDAccelerometer";   // PrimaryUsage 0xFF00/3 (backboardd, locationd)
 constexpr const char* kGyroClass = "CMHIDGyro";             // PrimaryUsage 0xFF00/9 (locationd)
 constexpr const char* kCompassClass = "CMHIDCompass";       // PrimaryUsage 0xFF00/10 (locationd, iOS 6)
