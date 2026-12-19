@@ -1814,7 +1814,7 @@ try:
  fields.append(("rcvtl","n=%d "%len(_tl)+(_tl[-1] if _tl else "none")))
 except Exception:
  fields.append(("rcvtl","err"))
-_pri=["first_frame","stall","host_exit","csstore","csapps","csid","csstr","sb_term","nonblack","pngs","gfxn","setup","activation","shown","bootlog_lines","bigmsg","rcvtl","lsfiles","micnt","miwarn","exc","milog"]
+_pri=["first_frame","stall","host_exit","csstore","csapps","sb_term","nonblack","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","daemons","sbctx","swap","exc","boottail"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("topdup","fails","iokit123","unimpl","mg","svcopen_u","sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]
