@@ -1075,6 +1075,7 @@ void wq_kq_loop(Kernel* k, Task* t, int wq_kqfd, int w) {
     struct timespec zero = {0, 0};
     struct timespec poll_ts = {0, 50000000};   // 50 ms
     while (!t->exiting && !t->wq_kq_stop) {
+        t->wq_kq_beats.fetch_add(1, std::memory_order_relaxed);
         // Gather all kqueues watched by this task's workq watcher: {0 -> wq_kqfd} plus any dynamic workloop kqueues.
         std::vector<std::pair<uint64_t, int>> targets;
         targets.push_back({0ull, wq_kqfd});
@@ -1095,7 +1096,10 @@ void wq_kq_loop(Kernel* k, Task* t, int wq_kqfd, int w) {
                 auto kit = g_kqs.find(kqfd);
                 if (kit == g_kqs.end()) continue;
                 Kq& kq = kit->second;
-                for (auto& kn : kq.mach) {
+                size_t nkn = kq.mach.size();
+                size_t scan0 = nkn ? t->wq_kq_scan_off % nkn : 0;
+                for (size_t ki = 0; ki < nkn; ki++) {
+                    auto& kn = kq.mach[(scan0 + ki) % nkn];
                     if (kn.dead || !kn.enabled || kn.in_flight || batch.size() >= 16) continue;
                     ipc::Entry* e = t->space.find(kn.name);
                     if (!e) continue;
@@ -1122,6 +1126,7 @@ void wq_kq_loop(Kernel* k, Task* t, int wq_kqfd, int w) {
                     if (kn.flags & (EV_ONESHOT | EV_DISPATCH)) kn.enabled = false;
                     else if (kn.direct) kn.in_flight = true;
                     batch.push_back(ev);
+                    if (batch.size() >= 16) t->wq_kq_scan_off = (scan0 + ki + 1) % (nkn ? nkn : 1);
                 }
                 for (auto& kn : kq.soft) {
                     if (!kn.enabled || !kn.pending || batch.size() >= 16) continue;

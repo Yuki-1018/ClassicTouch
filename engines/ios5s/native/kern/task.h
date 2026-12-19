@@ -178,6 +178,8 @@ struct Task {
     };
     int wq_kq_hfd = -1;
     std::atomic<bool> wq_kq_stop{false};
+    std::atomic<uint64_t> wq_kq_beats{0};  // watcher loop iterations (dump aid)
+    size_t wq_kq_scan_off = 0;             // watcher-only: mach knote scan rotation
     std::thread wq_kq_thread;
     std::deque<std::vector<WqKevEvent>> wq_kevents;  // ready kevent_qos batches (under Ipc::mu)
     ~Task();

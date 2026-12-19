@@ -1812,7 +1812,7 @@ try:
 except Exception as _e:
  fields.append(("daemons","err"))
 try:
- _ord=("backboardd","SpringBoard","installd","containermanagerd","notifyd","lsd","mediaserverd")
+ _ord=("SpringBoard","backboardd","installd","containermanagerd","notifyd","lsd","mediaserverd")
  _blocks={}; _cur=None
  for _l in lines:
   if _l.startswith("[dump] pid"):
@@ -1821,7 +1821,7 @@ try:
    elif _cur: _cur=None
   elif _cur and (_l.startswith("[dump]") or _l.startswith("[frames64]")):
    if _cur in ("SpringBoard","backboardd") and "rcv pset" in _l: continue
-   _cap=40 if _cur in ("SpringBoard","backboardd") else 3
+   _cap=40 if _cur=="SpringBoard" else 12 if _cur=="backboardd" else 3
    if len(_blocks[_cur])<_cap: _blocks[_cur].append(_l.strip()[:150])
  _dk=[_x for k in _ord for _x in _blocks.get(k,[])]
  fields.append(("dumpkey"," | ".join(_dk)[:1900] or "none"))
@@ -1855,7 +1855,7 @@ except Exception:
 try:
  _ws=[_l.strip()[:280] for _l in lines if "[wqstate]" in _l or ("[kqstate]" in _l and " q=0 " not in _l)]
  _key=[_l for _l in _ws if any(k in _l for k in ("notifyd","containermanagerd","installd","/lsd","SpringBoard","backboardd","mediaserverd"))]
- fields.append(("wqstate"," | ".join((_key or _ws)[:8])[:1200] or "none"))
+ fields.append(("wqstate"," | ".join((_key or _ws)[:6])[:900] or "none"))
 except Exception:
  fields.append(("wqstate","err"))
 try:
@@ -1887,7 +1887,13 @@ try:
  for _l in lines:
   if "[bigmsg]" in _l and "backboardd" in _l.split("dest")[-1]:
    _bb[_l.split("] ")[-1].split(" id")[0][:40]]+=1
- fields.append(("gfxctx","swapn=%d commcenter=%d bbmsg=%s "%(_swn,_cc,",".join("%s:%d"%kv for kv in _bb.most_common(3)) or "none")+(" | ".join(_comp[-3:]) or "nocompose")+" || "+(" | ".join(_sbe[-3:]) or "nosberr")))
+ import re as _re5
+ _fm=None
+ for _l in reversed(lines):
+  _fm=_re5.search(r"(\d+) frames \(",_l)
+  if _fm: break
+ _vs=[_l.strip()[:110] for _l in lines if "client armed" in _l]
+ fields.append(("gfxctx","frames=%s vsync=%s swapn=%d bbmsg=%s "%(_fm.group(1) if _fm else "?",",".join(_vs[-3:]) or "none",_swn,",".join("%s:%d"%kv for kv in _bb.most_common(3)) or "none")+(" | ".join(_comp[-2:]) or "nocompose")+" || "+(" | ".join(_sbe[-2:]) or "nosberr")))
 except Exception:
  fields.append(("gfxctx","err"))
 _pri=["first_frame","csstore","csapps","sb_term","nonblack","pngmini","wqstate","stall","host_exit","pngs","gfxn","setup","activation","bootlog_lines","gfxctx","dumpkey","msctx","surfctx","faultctx","figfile","unimplctx","sbctx","daemons","swap"]

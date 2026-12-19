@@ -608,8 +608,9 @@ void wq_dump_state_locked(Task& t) {
     if (it != g_wq_batches.end()) nb = it->second.size();
     for (auto& s : g_active_servicer) if (s.first == &t) ser++;
     if (nb || ser || t.wq_threads || t.wq_idle)
-        fprintf(stderr, "[wqstate] pid %d %s wq_threads=%d wq_idle=%d items=%zu batches=%zu servicers=%d\n",
-                t.pid, t.exe.c_str(), t.wq_threads, t.wq_idle, t.wq_items.size(), nb, ser);
+        fprintf(stderr, "[wqstate] pid %d %s wq_threads=%d wq_idle=%d items=%zu batches=%zu servicers=%d beats=%llu\n",
+                t.pid, t.exe.c_str(), t.wq_threads, t.wq_idle, t.wq_items.size(), nb, ser,
+                (unsigned long long)t.wq_kq_beats.load());
 }
 
 void wq_enqueue_workloop_kevents(Kernel& k, Task& t, uint64_t wlh_id, std::vector<Task::WqKevEvent> batch) {
