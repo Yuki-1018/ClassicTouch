@@ -14,7 +14,7 @@ namespace kern::ipc {
 
 namespace {
 constexpr uint32_t kComplex = 0x80000000u;
-constexpr uint32_t kRcvLarge = 0x4, kRcvLargeIdentity = 0x40, kRcvTimeout = 0x100;
+constexpr uint32_t kRcvLarge = 0x4, kRcvLargeIdentity = 0x8, kRcvTimeout = 0x100;
 constexpr uint32_t kSendTooLarge = 0x1000000e, kRcvInvalidData = 0x10004008;
 // xnu ipc_kmsg_max_body_space: IPC_KMSG_MAX_SPACE (64MB) * 3/4 - MAX_TRAILER_SIZE
 constexpr size_t kMaxMsg = (64u << 20) * 3 / 4 - 68;
@@ -724,6 +724,7 @@ int32_t Ipc::receive(Task& t, uint32_t addr, uint32_t option, uint32_t rcv_size,
                 t.mem->w32(addr + 12, local_name);
                 t.mem->w32(addr + 16, 0);
                 t.mem->w32(addr + 20, (uint32_t)m.id);
+                write_trailer(t, addr + 24, m, p, option);
             }
             return RCV_TOO_LARGE;
         }

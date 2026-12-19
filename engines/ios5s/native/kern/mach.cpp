@@ -393,7 +393,7 @@ void Kernel::mach_trap(int num) {
             // Guests assert "Unimplemented" on kIOReturnUnsupported from a
             // user-client trap; a zeroed success is the safer default and
             // the log keeps the missing trap visible.
-            if (static std::atomic<int> c{0}; c.fetch_add(1) < 200) fprintf(stderr, "[fail] mach [%d] iokit_user_client_trap(0x%x, index %u, 0x%x) lr=0x%08x -> ok(stub)\n",
+            if (static std::atomic<int> failc{0}; failc.fetch_add(1) < 200) fprintf(stderr, "[fail] mach [%d] iokit_user_client_trap(0x%x, index %u, 0x%x) lr=0x%08x -> ok(stub)\n",
                     t.pid, r0, c.reg(1), c.reg(2), c.reg(14));
             ret = KERN_SUCCESS;
         }
@@ -563,7 +563,7 @@ void Kernel::mach_trap(int num) {
     }
     if (ret && t.pid == 123 && num != -26 && num != -27 && num != -28 && num != -29 && num != -50 && num != -91 &&
         !(num == -31 && (uint32_t)ret == 0x10004003u))  // name returns / receive timeout are not failures
-        fprintf(stderr, "[fail] mach [%d] trap %d %s(0x%x, 0x%x, 0x%x) lr=0x%08x -> 0x%x\n", t.pid, num,
+        if (static std::atomic<int> failc2{0}; failc2.fetch_add(1) < 200) fprintf(stderr, "[fail] mach [%d] trap %d %s(0x%x, 0x%x, 0x%x) lr=0x%08x -> 0x%x\n", t.pid, num,
                 table.trap_names.count(num) ? table.trap_names.at(num) : "?", r0, c.reg(1), c.reg(2), c.reg(14), (uint32_t)ret);
     if (trace && num != -31 && num != -32) fprintf(stderr, "[mach] t%llu trap %d = 0x%x\n", (unsigned long long)thread().tid, num, ret);
     c.set_reg(0, (uint32_t)ret);
