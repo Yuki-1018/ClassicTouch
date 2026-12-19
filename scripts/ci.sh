@@ -1610,9 +1610,8 @@ try:
  del _cd
 except Exception as _e: _mg8.append("err:"+repr(_e)[:80])
 fields.append(('mg8',' | '.join(_mg8)[:1800] or 'none'))
-# run #173: GetDisplaySize impl correct (run #172); scale field is
-# remaining suspect. Dump MG screen-params head 0x1e924-0x1ea24 words
-# to identify the two DT keys read via 0x215c8.
+# run #174: DT keys are CFStrings at VA 0x2fb2a968/0x2fb2a988
+# (run #173). Dump their qwords and cstring targets.
 _mg9=[]
 try:
  import glob as _g9, struct as _st10
@@ -1641,8 +1640,15 @@ try:
   _pp+=_cs
  _tva,_tfo,_tfs=_tx
  _words=_st10.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
- _lo=(0x1e924-(_tva-_base))//4
- _mg9.append("mghead:"+"".join("%08x"%x for x in _words[_lo:_lo+64]))
+ for _kva in (0x2fb2a968,0x2fb2a988):
+  _ko=_off9(_kva)
+  _q=_st10.unpack_from("<4Q",_cd,_ko)
+  _mg9.append("key%x:"%_kva+" ".join("%x"%x for x in _q))
+  for _ptr in _q:
+   _po=_off9(_ptr & 0x7fffffffffff)
+   if _po:
+    _e=_cd.find(b"\0",_po)
+    if 0<_e-_po<80: _mg9.append("str:"+repr(_cd[_po:_e]))
  del _cd
 except Exception as _e: _mg9.append("err:"+repr(_e)[:120])
 fields.append(('mg9',' | '.join(_mg9)[:3000] or 'none'))
