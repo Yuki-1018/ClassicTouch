@@ -353,7 +353,7 @@ Ret sys_kevent_impl(Kernel& k, uint32_t* a, bool k64) {
 #endif
         if (out.size() < max) { out.push_back(ev); return true; }
         if (err) fatal = err;
-        return err == 0 || submit;  // kernreturn changelist: no error channel, one ENOENT must not abort the rest
+        return err == 0;
     };
     // Changes.
     for (uint32_t i = 0; i < a[2] && !fatal; i++) {
@@ -694,7 +694,7 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
 #endif
         if (out.size() < max) { out.push_back(ev); return true; }
         if (err) fatal = err;
-        return err == 0;
+        return err == 0 || submit;  // kernreturn changelist: no error channel, one ENOENT must not abort the rest
     };
     for (uint32_t i = 0; i < nchanges && (!fatal || submit); i++) {
         GKevent c;
