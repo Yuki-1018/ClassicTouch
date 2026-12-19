@@ -1753,9 +1753,14 @@ try:
  fields.append(("sbpre"," | ".join(_pre) or "none"))
  _lsd=[_l.strip()[:180] for _l in lines if "[stderr" in _l and ("lsd" in _l or "LaunchServices" in _l)][-6:]
  fields.append(("lsderr"," | ".join(_lsd) or "none"))
+ import re as _re3
+ _m=_re3.search(r"stderr (\d+).*SBApplicationInfo|SBApplicationInfo.*stderr (\d+)",lines[_si2[0]]) if _si2 else None
+ _pid="122"
+ _pl=[_l.strip()[:160] for _l in lines[max(0,_si2[0]-3000):_si2[0]] if ("pid"+_pid in _l or " "+_pid+" " in _l or "[stderr "+_pid+"]" in _l) and "Preferences/Logging" not in _l][-12:] if _si2 else []
+ fields.append(("sbpid"," | ".join(_pl) or "none"))
 except Exception as _e:
  fields.append(("sbpre","err:"+repr(_e)[:80]))
-_pri=["first_frame","stall","host_exit","csstore","csapps","csstr","sb_term","nonblack","miwarn","sbpre","lsderr","exc","milog"]
+_pri=["first_frame","stall","host_exit","csstore","csapps","csstr","sb_term","nonblack","sbpid","miwarn","exc","milog"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]
