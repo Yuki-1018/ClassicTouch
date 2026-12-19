@@ -310,7 +310,7 @@ PYEOF
         --root "$ROOT/build/diagnose-pkg/rootfs" \
         --devicetree "$ROOT/build/diagnose-pkg/DeviceTree.bin" \
         --overlay "$ROOT/build/diagnose/overlay" \
-        --headless --gl on --seconds "${DIAGNOSE_SECONDS:-240}" \
+        --headless --gl on --seconds "${DIAGNOSE_SECONDS:-360}" \
         --png-dir "$ROOT/build/diagnose/png" --png-every 30 \
         /sbin/launchd > build/diagnose/boot.log 2>&1
     echo "$?" > build/diagnose/exit.txt; echo "ios-user exit=$(cat build/diagnose/exit.txt)"
