@@ -1739,7 +1739,23 @@ try:
  fields.append(("stall",("wall=%s,cpu=%s,pct=%s,tasks=%s,threads=%s"%(_m.group(1),_m.group(2),_m.group(3),_m.group(5),_m.group(6))) if _m else "none"))
 except Exception as _e:
  fields.append(("stall","err"))
-_pri=["first_frame","stall","host_exit","csstore","csapps","csstr","sb_term","bundleId_lines","nonblack","mg_ok","exc","milog","swap","clcd_sel","lsctx","migfiles","sbctx","crashes","hostbt","boottail","unimplctx","assertctx","bbtail","agxev","topdup"]
+try:
+ import glob as _gl4
+ _w=[]
+ for _f in _gl4.glob("build/diagnose/overlay/**/mobile_installation.log*",recursive=True):
+  _w+=[x.strip()[:200] for x in open(_f,errors="replace").read().splitlines() if "<warn>" in x or "<err>" in x]
+ fields.append(("miwarn"," | ".join(_w[-6:]) or "none"))
+except Exception as _e:
+ fields.append(("miwarn","err:"+repr(_e)[:80]))
+try:
+ _si2=[_i for _i,_l in enumerate(lines) if "SBApplicationInfo" in _l]
+ _pre=[_l.strip()[:180] for _l in lines[max(0,_si2[0]-400):_si2[0]] if "[stderr" in _l and "Preferences/Logging" not in _l][-10:] if _si2 else []
+ fields.append(("sbpre"," | ".join(_pre) or "none"))
+ _lsd=[_l.strip()[:180] for _l in lines if "[stderr" in _l and ("lsd" in _l or "LaunchServices" in _l)][-6:]
+ fields.append(("lsderr"," | ".join(_lsd) or "none"))
+except Exception as _e:
+ fields.append(("sbpre","err:"+repr(_e)[:80]))
+_pri=["first_frame","stall","host_exit","csstore","csapps","csstr","sb_term","nonblack","miwarn","sbpre","lsderr","exc","milog"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]
