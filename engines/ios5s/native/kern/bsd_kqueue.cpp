@@ -353,7 +353,7 @@ Ret sys_kevent_impl(Kernel& k, uint32_t* a, bool k64) {
 #endif
         if (out.size() < max) { out.push_back(ev); return true; }
         if (err) fatal = err;
-        return err == 0;
+        return err == 0 || submit;  // kernreturn changelist: no error channel, one ENOENT must not abort the rest
     };
     // Changes.
     for (uint32_t i = 0; i < a[2] && !fatal; i++) {
@@ -681,7 +681,7 @@ void arm_ipc_enqueue(Kernel& k) {
 
 int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_t nchanges,
                                   std::vector<GKevent>& out, uint32_t max, bool err_events, int32_t& fatal,
-                                  uint64_t wlh_id = 0) {
+                                  uint64_t wlh_id = 0, bool submit = false) {
     auto make_err = [](const GKevent& c, int32_t err) {
         GKevent r = c;
         r.flags = (uint16_t)(c.flags | EV_ERROR);
@@ -696,7 +696,7 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
         if (err) fatal = err;
         return err == 0;
     };
-    for (uint32_t i = 0; i < nchanges && !fatal; i++) {
+    for (uint32_t i = 0; i < nchanges && (!fatal || submit); i++) {
         GKevent c;
         if (!kev_read_qos(k, ch_addr, i, c)) { fatal = EFAULT; return -1; }
         if (k.trace) {
@@ -746,23 +746,44 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                         if (!found_other && !vanish_ok && !port_gone && !(c.flags & EV_ADD)) err = ENOENT;
                     }
                 } else {
-                    if (it == v.end()) {
+                    // Pure EV_ENABLE/EV_DISABLE routed to a kqueue that does not hold the
+                    // knote (wlh routing is our guess): find it in the owner's other
+                    // kqueues, mirroring the EV_DELETE fallback above. Otherwise an
+                    // EV_DISPATCH knote stays disabled forever and its port goes deaf
+                    // (backboardd watchdog q=2698, notifyd q=35).
+                    MachKnote* kn = (it != v.end()) ? &*it : nullptr;
+                    if (!kn && !(c.flags & EV_ADD)) {
+                        for (auto& [ofd, okq] : g_kqs) {
+                            if (ofd == kqfd || okq.owner != &k.task()) continue;
+                            for (auto& n : okq.mach)
+                                if (n.name == c.ident && (!udata_spec || n.udata == c.udata)) { kn = &n; break; }
+                            if (kn) break;
+                        }
+                        if (kn) {
+                            static std::atomic<int> xkq_log{0};
+                            if (xkq_log.fetch_add(1) < 32)
+                                fprintf(stderr, "[kq-enable-xkq] pid %d %s ident 0x%llx flags 0x%x routed fd=%d wlh=0x%llx\n",
+                                        k.task().pid, k.task().exe.c_str(), (unsigned long long)c.ident, c.flags, kqfd,
+                                        (unsigned long long)wlh_id);
+                        }
+                    }
+                    if (!kn) {
                         if (!(c.flags & EV_ADD)) err = ENOENT;
-                        else { v.push_back(MachKnote{(uint32_t)c.ident, c.flags, c.fflags, c.udata, true}); it = v.end() - 1; }
-                    } else if (it->dead && !(c.flags & EV_ADD)) {
+                        else { v.push_back(MachKnote{(uint32_t)c.ident, c.flags, c.fflags, c.udata, true}); kn = &v.back(); }
+                    } else if (kn->dead && !(c.flags & EV_ADD)) {
                         err = ENOENT;
                     }
                     if (!err) {
-                        it->dead = false;
-                        it->udata = c.udata;
-                        it->qos = c.qos;
-                        it->direct = (c.fflags & kMachRcvMsg) != 0;
-                        it->fflags = c.fflags;
-                        it->ext0 = c.ext0;
-                        it->ext1 = c.ext1;
-                        it->flags = c.flags & (EV_ONESHOT | EV_CLEAR | EV_DISPATCH | 0x0100u);
-                        if (c.flags & EV_DISABLE) it->enabled = false;
-                        if (c.flags & (EV_ENABLE | EV_ADD)) { it->enabled = !(c.flags & EV_DISABLE); it->in_flight = false; }
+                        kn->dead = false;
+                        kn->udata = c.udata;
+                        kn->qos = c.qos;
+                        kn->direct = (c.fflags & kMachRcvMsg) != 0;
+                        kn->fflags = c.fflags;
+                        kn->ext0 = c.ext0;
+                        kn->ext1 = c.ext1;
+                        kn->flags = c.flags & (EV_ONESHOT | EV_CLEAR | EV_DISPATCH | 0x0100u);
+                        if (c.flags & EV_DISABLE) kn->enabled = false;
+                        if (c.flags & (EV_ENABLE | EV_ADD)) { kn->enabled = !(c.flags & EV_DISABLE); kn->in_flight = false; }
                     }
                 }
             }
@@ -1490,10 +1511,16 @@ Ret sys_kqueue_workloop_ctl(Kernel& k, const uint32_t* a) {
 int kq_submit_id_changes(Kernel& k, uint64_t wlh_id, uint32_t ch_addr, uint32_t nchanges) {
     if (!ch_addr || !nchanges) return 0;
     int kqfd = wlh_id ? ensure_id_kq(k, k.task(), wlh_id, false) : k.task().wq_kq_hfd;
-    if (kqfd < 0) return 0;
+    if (kqfd < 0) {
+        static std::atomic<int> drop_log{0};
+        if (drop_log.fetch_add(1) < 32)
+            fprintf(stderr, "[kq-submit-drop] pid %d %s wlh=0x%llx nchanges=%u no id kqueue\n",
+                    k.task().pid, k.task().exe.c_str(), (unsigned long long)wlh_id, nchanges);
+        return 0;
+    }
     std::vector<GKevent> out;
     int32_t fatal = 0;
-    apply_qos_changes_locked_none(k, kqfd, ch_addr, nchanges, out, 0, true, fatal, wlh_id);
+    apply_qos_changes_locked_none(k, kqfd, ch_addr, nchanges, out, 0, true, fatal, wlh_id, true);
     return fatal;
 }
 

@@ -1855,7 +1855,9 @@ except Exception:
 try:
  _ws=[_l.strip()[:280] for _l in lines if "[wqstate]" in _l or ("[kqstate]" in _l and " q=0 " not in _l)]
  _key=[_l for _l in _ws if any(k in _l for k in ("notifyd","containermanagerd","installd","/lsd","SpringBoard","backboardd","mediaserverd"))]
- fields.append(("wqstate"," | ".join((_key or _ws)[:6])[:900] or "none"))
+ _xk=sum(1 for _l in lines if "kq-enable-xkq" in _l or "kq-submit-drop" in _l)
+ _br=sum(1 for _l in lines if "BRController ready" in _l or "ButtonResolver" in _l)
+ fields.append(("wqstate","xkq=%d brready=%d "%(_xk,_br)+" | ".join((_key or _ws)[:6])[:900] or "none"))
 except Exception:
  fields.append(("wqstate","err"))
 try:

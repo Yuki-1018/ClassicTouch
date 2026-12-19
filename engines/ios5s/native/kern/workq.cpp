@@ -175,6 +175,7 @@ bool enter_kevents(Kernel& k, Task& t, cpu::Cpu& c, const Thread& th, uint32_t e
     for (size_t ei = 0; ei < batch.size(); ei++) {
         auto& ev = batch[ei];
         if (ev.filter == -8 && !kq_mach_knote_alive(t, wlh_id, (uint32_t)ev.ident, ev.udata)) {
+            kq_rearm_mach_id(t, wlh_id, (uint32_t)ev.ident, ev.udata);
             continue;
         }
         if (ev.direct_mach) {
@@ -189,7 +190,7 @@ bool enter_kevents(Kernel& k, Task& t, cpu::Cpu& c, const Thread& th, uint32_t e
                     // Remaining events were already disabled/in-flight when the batch was
                     // built; rearm them so they are redelivered instead of lost.
                     for (size_t j = ei; j < batch.size(); j++)
-                        if (batch[j].filter == -8 && batch[j].direct_mach)
+                        if (batch[j].filter == -8)
                             kq_rearm_mach_id(t, wlh_id, (uint32_t)batch[j].ident, batch[j].udata);
                     break;
                 }

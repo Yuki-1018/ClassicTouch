@@ -10,7 +10,8 @@ namespace hid {
 
 // Registry properties per CONTRACTS.md section 2. IOHIDEventSystem matches
 // {IOProviderClass=IOService, IOPropertyMatch={HIDServiceSupport=true}}; the class only picks our factory.
-static std::string props(int page, int usage, const char* product, bool display = false) {
+static std::string props(int page, int usage, const char* product, bool display = false,
+                         int page2 = -1, int usage2 = -1) {
     auto num = [](int v) { return "<integer size=\"32\">" + std::to_string(v) + "</integer>"; };
     std::string x = "<dict>";
     x += "<key>HIDServiceSupport</key><true/>";
@@ -19,7 +20,10 @@ static std::string props(int page, int usage, const char* product, bool display 
     x += "<key>PrimaryUsagePage</key>" + num(page);
     x += "<key>PrimaryUsage</key>" + num(usage);
     x += "<key>DeviceUsagePairs</key><array><dict><key>DeviceUsagePage</key>" + num(page) +
-         "<key>DeviceUsage</key>" + num(usage) + "</dict></array>";
+         "<key>DeviceUsage</key>" + num(usage) + "</dict>";
+    if (page2 >= 0)
+        x += "<dict><key>DeviceUsagePage</key>" + num(page2) + "<key>DeviceUsage</key>" + num(usage2) + "</dict>";
+    x += "</array>";
     x += "<key>Transport</key><string>SPI</string>";
     x += "<key>Manufacturer</key><string>Apple</string>";
     x += std::string("<key>Product</key><string>") + product + "</string>";
@@ -40,7 +44,10 @@ void registerUserClients(std::shared_ptr<Hid> h, bool sensors, bool compass) {
     using kern::iokit::register_user_client;
     using kern::iokit::register_service;
     register_service(kTouchscreenClass, {kTouchscreenClass, "IOHIDEventService"}, props(0x0d, 0x0c, "Multitouch", true));
-    register_service(kButtonsClass, {kButtonsClass, "IOHIDEventService"}, props(0x0c, 0x01, "Buttons"));
+    // Buttons also carries telephony page 0x0B/0x01: BRInterfaceLegacy (ButtonResolver)
+    // matches {PrimaryUsagePage=0x0B, PrimaryUsage=0x01, Built-In} via DeviceUsagePairs and
+    // backboardd's BKButtonHapticsController waits forever for its ready notification.
+    register_service(kButtonsClass, {kButtonsClass, "IOHIDEventService"}, props(0x0c, 0x01, "Buttons", false, 0x0b, 0x01));
     register_user_client(kTouchscreenClass, [h](const std::string&, uint32_t) { return makeTouchscreenClient(h); });
     register_user_client(kButtonsClass, [h](const std::string&, uint32_t) { return makeButtonsClient(h); });
     if (sensors) {   // iOS 4+ (SENSORS-PLAN.md); events come from Hid::motion
