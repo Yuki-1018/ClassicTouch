@@ -1853,7 +1853,7 @@ try:
 except Exception:
  fields.append(("rcvtl","err"))
 try:
- _ws=[_l.strip()[:280] for _l in lines if "[wqstate]" in _l or "[kqstate]" in _l]
+ _ws=[_l.strip()[:280] for _l in lines if "[wqstate]" in _l or ("[kqstate]" in _l and " q=0 " not in _l)]
  _key=[_l for _l in _ws if any(k in _l for k in ("notifyd","containermanagerd","installd","/lsd","SpringBoard","backboardd","mediaserverd"))]
  fields.append(("wqstate"," | ".join((_key or _ws)[:8])[:1200] or "none"))
 except Exception:
@@ -1882,7 +1882,12 @@ try:
  _comp=[_l.strip()[:130] for _l in lines if "composed:" in _l or "direct present" in _l or "[gfx] layer" in _l]
  _sbe=[_l.strip()[:150] for _l in lines if "[stderr" in _l and "SpringBoard" in _l]
  _cc=sum(1 for _l in lines if "CommCenter" in _l)
- fields.append(("gfxctx","swapn=%d commcenter=%d "%(_swn,_cc)+(" | ".join(_comp[-3:]) or "nocompose")+" || "+(" | ".join(_sbe[-4:]) or "nosberr")))
+ from collections import Counter as _C2
+ _bb=_C2()
+ for _l in lines:
+  if "[bigmsg]" in _l and "backboardd" in _l.split("dest")[-1]:
+   _bb[_l.split("] ")[-1].split(" id")[0][:40]]+=1
+ fields.append(("gfxctx","swapn=%d commcenter=%d bbmsg=%s "%(_swn,_cc,",".join("%s:%d"%kv for kv in _bb.most_common(3)) or "none")+(" | ".join(_comp[-3:]) or "nocompose")+" || "+(" | ".join(_sbe[-3:]) or "nosberr")))
 except Exception:
  fields.append(("gfxctx","err"))
 _pri=["first_frame","csstore","csapps","sb_term","nonblack","pngmini","wqstate","stall","host_exit","pngs","gfxn","setup","activation","bootlog_lines","gfxctx","dumpkey","msctx","surfctx","faultctx","figfile","unimplctx","sbctx","daemons","swap"]
