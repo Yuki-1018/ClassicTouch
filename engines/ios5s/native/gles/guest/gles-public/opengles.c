@@ -1458,6 +1458,7 @@ static int fe_sgx_driver(const char **base, unsigned long *size)
         "/System/Library/Extensions/IMGSGX543RC2GLDriver.bundle/IMGSGX543RC2GLDriver",
         "/System/Library/Extensions/IMGSGX543GLDriver.bundle/IMGSGX543GLDriver",
         "/System/Library/Extensions/IMGSGX554GLDriver.bundle/IMGSGX554GLDriver",
+        "/System/Library/Extensions/AGXGLDriver.bundle/AGXGLDriver",
     };
     unsigned i;
     for (i = 0; i < sizeof paths / sizeof paths[0]; i++) {
@@ -1736,6 +1737,7 @@ NSString *const kEAGLColorFormatRGBA_XR10_64BPP = @"EAGLColorFormatRGBA_XR10_64B
 
 NSString *const kEAGLContextPropertySharedWithCompute = @"EAGLContextPropertySharedWithCompute";
 NSString *const kEAGLContextPropertyVisibleInDebugTools = @"EAGLContextPropertyVisibleInDebugTools";
+NSString *const kEAGLContextPropertyClientLabel = @"EAGLContextPropertyClientLabel";
 
 __attribute__((visibility("default")))
 @interface EAGLSharegroup : NSObject { @public void *_private; NSUInteger _api; }
@@ -1779,11 +1781,14 @@ __attribute__((visibility("default")))
 - (id)initWithAPI:(NSUInteger)api sharegroup:(EAGLSharegroup *)sharegroup
 {
     if (!(self = [super init])) return 0;
-    if ((api != 1 && !(api == 2 && fe_es2())) || !(_private = calloc(1, sizeof *_private))) { [self release]; return 0; }
+    /* iOS 12 QuartzCore requires API 3 (ES3) and rejects API 2; the host
+     * bridge implements ES2, so accept 3 and create the guest GC as 2
+     * while -API reports the requested 3. */
+    if ((api != 1 && !((api == 2 || api == 3) && fe_es2())) || !(_private = calloc(1, sizeof *_private))) { [self release]; return 0; }
     _private->api = api;
     _private->sharegroup = sharegroup ? [sharegroup retain] : [[EAGLSharegroup alloc] initWithAPI:api];
     if (!_private->sharegroup ||
-        !(_private->gc = fe_new_gc(_private->sharegroup->_private, 0, api))) {
+        !(_private->gc = fe_new_gc(_private->sharegroup->_private, 0, api == 3 ? 2 : api))) {
         [self release];
         return 0;
     }
