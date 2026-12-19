@@ -1820,6 +1820,7 @@ try:
    if _cur and _cur not in _blocks: _blocks[_cur]=[_l.strip()[:90]]
    elif _cur: _cur=None
   elif _cur and (_l.startswith("[dump]") or _l.startswith("[frames64]")):
+   if _cur in ("SpringBoard","backboardd") and "rcv pset" in _l: continue
    _cap=40 if _cur in ("SpringBoard","backboardd") else 3
    if len(_blocks[_cur])<_cap: _blocks[_cur].append(_l.strip()[:150])
  _dk=[_x for k in _ord for _x in _blocks.get(k,[])]
@@ -1852,9 +1853,9 @@ try:
 except Exception:
  fields.append(("rcvtl","err"))
 try:
- _ws=[_l.strip()[:160] for _l in lines if "[wqstate]" in _l or "[kqstate]" in _l]
+ _ws=[_l.strip()[:280] for _l in lines if "[wqstate]" in _l or "[kqstate]" in _l]
  _key=[_l for _l in _ws if any(k in _l for k in ("notifyd","containermanagerd","installd","/lsd","SpringBoard","backboardd","mediaserverd"))]
- fields.append(("wqstate"," | ".join((_key or _ws)[:8])[:900] or "none"))
+ fields.append(("wqstate"," | ".join((_key or _ws)[:8])[:1200] or "none"))
 except Exception:
  fields.append(("wqstate","err"))
 try:
