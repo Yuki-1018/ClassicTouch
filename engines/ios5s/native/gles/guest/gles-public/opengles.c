@@ -1905,7 +1905,7 @@ __attribute__((visibility("default")))
                     plane:(NSUInteger)plane
 {
     return [self texImageIOSurface:surface target:target internalFormat:ifmt width:width height:height
-                            format:format type:type plane:plane invert:NO];
+                            format:format type:type plane:plane invert:0];
 }
 - (void)setBlockFence:(void (^)(void))block onQueue:(void *)queue
 {
