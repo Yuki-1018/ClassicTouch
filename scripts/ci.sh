@@ -1705,6 +1705,8 @@ try:
  fields.append(("sbctx"," | ".join(_sc) or "none"))
  _ms=[_l.strip()[:170] for _l in lines if "mediaserverd" in _l and ("signal" in _l or "exception" in _l.lower() or "assert" in _l.lower() or "abort" in _l.lower() or "crash" in _l.lower() or "stderr" in _l)]
  fields.append(("msctx"," | ".join(_ms[-6:]) or "none"))
+ _cv=[_l.strip()[:170] for _l in lines if "CoreVideo" in _l or "CVPixelBuffer" in _l or "CVDisplayLink" in _l]
+ fields.append(("cvctx","n=%d "%len(_cv)+(" | ".join(_cv[-4:]) or "none")))
  _sb=[_l.strip()[:150] for _l in lines if ("[122]" in _l or "stderr 122" in _l) and "Preferences/Logging" not in _l]
  fields.append(("sbtail"," | ".join(_sb[-8:]) or "none"))
 except Exception as _e:
@@ -1784,14 +1786,16 @@ try:
 except Exception as _e:
  fields.append(("daemons","err"))
 try:
- _dk=[]; _keep=False
+ _ord=("SpringBoard","installd","containermanagerd","notifyd","lsd","nanoregistryd","mediaserverd","backboardd","tccd")
+ _blocks={}; _cur=None
  for _l in lines:
   if _l.startswith("[dump] pid"):
-   _keep=any(k in _l for k in ("lsd","installd","SpringBoard","containermanagerd","notifyd","mediaserverd","backboardd","tccd"))
-   if _keep: _dk.append(_l.strip()[:110])
-  elif _keep and (_l.startswith("[dump]") or _l.startswith("[frames64]")):
-   _dk.append(_l.strip()[:170])
- fields.append(("dumpkey"," | ".join(_dk[:20])[:2000] or "none"))
+   _cur=next((k for k in _ord if k in _l),None)
+   if _cur: _blocks[_cur]=[_l.strip()[:110]]
+  elif _cur and (_l.startswith("[dump]") or _l.startswith("[frames64]")):
+   if len(_blocks[_cur])<5: _blocks[_cur].append(_l.strip()[:170])
+ _dk=[_x for k in _ord for _x in _blocks.get(k,[])]
+ fields.append(("dumpkey"," | ".join(_dk)[:2400] or "none"))
 except Exception as _e:
  fields.append(("dumpkey","err"))
 try:
@@ -1819,7 +1823,7 @@ try:
  fields.append(("rcvtl","n=%d "%len(_tl)+(_tl[-1] if _tl else "none")))
 except Exception:
  fields.append(("rcvtl","err"))
-_pri=["first_frame","stall","host_exit","csstore","csapps","sb_term","nonblack","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","unimplctx","sbctx","msctx","sbtail","daemons","swap","exc","boottail"]
+_pri=["first_frame","stall","host_exit","csstore","csapps","sb_term","nonblack","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","unimplctx","sbctx","msctx","cvctx","sbtail","daemons","swap","exc","boottail"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("topdup","fails","iokit123","unimpl","mg","svcopen_u","sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]

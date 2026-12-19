@@ -85,7 +85,9 @@ static void seed_ios12_lightweight(const std::string& overlay) {
                 "com.apple.mobiletimerd",
                 "com.apple.mobilewatchdog",
                 "com.apple.mtmergeprops",
-                "com.apple.nanoregistryd",
+                // com.apple.nanoregistryd NOT pruned: SpringBoard main thread sync-XPCs
+                // NanoRegistry/NanoPreferencesSync/DND during init and hangs forever
+                // (mach -36, run #226) when the daemon is disabled.
                 "com.apple.navd",
                 "com.apple.nehelper",
                 "com.apple.parsecd",
