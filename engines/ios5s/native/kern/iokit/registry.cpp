@@ -1629,11 +1629,13 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         std::vector<uint8_t> b(x.begin(), x.end());
         b.push_back(0);
         uint32_t n = (uint32_t)b.size();
-        // MIG reply layout: descriptors, NDR, RetCode, then out counts.
-        // Omitting RetCode made the count (e.g. 37 for the alignment XML)
-        // read as a kern_return_t error, so IOKitLib discarded every OOL
-        // property and QuartzCore saw no CFNumber (run #62 root cause).
-        Reply r(m); r.ool(std::move(b)); r.ndr(); r.u32(0); r.u32(n);
+        // IOKit OOL complex reply is exactly 56 bytes: header 24 + body 4
+        // + OOL64 descriptor 16 + NDR 8 + count 4, with no RetCode word.
+        // The extra RetCode added in run #62 made it 60 bytes; the guest
+        // MIG stub checks the reply size exactly and discards every OOL
+        // property (MIG_REPLY_MISMATCH), so display-scale read as NULL
+        // and MainScreenScale stayed 0.
+        Reply r(m); r.ool(std::move(b)); r.ndr(); r.u32(n);
         rep = r.build();
     };
     auto plane_children = [&](Entry* e, const std::string& plane) {
@@ -2098,7 +2100,6 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         } else {
             r.port(send(new_iter(std::move(found))));
         }
-        r.ndr(); r.u32(0);
         rep = r.build();
         break;
     }
