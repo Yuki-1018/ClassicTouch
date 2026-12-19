@@ -385,7 +385,7 @@ fields.append(('sigctx', ' || '.join(sigctx) or 'none'))
 exc = [re.sub(r"\s+", "_", l.strip())[:280] for l in lines
        if ("[stderr 122]" in l or "[stderr 123]" in l or "[asl" in l or "exception" in l.lower() or "reason" in l.lower()) and len(l.strip()) > 14 and ('reason' in l.lower() or 'Terminating' in l)][:4]
 fr = [re.sub(r'\s+', '_', l.strip())[:220] for l in lines if '[frames64]' in l][:2]
-fields.append(('exc', ' | '.join(exc[:2]) or 'none'))
+fields.append(('exc', ' | '.join(x[:460] for x in exc[:2]) or 'none'))
 fields.append(('frames', ' | '.join(fr) or 'none'))
 # run #73: exc reason absent from stderr; frimg shows dispatch->main exe.
 # Capture last pid123 lines before first death to see what it was doing.
@@ -1698,7 +1698,7 @@ fields.append(("host_exit",_ex))
 _hi=[_i for _i,_l in enumerate(lines) if "[host] fatal" in _l]
 fields.append(("hostbt"," | ".join(_l.strip()[:220] for _l in lines[_hi[0]+1:_hi[0]+15]) if _hi else "none"))
 fields.append(("boottail"," | ".join(_l.strip()[:130] for _l in lines[-6:]) or "none"))
-_pri=["first_frame","host_exit","sbx","cmgr_neg1","csstore","clcd_sel","swap","crashes","hostbt","boottail","unimplctx","assertctx","bbtail","agxev","topdup","exc","mg_ok","nonblack"]
+_pri=["first_frame","host_exit","sbx","cmgr_neg1","csstore","clcd_sel","swap","exc","crashes","hostbt","boottail","unimplctx","assertctx","bbtail","agxev","topdup","mg_ok","nonblack"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]
