@@ -6,6 +6,7 @@
 #include <string>
 
 #include "gfx.h"
+#include "profile/profile.h"
 
 // GL bridge (native/gles): a written surface makes bound surface textures compare their memory
 // again. Weak: absent when the core is built without the bridge (IOS_USER_GLES=OFF).
@@ -481,6 +482,39 @@ struct CoreSurfaceClient : UserClient {
         if (g->cfg.trace) fprintf(stderr, "[gfx] IOCoreSurfaceRoot sel %u nIn=%u st=%zu outcap=%zu\n", sel, nIn, stInSize, outCap);
         if (stOutSize) *stOutSize = 0;
         const uint8_t* in = (const uint8_t*)stIn;
+        // iOS 12 IOSurface selector table (dyld cache _iosConnectInitialize etc.):
+        // 13 = limits/version query (24B out, u16 version@0x16 must be 1) at connect
+        // time; without it the guest closes the connection and every IOSurfaceCreate
+        // returns NULL before reaching us (mediaserverd HDR CVPixelBufferCreate crash).
+        if (profile::ios12plus()) {
+            if (sel == 13 && stInSize == 0) {
+                if (!stOut || outCap < 24) return kIOReturnBadArgument;
+                uint32_t lim[6] = {31, 31, 0x7fffffff, 0x7fffffff, 0x7fffffff, 0x00010000};
+                memcpy(stOut, lim, 24); *stOutSize = 24;
+                return kIOReturnSuccess;
+            }
+            // Remap iOS12 selectors onto the existing implementations below:
+            // Lookup4 SetYCbCr5 WrapImage6 WrapMem7 SetValue9 CopyAll10 Remove11
+            // BindAccel12 IncUse14 DecUse15 SetTiled21 IsTiled22
+            switch (sel) {
+                case 4: sel = 6; break;
+                case 5: sel = 7; break;
+                case 6: sel = 8; break;
+                case 9: sel = 11; break;
+                case 10: sel = 12; break;
+                case 11: sel = 13; break;
+                case 12: sel = 7; break;
+                case 14: sel = 17; break;
+                case 15: sel = 18; break;
+                case 21: sel = 24; break;
+                case 22: sel = 25; break;
+                case 7: case 33: case 34:
+                    fprintf(stderr, "[fail] gfx IOCoreSurfaceRoot iOS12 selector %u unimplemented
+", sel);
+                    return kIOReturnUnsupported;
+                default: break;
+            }
+        }
         switch (sel) {
             case 0: {  // create(XML)
                 if (boundId && (!stIn || !stInSize)) {   // port client: no input = info of the surface it was opened for
