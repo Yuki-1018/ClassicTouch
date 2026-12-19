@@ -343,7 +343,7 @@ fields = [
  ('datamigrator', cnt(r'datamigrator|data migrat')),
  ('lsd_enum', cnt(r'enumerate installed apps complete')),
  ('installd', cnt(r'installd')),
- ('assertion', cnt(r'assertion')),
+ ('assertion', cnt(r'assertion failed|Assertion failed')),
  ('panic', cnt(r'panic')),
  ('pngs', len(pngs)),
  ('csstore', ','.join(cs) if cs else 'none'),
@@ -1621,7 +1621,44 @@ try:
 except Exception as _e: _mg9.append("err:"+repr(_e)[:120])
 fields.append(('mg9',' | '.join(_mg9)[:3000] or 'none'))
 # run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
-_pri=["first_frame","mg9","exc"]
+# run #181: minimal DIAG. MG scale direct, swap counts, crashes, not-found.
+try:
+ import plistlib as _pl, struct as _st, zlib as _zl
+ from collections import Counter as _C
+ _mgp="build/diagnose/overlay/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.mobilegestaltcache/Library/Caches/com.apple.MobileGestalt.plist"
+ _ce=_pl.load(open(_mgp,"rb")).get("CacheExtra",{}) if os.path.exists(_mgp) else {}
+ _raw=_ce.get("oBbtJ8x+s1q0OkaiocPuog",b"")
+ _mgs=("w=%d,h=%d,p=%d,sc=%.1f,rot=%.1f,cls=%d"%_st.unpack("<iiiffi",_raw)) if len(_raw)==24 else "len=%d"%len(_raw)
+ _art=_ce.get("oPeik/9e8lQWMszEjbPzng",{}).get("ArtworkDeviceScaleFactor","?")
+ fields.append(("mg_ok","%s_art=%s"%(_mgs,_art)))
+ _lp="build/diagnose/png/last.png"; _nb="nopng"
+ if os.path.exists(_lp):
+  _d=open(_lp,"rb").read(); _p=8; _idat=b""; _w=_h=_ct=0
+  while _p<len(_d):
+   _ln,_tp=_st.unpack(">I4s",_d[_p:_p+8]); _ch=_d[_p+8:_p+8+_ln]
+   if _tp==b"IHDR": _w,_h,_,_ct=_st.unpack(">IIBB",_ch[:10])
+   elif _tp==b"IDAT": _idat+=_ch
+   _p+=12+_ln
+  _px=_zl.decompress(_idat); _bpp=4 if _ct==6 else 3; _stride=_w*_bpp+1
+  _cnt=sum(1 for _y in range(0,_h,8) for _x in range(0,_w,8) if _px[_y*_stride+1+_x*_bpp:_y*_stride+1+_x*_bpp+3]!=b"\0\0\0")
+  _nb="%d/%d"%(_cnt,(_h//8)*(_w//8))
+ fields.append(("nonblack",_nb))
+ _sels=_C(re.findall(r"\[gfx\] AppleCLCD sel (\d+)",log))
+ fields.append(("clcd_sel",",".join("%s:%d"%kv for kv in _sels.most_common(12)) or "none"))
+ _sw=[_l.strip()[:120] for _l in lines if "[gfx] swap block" in _l or "first frame" in _l][:2]
+ fields.append(("swap"," | ".join(_sw) or "none"))
+ _cr=[]
+ for _i,_l in enumerate(lines):
+  if "[sig]" in _l and "terminated by signal" in _l:
+   _rsn=[_x.strip()[:140] for _x in lines[max(0,_i-30):_i] if "reason" in _x.lower() or "Terminating" in _x][-1:]
+   _cr.append(_l.strip()[:70]+" "+(_rsn[0] if _rsn else ""))
+ fields.append(("crashes"," || ".join(_cr[:4]) or "none"))
+ _nf=_C(re.findall(r'get_property[^\n]*\(([^,]+, "[^"]+")\) -> not found',log))
+ fields.append(("iokit_nf",",".join("%s:%d"%kv for kv in _nf.most_common(8)) or "none"))
+ fields.append(("autostub",cnt(r"auto-stub")))
+except Exception as _e:
+ fields.append(("mg_ok","err:"+repr(_e)[:100]))
+_pri=["first_frame","mg_ok","nonblack","clcd_sel","swap","crashes","exc","iokit_nf","autostub"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in ("sigctx","frames")]
 print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))

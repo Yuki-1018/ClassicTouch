@@ -451,81 +451,20 @@ struct AccelClient : UserClient {
 };
 }  // namespace
 
-// AGXAccelerator stand-in (A7 GPU, iPhone 5s): iOS 12 backboardd looks the
-// service up at startup and aborts on an "Unimplemented" assertion when it
-// is absent (run #23: get_matching_service AGXAccelerator -> 0, then
-// libc++abi terminating, 0 frames). Provide the service and a user client
-// that accepts methods (zeroed outputs) and logs selectors, so the next
-// missing piece is visible in the boot log instead of an abort.
-struct AgxClient : kern::iokit::UserClient {
-    int externalMethod(uint32_t sel, const uint64_t*, uint32_t nin, const void*, size_t sinSize,
-                       uint64_t* out, uint32_t* nout, void* sout, size_t* soutSize) override {
-        static std::atomic<int> logged{0};
-        if (logged.fetch_add(1) < 32)
-            fprintf(stderr, "[agx] sel %u nin=%u sinSize=%zu noutcap=%u soutcap=%zu\n", sel, nin, sinSize,
-                    nout ? *nout : 0, soutSize ? *soutSize : 0);
-        if (out && nout) { for (uint32_t i = 0; i < *nout; i++) out[i] = 0; }
-        if (sout && soutSize) memset(sout, 0, *soutSize);
-        return kern::iokit::kIOReturnSuccess;
-    }
-    int mapMemory(uint32_t type, uint32_t* addr, uint32_t* size) override {
-        fprintf(stderr, "[agx] mapMemory type %u\n", type);
-        if (host && host->map_anywhere) {
-            *size = 0x10000;
-            *addr = host->map_anywhere(*size);
-            if (*addr) return kern::iokit::kIOReturnSuccess;
-        }
-        return kern::iokit::kIOReturnUnsupported;
-    }
-};
-
 void registerUserClients(std::shared_ptr<Gfx> g) {
     using kern::iokit::register_user_client;
     register_user_client("AppleCLCD", [g](const std::string&, uint32_t) { return makeClcdClient(g); });
     register_user_client("IOCoreSurfaceRoot", [g](const std::string&, uint32_t type) { return makeCoreSurfaceClient(g, type); });
     kern::iokit::register_service("AppleM2ScalerCSCDriver", {"AppleM2ScalerCSCDriver"}, "<dict></dict>");
     register_user_client("AppleM2ScalerCSCDriver", [g](const std::string&, uint32_t) { return std::make_unique<AccelClient>(g); });
-    if (profile::dev().touch_id) {   // iPhone 5s (A7): backboardd requires AGXAccelerator
-        // Run #25: service found, then backboardd aborted on missing
-        // "BaseAddressAlignmentRequirement" property. Publish the
-        // alignment/capability properties CoreAnimation/Metal probe for.
-        // run #46: backboardd reads BaseAddressAlignmentRequirement ok, then
-        // asserts Unimplemented before any service_open/[agx]. Whole-dict
-        // property reads (2811) bypass fallback_property, so publish the
-        // full AGX/IOAccelerator property set a real A7 driver exposes.
-        // run #49/#50 evidence (guest rootfs + dyld cache, no guessing):
-        // DT node /device-tree/arm-io/sgx; Extensions contain
-        // AGXMetalA7.bundle, AGXGLDriver.bundle; cache strings contain
-        // AGXA7Device, MetalPluginName, MetalPluginClassName,
-        // IOGLESMetalBundleName, BaseAddressAlignmentRequirement,
-        // IOAcceleratorES, IOReportLegend. Absent from cache (removed):
-        // IOAcceleratorClassName, gpu-family, GPUConfigurationVariable,
-        // AGXAcceleratorG7, AGXMetalG7, AGXG7Device.
-        // BaseAddressAlignmentRequirement is size=32: QuartzCore
-        // init_alignment reads it as kCFNumberSInt32Type and asserts
-        // >= 4 (run #54-#56); size=64 made the guest read <4 and
-        // assert before AGX open (run #58 decimal change was inert).
-        const char* agx_props =
-            "<key>BaseAddressAlignmentRequirement</key><integer size=\"32\">16384</integer>"
-            "<key>IOProviderClass</key><string>IOPlatformDevice</string>"
-            "<key>IOMatchCategory</key><string>IODefaultMatchCategory</string>"
-            "<key>name</key><string>sgx</string>"
-            "<key>MetalPluginName</key><string>AGXMetalA7</string>"
-            "<key>MetalPluginClassName</key><string>AGXA7Device</string>"
-            "<key>IOGLESMetalBundleName</key><string>AGXMetalA7</string>"
-            "<key>IOReportLegend</key><dict></dict>"
-            "<key>built-in</key><true/>";
-        kern::iokit::register_service("AGXAccelerator", {"AGXAccelerator", "IOAccelerator"},
-            std::string("<dict>") + agx_props + "</dict>");
-        register_user_client("AGXAccelerator", [](const std::string&, uint32_t) { return std::make_unique<AgxClient>(); });
-        // run #36: get_matching_services IOAcceleratorES -> 0 right before
-        // the assertion. OpenGL ES accelerator service (A7): same stub.
-        kern::iokit::register_service("IOAcceleratorES", {"IOAcceleratorES", "IOAccelerator"},
-            std::string("<dict>") + agx_props +
-            "<key>IOClass</key><string>IOAcceleratorES</string>"
-            "</dict>");
-        register_user_client("IOAcceleratorES", [](const std::string&, uint32_t) { return std::make_unique<AgxClient>(); });
-    }
+    // AGXAccelerator / IOAcceleratorES are intentionally NOT published.
+    // A zero-returning stub makes QuartzCore take the Metal (AGXMetalA7)
+    // path, which cannot initialise without a real A7 GPU implementation,
+    // and backboardd asserts "Unimplemented" after reading
+    // BaseAddressAlignmentRequirement (run #180). Absence is the normal
+    // fallback case: init_alignment skips, and the GLES compositor path
+    // (svc trap to host GL) does not need either service. Publish them
+    // only with a real implementation.
 }
 
 }  // namespace gfx

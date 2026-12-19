@@ -1543,28 +1543,11 @@ std::vector<Entry*> Registry::match(const Value& m) {
         if (!bsd_ok) continue;
         out.push_back(e);
     }
-    if (out.empty() && profile::ios10plus() && (cls || m.get("BSD Name"))) {
-        // run #36/#37: absent services (IOAcceleratorES etc.) abort guests.
-        // Publish a stub on first lookup; opens use StubClient (zeroed ok).
-        std::string nm = cls ? cls->str : std::string("IOEthernetInterface");
-        auto e = std::make_unique<Entry>();
-        e->parent = root_.get();
-        e->name = nm;
-        e->classes = chain({nm.c_str()});
-        if (nm != "IOService") e->classes.push_back("IOService");
-        e->id = next_id_++;
-        e->props.kind = Value::Dict;
-        e->set("IOClass", Value::s(nm));
-        e->set("IOReportLegendPublic", Value::boolean(true));
-        e->set("BaseAddressAlignmentRequirement", Value::n(16384, 32));  // SInt32 consumer, see fallback_property
-        for (const char* k : kBsdKeys)
-            if (const Value* want = m.get(k)) e->set(k, std::make_shared<Value>(*want));
-        if (prop) for (auto& [k, v] : prop->dict) e->set(k, std::make_shared<Value>(*v));
-        e->user_client = nm + "UserClient";
-        fprintf(stderr, "[iokit] auto-stub service %s\n", nm.c_str());
-        root_->children.push_back(std::move(e));
-        out.push_back(root_->children.back().get());
-    }
+    // No auto-stub services: inventing an entry for every absent class
+    // makes guests take driver paths for hardware that is not implemented
+    // (AGXAccelerator zero-stub -> Metal path -> Unimplemented assert,
+    // run #180) and hides which services are genuinely missing. Absent
+    // services must report no match so callers take their absence path.
     return out;
 }
 
