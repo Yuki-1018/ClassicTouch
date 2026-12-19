@@ -1610,8 +1610,7 @@ try:
  del _cd
 except Exception as _e: _mg8.append("err:"+repr(_e)[:80])
 fields.append(('mg8',' | '.join(_mg8)[:1800] or 'none'))
-# run #169: sel24 never called; helper uses sel8 (run #168). Scan
-# IOMFB __TEXT for mov w1,#8 sites with surrounding words.
+# run #170: no mov w1,#8 (run #169). Scan orr/add encodings.
 _mg9=[]
 try:
  import glob as _g9, struct as _st10
@@ -1639,7 +1638,7 @@ try:
   _words=_st10.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
   _hits=[]
   for i,w in enumerate(_words):
-   if w==0x52800101:
+   if w in (0x52800101,0x320001e1,0x320005e1,0x110021e1,0x910021e1,0x52800121):
     _hits.append("%x:"%((_tva-_base)+i*4)+"".join("%08x"%x for x in _words[max(0,i-6):i+18]))
   _mg9.append("sel8sites n=%d "%len(_hits)+" ".join(_hits[:4]))
  del _cd
