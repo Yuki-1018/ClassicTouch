@@ -1709,6 +1709,12 @@ try:
  fields.append(("cvctx","n=%d "%len(_cv)+(" | ".join(_cv[-4:]) or "none")))
  _sf=[_l.strip()[:650] for _l in lines if "[gfx] IOSurface create" in _l]
  fields.append(("surfctx","n=%d "%len(_sf)+(" | ".join(_sf[-3:]) or "none")))
+ _msio=sorted(set(_l.strip()[:170] for _l in lines if "mediaserverd" in _l and ("[iokit]" in _l or "[fail]" in _l)))
+ fields.append(("msio","n=%d "%len(_msio)+(" | ".join(_msio[:5]) or "none")))
+ _i0=sorted(set(_l.strip()[:150] for _l in lines if "get_matching_service" in _l and "-> 0" in _l))
+ fields.append(("iokit0","n=%d "%len(_i0)+(" | ".join(_i0[:5]) or "none")))
+ _fig=[_l.strip()[:170] for _l in lines if ("FigPlayer" in _l or "Celestial" in _l or "HDR" in _l or "videoprocessor" in _l) and "Preferences/Logging" not in _l]
+ fields.append(("figctx","n=%d "%len(_fig)+(" | ".join(_fig[-4:]) or "none")))
  _rn=[_l.strip()[:170] for _l in lines if "[dump]" in _l and " running " in _l]
  fields.append(("runctx","n=%d "%len(_rn)+(" | ".join(_rn[:6]) or "none")))
  _sb=[_l.strip()[:150] for _l in lines if ("[122]" in _l or "stderr 122" in _l) and "Preferences/Logging" not in _l]
@@ -1827,7 +1833,7 @@ try:
  fields.append(("rcvtl","n=%d "%len(_tl)+(_tl[-1] if _tl else "none")))
 except Exception:
  fields.append(("rcvtl","err"))
-_pri=["first_frame","stall","host_exit","csstore","csapps","sb_term","nonblack","pngs","gfxn","setup","activation","bootlog_lines","msctx","cvctx","surfctx","unimplctx","dumpkey","sbctx","runctx","sbtail","daemons","swap","exc","boottail"]
+_pri=["first_frame","stall","host_exit","csstore","csapps","sb_term","nonblack","pngs","gfxn","setup","activation","bootlog_lines","msctx","cvctx","surfctx","msio","iokit0","figctx","unimplctx","dumpkey","sbctx","runctx","sbtail","daemons","swap","exc","boottail"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("topdup","fails","iokit123","unimpl","mg","svcopen_u","sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]

@@ -1871,7 +1871,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
             c->host.send_interest_held = [reg, se](uint32_t type, const void* arg, size_t n) { reg->message_interest_held(se, type, arg, n); };
         }
         c->client->host = &c->host;
-        fprintf(stderr, "[iokit] service_open_extended(%s, type %u) -> %s handler\n", target->name.c_str(), type, f ? "registered" : "stub");
+        fprintf(stderr, "[iokit] service_open_extended pid%d %s (%s, type %u) -> %s handler\n", sender.pid, sender.exe.c_str(), target->name.c_str(), type, f ? "registered" : "stub");
         Reply r(m); r.port(send(k_.ipc.new_port("io_connect", c))); r.ndr(); r.u32(0);
         rep = r.build();
         break;
