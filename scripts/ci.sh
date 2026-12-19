@@ -1610,37 +1610,12 @@ try:
  del _cd
 except Exception as _e: _mg8.append("err:"+repr(_e)[:80])
 fields.append(('mg8',' | '.join(_mg8)[:1800] or 'none'))
-# run #159: idiom iPhone=1, skip only AppleTV/iBridge (run #158).
-# Dump IOMFB GetMainDisplay (export 0x551c) words to find fb object
-# function-pointer table setup for GetDotPitch.
+# run #160: which processes call AppleCLCD sel 8/18/28 (static info
+# may compute in backboardd, not helper).
 _mg9=[]
 try:
- import glob as _g9, struct as _st10
- _cache=[c for c in sorted(_g9.glob("build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64*")) if not c.endswith(".symbols")][0]
- _cd=open(_cache,"rb").read()
- _mo,_mc,_io,_ic=_st10.unpack_from("<IIII",_cd,16)
- _maps=[_st10.unpack_from("<QQQII",_cd,_mo+32*i) for i in range(_mc)]
- _imgs=[]
- for i in range(_ic):
-  _a,=_st10.unpack_from("<Q",_cd,_io+32*i); _po,=_st10.unpack_from("<I",_cd,_io+32*i+24)
-  _e=_cd.find(b"\0",_po); _imgs.append((_a,_cd[_po:_e].decode("utf-8","replace")))
- _imgs.sort()
- def _off9(va):
-  for a,sz,fo,_mx,_ip in _maps:
-   if a<=va<a+sz: return fo+(va-a)
- for _base,_path in _imgs:
-  if "IOMobileFramebuffer.framework/IOMobileFramebuffer" not in _path: continue
-  _o=_off9(_base); _nc,_sc=_st10.unpack_from("<II",_cd,_o+16); _pp=_o+32; _tx=None
-  for _ in range(_nc):
-   _cmd,_cs=_st10.unpack_from("<II",_cd,_pp)
-   if _cmd==0x19 and _cd[_pp+8:_pp+24].split(b"\0")[0]==b"__TEXT":
-    _tva,_tvs,_tfo,_tfs=_st10.unpack_from("<QQQQ",_cd,_pp+24); _tx=(_tva,_tfo,_tfs)
-   _pp+=_cs
-  _tva,_tfo,_tfs=_tx
-  _words=_st10.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
-  _lo=(0x551c-(_tva-_base))//4
-  _mg9.append("getmain:"+"".join("%08x"%x for x in _words[_lo:_lo+128]))
- del _cd
+ _sel=[_l.strip()[:100] for _l in lines if "AppleCLCD sel" in _l and "who=" in _l]
+ _mg9.append("sels:"+" | ".join(_sel[:24]))
 except Exception as _e: _mg9.append("err:"+repr(_e)[:120])
 fields.append(('mg9',' | '.join(_mg9)[:3000] or 'none'))
 # run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
