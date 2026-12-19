@@ -1610,7 +1610,8 @@ try:
  del _cd
 except Exception as _e: _mg8.append("err:"+repr(_e)[:80])
 fields.append(('mg8',' | '.join(_mg8)[:1800] or 'none'))
-# run #175: key VA not in maps (run #174). Print MG base and maps.
+# run #176: key CFString image offset 0x2fb2a968/988, VA=base+off
+# (run #175 base/maps). Dump qwords and cstring targets.
 _mg9=[]
 try:
  import glob as _g9, struct as _st10
@@ -1640,7 +1641,7 @@ try:
  _tva,_tfo,_tfs=_tx
  _words=_st10.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
  _mg9.append('base=%x maps='%_base+' '.join('%x+%x@%x'%(a,sz,fo) for a,sz,fo,_mx,_ip in _maps))
- for _kva in (0x2fb2a968,0x2fb2a988):
+ for _kva in (_base+0x2fb2a968,_base+0x2fb2a988):
   _ko=_off9(_kva)
   if _ko is None: continue
   _q=_st10.unpack_from("<4Q",_cd,_ko)
