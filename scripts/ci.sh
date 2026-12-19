@@ -1610,7 +1610,8 @@ try:
  del _cd
 except Exception as _e: _mg8.append("err:"+repr(_e)[:80])
 fields.append(('mg8',' | '.join(_mg8)[:1800] or 'none'))
-# run #164: GetDotPitch impl is IOMFB+0x456c (run #163). Dump words.
+# run #165: GetDotPitch impl correct sel28 scalar out (run #164).
+# Dump GetDisplaySize impl around IOMFB+0x44c0-0x456c.
 _mg9=[]
 try:
  import glob as _g9, struct as _st10
@@ -1636,7 +1637,7 @@ try:
    _pp+=_cs
   _tva,_tfo,_tfs=_tx
   _words=_st10.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
-  _lo=(0x456c-(_tva-_base))//4
+  _lo=(0x44c0-(_tva-_base))//4
   _mg9.append("open2114:"+"".join("%08x"%x for x in _words[_lo:_lo+64]))
  del _cd
 except Exception as _e: _mg9.append("err:"+repr(_e)[:120])
