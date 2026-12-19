@@ -1800,8 +1800,13 @@ try:
 except Exception as _e:
  fields.append(("lsfiles","err"))
 try:
- _bm=[_l.strip()[:200] for _l in lines if "[bigmsg]" in _l]
- fields.append(("bigmsg","n=%d "%len(_bm)+(" | ".join(_bm[-6:]) or "none")))
+ import re as _re4
+ _bm=[_l.strip() for _l in lines if "[bigmsg]" in _l]
+ def _sz(_l):
+  _m=_re4.search(r"size (\d+)",_l); return int(_m.group(1)) if _m else 0
+ _top=sorted(_bm,key=_sz)[-3:]
+ _il=[_l for _l in _bm if "installd" in _l.split("dest")[0] and "recv 131" in _l]
+ fields.append(("bigmsg","n=%d max=%d inst2lsd=%d top="%(len(_bm),max([_sz(_l) for _l in _bm],default=0),len(_il))+(" | ".join(_l[:190] for _l in _top) or "none")))
 except Exception:
  fields.append(("bigmsg","err"))
 _pri=["first_frame","stall","host_exit","csstore","csapps","csid","csstr","sb_term","nonblack","bigmsg","lsfiles","micnt","miwarn","exc","milog"]
