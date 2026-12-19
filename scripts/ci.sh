@@ -1610,8 +1610,7 @@ try:
  del _cd
 except Exception as _e: _mg8.append("err:"+repr(_e)[:80])
 fields.append(('mg8',' | '.join(_mg8)[:1800] or 'none'))
-# run #174: DT keys are CFStrings at VA 0x2fb2a968/0x2fb2a988
-# (run #173). Dump their qwords and cstring targets.
+# run #175: key VA not in maps (run #174). Print MG base and maps.
 _mg9=[]
 try:
  import glob as _g9, struct as _st10
@@ -1640,8 +1639,10 @@ try:
   _pp+=_cs
  _tva,_tfo,_tfs=_tx
  _words=_st10.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
+ _mg9.append('base=%x maps='%_base+' '.join('%x+%x@%x'%(a,sz,fo) for a,sz,fo,_mx,_ip in _maps))
  for _kva in (0x2fb2a968,0x2fb2a988):
   _ko=_off9(_kva)
+  if _ko is None: continue
   _q=_st10.unpack_from("<4Q",_cd,_ko)
   _mg9.append("key%x:"%_kva+" ".join("%x"%x for x in _q))
   for _ptr in _q:
