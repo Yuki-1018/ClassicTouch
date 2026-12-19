@@ -1610,17 +1610,14 @@ try:
  del _cd
 except Exception as _e: _mg8.append("err:"+repr(_e)[:80])
 fields.append(('mg8',' | '.join(_mg8)[:1800] or 'none'))
-# run #178: OOL 56B fix verified run #177: sb_term=0, MainScreenScale
-# death gone. Next: AGX open / first frame. Capture gfx selectors,
-# AGX lines, swap/present lines.
+# run #179: scale fixed, no swap yet. Capture backboardd/SpringBoard
+# tail lines and assertion lines.
 _mg9=[]
 try:
- _g=[_l.strip()[:110] for _l in lines if "AppleCLCD sel" in _l and "who=" in _l]
- _mg9.append("gfx:"+" | ".join(_g[:16]))
- _a=[_l.strip()[:110] for _l in lines if "AGX" in _l or "agx" in _l]
- _mg9.append("agx:"+" | ".join(_a[:10]))
- _f=[_l.strip()[:110] for _l in lines if "swap" in _l.lower() or "present" in _l.lower() or "frame" in _l.lower()]
- _mg9.append("frame:"+" | ".join(_f[:10]))
+ _b=[_l.strip()[:120] for _l in lines if "backboardd" in _l or "SpringBoard" in _l]
+ _mg9.append("bbtail:"+" | ".join(_b[-14:]))
+ _a=[_l.strip()[:140] for _l in lines if "ssertion" in _l or "Unimplemented" in _l]
+ _mg9.append("assert:"+" | ".join(_a[:10]))
 except Exception as _e: _mg9.append("err:"+repr(_e)[:120])
 fields.append(('mg9',' | '.join(_mg9)[:3000] or 'none'))
 # run #75: 4KB cap cut ev/frimg in #74. Emit frimg/exc/pre123 first, drop verbose sigctx/frames.
