@@ -1812,16 +1812,18 @@ try:
 except Exception as _e:
  fields.append(("daemons","err"))
 try:
- _ord=("SpringBoard","biometrickitd","installd","containermanagerd","notifyd","lsd","nanoregistryd","mediaserverd","backboardd","tccd")
+ _ord=("SpringBoard","backboardd","installd","containermanagerd","notifyd","lsd","mediaserverd")
  _blocks={}; _cur=None
  for _l in lines:
   if _l.startswith("[dump] pid"):
    _cur=next((k for k in _ord if k in _l),None)
-   if _cur: _blocks[_cur]=[_l.strip()[:110]]
+   if _cur and _cur not in _blocks: _blocks[_cur]=[_l.strip()[:90]]
+   elif _cur: _cur=None
   elif _cur and (_l.startswith("[dump]") or _l.startswith("[frames64]")):
-   if len(_blocks[_cur])<5: _blocks[_cur].append(_l.strip()[:170])
+   _cap=40 if _cur=="SpringBoard" else 3
+   if len(_blocks[_cur])<_cap: _blocks[_cur].append(_l.strip()[:150])
  _dk=[_x for k in _ord for _x in _blocks.get(k,[])]
- fields.append(("dumpkey"," | ".join(_dk)[:1700] or "none"))
+ fields.append(("dumpkey"," | ".join(_dk)[:1900] or "none"))
 except Exception as _e:
  fields.append(("dumpkey","err"))
 try:
@@ -1852,23 +1854,37 @@ except Exception:
 try:
  _ws=[_l.strip()[:160] for _l in lines if "[wqstate]" in _l or "[kqstate]" in _l]
  _key=[_l for _l in _ws if any(k in _l for k in ("notifyd","containermanagerd","installd","/lsd","SpringBoard","backboardd","mediaserverd"))]
- fields.append(("wqstate"," | ".join((_key or _ws)[:10])[:1500] or "none"))
+ fields.append(("wqstate"," | ".join((_key or _ws)[:8])[:900] or "none"))
 except Exception:
  fields.append(("wqstate","err"))
 try:
  # Downscaled frame as base64 in the annotation: artifacts need auth, this does not.
  import subprocess as _sp, base64 as _b64
  _pm="none"
- for _sz in ("160","96","64"):
+ for _sz in ("120","96","64"):
   _r=_sp.run(["sips","-Z",_sz,"build/diagnose/png/last.png","--out","/tmp/mini.png"],capture_output=True)
   if _r.returncode==0 and os.path.exists("/tmp/mini.png"):
-   _e=_b64.b64encode(open("/tmp/mini.png","rb").read()).decode()
-   if len(_e)<=2200: _pm=_e; break
+   _d=open("/tmp/mini.png","rb").read(); _o=_d[:8]; _p=8
+   import struct as _st2
+   while _p<len(_d):
+    _ln,_tp=_st2.unpack(">I4s",_d[_p:_p+8])
+    if _tp in (b"IHDR",b"PLTE",b"tRNS",b"IDAT",b"IEND"): _o+=_d[_p:_p+12+_ln]
+    _p+=12+_ln
+   _e=_b64.b64encode(_o).decode()
+   if len(_e)<=1600: _pm=_e; break
    _pm="big"+str(len(_e))
  fields.append(("pngmini",_pm))
 except Exception as _e:
  fields.append(("pngmini","err"))
-_pri=["first_frame","csstore","csapps","sb_term","nonblack","pngmini","wqstate","stall","host_exit","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","msctx","surfctx","faultctx","figfile","unimplctx","sbctx","daemons","swap"]
+try:
+ _swn=sum(1 for _l in lines if "swap block" in _l or "swap mask" in _l)
+ _comp=[_l.strip()[:130] for _l in lines if "composed:" in _l or "direct present" in _l or "[gfx] layer" in _l]
+ _sbe=[_l.strip()[:150] for _l in lines if "[stderr" in _l and "SpringBoard" in _l]
+ _cc=sum(1 for _l in lines if "CommCenter" in _l)
+ fields.append(("gfxctx","swapn=%d commcenter=%d "%(_swn,_cc)+(" | ".join(_comp[-3:]) or "nocompose")+" || "+(" | ".join(_sbe[-4:]) or "nosberr")))
+except Exception:
+ fields.append(("gfxctx","err"))
+_pri=["first_frame","csstore","csapps","sb_term","nonblack","pngmini","wqstate","stall","host_exit","pngs","gfxn","setup","activation","bootlog_lines","gfxctx","dumpkey","msctx","surfctx","faultctx","figfile","unimplctx","sbctx","daemons","swap"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("topdup","fails","iokit123","unimpl","mg","svcopen_u","sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]
