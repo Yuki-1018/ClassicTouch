@@ -909,20 +909,11 @@ ValueRef fallback_property(const std::string& name, const Entry* target = nullpt
     // (run #58: decimal serialization changed nothing), so publish
     // the width the consumer actually requests. Value 16384 = 16K page.
     if (name == "BaseAddressAlignmentRequirement") return Value::n(16384, 32);
-    if (profile::ios10plus()) {
-        // run #37: many missing properties (IOReportLegend etc.) and guests
-        // assert on absence. Typed-by-name plausible default for anything.
-        auto has = [&](const char* sub) { return name.find(sub) != std::string::npos; };
-        if (has("Legend") || has("Dict") || has("Properties") || has("Attributes") || has("Capabilities") || has("Info"))
-            return dict();
-        if (has("Public") || has("enable") || has("Enable") || has("supports") || has("Supports") || has("built-in"))
-            return Value::boolean(true);
-        if (has("UUID") || has("uuid")) return Value::s("00000000-0000-0000-0000-000000000001");
-        if (has("Name") || has("name") || has("model") || has("Model") || has("Class"))
-            return Value::s(target ? target->name : std::string());
-        if (has("Address") || has("Size") || has("size") || has("Alignment")) return Value::n(4096, 64);
-        return Value::n(0);
-    }
+    // No wildcard fallback: inventing a typed value for every unknown
+    // property makes guests receive e.g. an OSNumber where a dictionary
+    // is expected (NSCFNumber objectForKey exceptions in lsd and
+    // UserEventAgent, csstore never populated). Undefined properties
+    // must report not-found so callers take their absence path.
     return nullptr;
 }
 
