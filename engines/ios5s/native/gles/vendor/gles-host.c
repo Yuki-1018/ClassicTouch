@@ -1380,6 +1380,17 @@ static bool gles_platform_context_create(void)
 
     e = CGLChoosePixelFormat(attrs, &pix, &npix);
     if (e || !pix) {
+        /* Headless CI runners may have no accelerated renderer. */
+        CGLPixelFormatAttribute soft[] = {
+            kCGLPFAColorSize, (CGLPixelFormatAttribute)24,
+            kCGLPFAAlphaSize, (CGLPixelFormatAttribute)8,
+            kCGLPFADepthSize, (CGLPixelFormatAttribute)16,
+            (CGLPixelFormatAttribute)0,
+        };
+        fprintf(stderr, "[gles] CGLChoosePixelFormat accelerated failed (%d); retrying software\n", e);
+        e = CGLChoosePixelFormat(soft, &pix, &npix);
+    }
+    if (e || !pix) {
         fprintf(stderr, "[gles] CGLChoosePixelFormat failed (%d)\n", e);
         return false;
     }

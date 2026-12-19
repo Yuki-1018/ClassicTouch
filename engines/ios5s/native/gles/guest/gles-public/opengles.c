@@ -159,7 +159,8 @@ static GuestGC *fe_gc(void)
 static int fe_es2(void)
 {
     static int have = -1;
-    if (have < 0) have = access("/System/Library/Frameworks/OpenGLES.framework/GLEngine.bundle", 0) == 0;
+    if (have < 0) have = access("/System/Library/Frameworks/OpenGLES.framework/GLEngine.bundle", 0) == 0 ||
+                         access("/System/Library/Extensions/AGXGLDriver.bundle/AGXGLDriver", 0) == 0;  /* A7 */
     return have;
 }
 

@@ -25,6 +25,7 @@
 #include <unistd.h>
 #include <climits>
 #include <csignal>
+#include <execinfo.h>
 #include <algorithm>
 #include <fcntl.h>
 #include <sys/resource.h>
@@ -435,7 +436,19 @@ static uint64_t gl_frames() { return __atomic_load_n(&gles_present_frames, __ATO
 static uint64_t gl_frames() { return 0; }
 #endif
 
+static void host_fatal_handler(int sig) {
+    void* frames[64];
+    int n = backtrace(frames, 64);
+    const char msg[] = "[host] fatal signal, backtrace:\n";
+    (void)!write(2, msg, sizeof msg - 1);
+    backtrace_symbols_fd(frames, n, 2);
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
 int main(int argc, char** argv) {
+    signal(SIGABRT, host_fatal_handler);
+    signal(SIGSEGV, host_fatal_handler);
+    signal(SIGBUS, host_fatal_handler);
 #ifdef __APPLE__
     // Host crash triage: dynarmic's "Unhandled EXC_BAD_ACCESS at pc X" names a host pc; X - slide = the
     // address for `atos -o ios-user` (S2: one unexplained host crash during boot).
