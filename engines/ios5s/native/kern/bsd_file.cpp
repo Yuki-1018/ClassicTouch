@@ -2229,6 +2229,7 @@ void register_bsd_file(SyscallTable& t) {
     t.bsd[9] = sys_link;
     t.bsd[10] = sys_unlink;
     t.bsd[13] = sys_fchdir;
+    t.bsd[349] = sys_fchdir;  // __pthread_fchdir (per-thread cwd not modelled; task cwd)
     t.bsd[15] = sys_chmod;
     t.bsd[16] = sys_chown;
     t.bsd[57] = sys_symlink;
