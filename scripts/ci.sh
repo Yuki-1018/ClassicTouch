@@ -1610,7 +1610,9 @@ try:
  del _cd
 except Exception as _e: _mg8.append("err:"+repr(_e)[:80])
 fields.append(('mg8',' | '.join(_mg8)[:1800] or 'none'))
-# run #172: GetDisplaySize slot +0x490 impl 0x2984 (run #171). Dump.
+# run #173: GetDisplaySize impl correct (run #172); scale field is
+# remaining suspect. Dump MG screen-params head 0x1e924-0x1ea24 words
+# to identify the two DT keys read via 0x215c8.
 _mg9=[]
 try:
  import glob as _g9, struct as _st10
@@ -1626,18 +1628,21 @@ try:
  def _off9(va):
   for a,sz,fo,_mx,_ip in _maps:
    if a<=va<a+sz: return fo+(va-a)
- for _base,_path in _imgs:
-  if "IOMobileFramebuffer.framework/IOMobileFramebuffer" not in _path: continue
-  _o=_off9(_base); _nc,_sc=_st10.unpack_from("<II",_cd,_o+16); _pp=_o+32; _tx=None
-  for _ in range(_nc):
-   _cmd,_cs=_st10.unpack_from("<II",_cd,_pp)
-   if _cmd==0x19 and _cd[_pp+8:_pp+24].split(b"\0")[0]==b"__TEXT":
-    _tva,_tvs,_tfo,_tfs=_st10.unpack_from("<QQQQ",_cd,_pp+24); _tx=(_tva,_tfo,_tfs)
-   _pp+=_cs
-  _tva,_tfo,_tfs=_tx
-  _words=_st10.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
-  _lo=(0x2984-(_tva-_base))//4
-  _mg9.append("stubd3c:"+"".join("%08x"%x for x in _words[_lo:_lo+64]))
+ _pos=_cd.find(b"display-scale\0")
+ _va=None
+ for a,sz,fo,_mx,_ip in _maps:
+  if fo<=_pos<fo+sz: _va=a+(_pos-fo)
+ _base,_path=[x for x in _imgs if x[0]<=_va][-1]
+ _o=_off9(_base); _nc,_sc=_st10.unpack_from("<II",_cd,_o+16); _pp=_o+32; _tx=None
+ for _ in range(_nc):
+  _cmd,_cs=_st10.unpack_from("<II",_cd,_pp)
+  if _cmd==0x19 and _cd[_pp+8:_pp+24].split(b"\0")[0]==b"__TEXT":
+   _tva,_tvs,_tfo,_tfs=_st10.unpack_from("<QQQQ",_cd,_pp+24); _tx=(_tva,_tfo,_tfs)
+  _pp+=_cs
+ _tva,_tfo,_tfs=_tx
+ _words=_st10.unpack_from("<%dI"%(_tfs//4),_cd,_tfo)
+ _lo=(0x1e924-(_tva-_base))//4
+ _mg9.append("mghead:"+"".join("%08x"%x for x in _words[_lo:_lo+64]))
  del _cd
 except Exception as _e: _mg9.append("err:"+repr(_e)[:120])
 fields.append(('mg9',' | '.join(_mg9)[:3000] or 'none'))
