@@ -22,6 +22,8 @@
 namespace kern {
 int kq_submit_id_changes(Kernel& k, uint64_t wlh_id, uint32_t ch_addr, uint32_t nchanges);
 void kq_clear_mach_inflight_id(Task& t, uint64_t wlh_id, uint32_t name);
+void kq_rearm_mach_id(Task& t, uint64_t wlh_id, uint32_t name, uint64_t udata);
+void wq_kick_ready_locked(Kernel& k, Task& t);
 bool kq_mach_knote_alive(Task& t, uint64_t wlh_id, uint32_t name, uint64_t udata);
 
 namespace {
@@ -170,19 +172,27 @@ bool enter_kevents(Kernel& k, Task& t, cpu::Cpu& c, const Thread& th, uint32_t e
     uint32_t sp = th.wq_self - 16384u;
     std::vector<Task::WqKevEvent> ready;
     ready.reserve(batch.size());
-    for (auto& ev : batch) {
+    for (size_t ei = 0; ei < batch.size(); ei++) {
+        auto& ev = batch[ei];
         if (ev.filter == -8 && !kq_mach_knote_alive(t, wlh_id, (uint32_t)ev.ident, ev.udata)) {
             continue;
         }
         if (ev.direct_mach) {
-            constexpr uint32_t kMachRcvOptMask = 0xff000006u;
+            constexpr uint32_t kMachRcvOptMask = 0xff00000eu;   // + MACH_RCV_LARGE_IDENTITY (0x8): header identity on RCV_TOO_LARGE
             constexpr uint32_t kMachRcvTimeout = 0x100u;
             uint32_t dst = (uint32_t)ev.ext[0];
             uint32_t sz = (uint32_t)ev.ext[1];
             bool on_stack = (dst == 0);
             if (on_stack) {
                 sz = 16384;
-                if (sp < th.wq_stack + sz + 4096) break;
+                if (sp < th.wq_stack + sz + 4096) {
+                    // Remaining events were already disabled/in-flight when the batch was
+                    // built; rearm them so they are redelivered instead of lost.
+                    for (size_t j = ei; j < batch.size(); j++)
+                        if (batch[j].filter == -8 && batch[j].direct_mach)
+                            kq_rearm_mach_id(t, wlh_id, (uint32_t)batch[j].ident, batch[j].udata);
+                    break;
+                }
                 sp = (sp - sz) & ~15u;
                 dst = sp;
             }
@@ -191,6 +201,10 @@ bool enter_kevents(Kernel& k, Task& t, cpu::Cpu& c, const Thread& th, uint32_t e
             kq_clear_mach_inflight_id(t, wlh_id, (uint32_t)ev.ident);
             if (kr == ipc::RCV_TIMED_OUT) {
                 if (on_stack) sp += sz;
+                // The message was already taken elsewhere, so user space never sees this
+                // event and cannot EV_ENABLE an EV_DISPATCH knote. Rearm it here or the
+                // port goes deaf for good.
+                kq_rearm_mach_id(t, wlh_id, (uint32_t)ev.ident, ev.udata);
                 continue;
             }
             ev.fflags = (uint32_t)kr;
@@ -322,6 +336,7 @@ bool spawn_wq_thread_kev(Kernel& k, Task& t, WqWlhBatch batch) {
             release_servicer_locked(k, (*box)->tid);
             (*box)->terminate = true;
             t.wq_threads--;
+            wq_kick_ready_locked(k, t);   // batches queued behind this servicer still need one
             c.halt();
         }
     });
@@ -456,7 +471,9 @@ Ret sys_workq_kernreturn(Kernel& k, const uint32_t* a) {
         me.restart.undo = nullptr;   // uncounted here, not again by finish()
 #endif
         t.wq_idle--;
+        if (got) wq_kick_ready_locked(k, t);   // other ready batches must not wait on this thread
         if (!got) {
+            wq_kick_ready_locked(k, t);   // a batch may have arrived while this thread retired
             // Idle too long (or exiting): the thread goes away.
             g_thr_wlh.erase(me.tid);
             t.wq_threads--;
@@ -477,6 +494,7 @@ Ret sys_workq_kernreturn(Kernel& k, const uint32_t* a) {
             release_servicer_locked(k, me.tid);
             g_thr_wlh.erase(me.tid);
             t.wq_threads--;
+            wq_kick_ready_locked(k, t);
             lk.unlock();
             me.terminate = true;
             k.cpu().halt();
@@ -538,6 +556,32 @@ void wq_cancel_workloop_events(Kernel& k, Task& t, uint64_t wlh_id) {
     }
 }
 
+// A ready batch must always have a servicer: wake an idle thread, or spawn one when none
+// is idle. Without this, a batch queued behind a serialized workloop whose servicer then
+// failed enter_kevents (or returned and took other work) was orphaned in g_wq_batches
+// forever and the daemon (notifyd/containermanagerd) sat idle with its XPC port deaf,
+// hanging every synchronous client. Ipc::mu held.
+void wq_kick_ready_locked(Kernel& k, Task& t) {
+    for (;;) {
+        if (t.exiting || !t.wqthread) return;
+        bool any = false;
+        auto it = g_wq_batches.find(&t);
+        if (it != g_wq_batches.end())
+            for (auto& b : it->second)
+                if (!(b.serialized() && g_active_servicer.count({&t, b.key()}))) { any = true; break; }
+        if (!any) return;
+        if (t.wq_idle > 0) { k.ipc.cv.notify_key_one(&t.wq_items); return; }
+        if (t.wq_threads >= kMaxWqThreads) return;
+        WqWlhBatch ready;
+        if (!pop_ready_batch_locked(t, ready)) return;
+        if (!spawn_wq_thread_kev(k, t, std::move(ready))) {
+            if (ready.serialized()) g_active_servicer.erase({&t, ready.key()});
+            g_wq_batches[&t].push_front(std::move(ready));
+            return;
+        }
+    }
+}
+
 void wq_on_thread_exit_locked(Kernel& k, Thread& th) {
     g_thr_wlh.erase(th.tid);
     auto it = g_thr_skey.find(th.tid);
@@ -546,15 +590,7 @@ void wq_on_thread_exit_locked(Kernel& k, Thread& th) {
         g_active_servicer.erase(it->second);
         g_thr_skey.erase(it);
         k.ipc.cv.notify_all();
-        if (tp && !tp->exiting && tp->wqthread && tp->wq_idle == 0 && tp->wq_threads < kMaxWqThreads) {
-            WqWlhBatch ready;
-            if (pop_ready_batch_locked(*tp, ready)) {
-                if (!spawn_wq_thread_kev(k, *tp, std::move(ready))) {
-                    if (ready.serialized()) g_active_servicer.erase({tp, ready.key()});
-                    g_wq_batches[tp].push_front(std::move(ready));
-                }
-            }
-        }
+        if (tp) wq_kick_ready_locked(k, *tp);
     }
 }
 
@@ -582,23 +618,9 @@ void wq_enqueue_workloop_kevents(Kernel& k, Task& t, uint64_t wlh_id, std::vecto
         }
     }
     bq.push_back(WqWlhBatch{wlh_id, std::move(batch), is_mgr});
-    // If the servicer for this serialized workloop/manager is already running, leave queued until it returns.
-    if ((wlh_id != 0 || is_mgr) && g_active_servicer.count({&t, wlh_id != 0 ? wlh_id : ~0ull})) {
-        return;
-    }
-    if ((int)(t.wq_items.size() + bq.size()) <= t.wq_idle) {
-        k.ipc.cv.notify_key_one(&t.wq_items);
-        return;
-    }
-    if (t.wq_threads < kMaxWqThreads) {
-        WqWlhBatch ready;
-        if (pop_ready_batch_locked(t, ready)) {
-            if (!spawn_wq_thread_kev(k, t, std::move(ready))) {
-                if (ready.serialized()) g_active_servicer.erase({&t, ready.key()});
-                bq.push_front(std::move(ready));
-            }
-        }
-    }
+    // Kick even when this batch is queued behind a running servicer: other ready
+    // batches may still need a thread, and the servicer's return path kicks again.
+    wq_kick_ready_locked(k, t);
 }
 
 void wq_enqueue_kevents(Kernel& k, Task& t, std::vector<Task::WqKevEvent> batch) {

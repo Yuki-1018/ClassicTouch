@@ -243,6 +243,20 @@ Ret sys_mac_syscall_log(Kernel& k, const uint32_t* a) {
                       : k.mem().write(a[2] + 16, &h, 8);
             break;
         }
+        case 22: {
+            // sandbox_compile_named: __mac_syscall("Sandbox", 22, &name) asks whether a
+            // builtin profile exists (libsandbox 0x1a94b6200: 0 -> builtin profile struct,
+            // nonzero -> compile the .sb from disk). Named daemon profiles such as
+            // com.apple.tccd ship no .sb in the rootfs, so they are builtin; answering
+            // ENOSYS sent libsandbox to the missing file and tccd abort()ed in
+            // _sandbox_init, crash-looping. Enforcement is absent either way (case 0/1).
+            uint32_t namep = k.mem().r32(a[2]);
+            std::string name = namep ? k.str(namep) : "";
+            ok = !name.empty() && name.find('/') == std::string::npos;
+            if (n < 60) fprintf(stderr, "[bsd] [%d] sandbox builtin profile \"%s\" -> %s\n",
+                                k.task().pid, name.c_str(), ok ? "ok" : "ENOSYS");
+            break;
+        }
         case 4: err = 2; break;  // container_path lookup: ENOENT, not success
         case 7: case 8: case 13: case 15: ok = true; break;
         // 4: sandbox check/consume, permissive. 13/15: container mapping

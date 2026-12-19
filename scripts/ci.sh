@@ -1675,7 +1675,7 @@ try:
   for _f in _fs:
    if "MobileGestalt" in _f or _f.endswith(".csstore"): _mgf.append(os.path.join(_r,_f)[-90:])
  fields.append(("mgfiles"," | ".join(_mgf[:4]) or "none"))
- _a=[_l.strip()[:150] for _l in lines if "assertion failed" in _l.lower() or "Unimplemented" in _l]
+ _a=[_l.strip()[:150] for _l in lines if "assertion failed" in _l.lower() or "unimplemented" in _l.lower()]
  fields.append(("assertctx"," | ".join(_a[:6]) or "none"))
  _b=[_l.strip()[:110] for _l in lines if "backboardd" in _l or "SpringBoard" in _l]
  fields.append(("bbtail"," | ".join(_b[-8:]) or "none"))
@@ -1684,11 +1684,12 @@ try:
 except Exception as _e:
  fields.append(("assertctx","err:"+repr(_e)[:80]))
 try:
- _idx=[_i for _i,_l in enumerate(lines) if "Unimplemented" in _l]
+ _idx=[_i for _i,_l in enumerate(lines) if "UNIMPLEMENTED" in _l.upper()]
  _ctx=[]
  for _i in _idx[:1]:
-  _ctx=[_l.strip()[:130] for _l in lines[max(0,_i-18):_i+18] if "Preferences/Logging" not in _l]
- fields.append(("unimplctx"," | ".join(_ctx)[:700] or "none"))
+  _ctx=[_l.strip()[:130] for _l in lines[max(0,_i-6):_i+6] if "Preferences/Logging" not in _l]
+ _un=sorted(set(_l.strip()[:110] for _l in lines if "UNIMPLEMENTED" in _l.upper()))
+ fields.append(("unimplctx",("n=%d "%len(_idx))+(" | ".join(_un[:4]) or "none")+" || "+(" | ".join(_ctx)[:400] or "none")))
 except Exception as _e:
  fields.append(("unimplctx","err:"+repr(_e)[:80]))
 try:
@@ -1700,7 +1701,7 @@ fields.append(("hostbt"," | ".join(_l.strip()[:220] for _l in lines[_hi[0]+1:_hi
 fields.append(("boottail"," | ".join(_l.strip()[:130] for _l in lines[-6:]) or "none"))
 try:
  _si=[_i for _i,_l in enumerate(lines) if "SBApplicationInfo" in _l]
- _sc=[_l.strip()[:220] for _l in lines[_si[0]:_si[0]+3]]+[_l.strip()[:160] for _l in lines[max(0,_si[0]-200):_si[0]] if "stderr 122" in _l][-6:] if _si else []
+ _sc=[_l.strip()[:220] for _l in lines[_si[0]:_si[0]+3]]+[_l.strip()[:160] for _l in lines[max(0,_si[0]-200):_si[0]] if "stderr 122" in _l][-6:] if _si else [_l.strip()[:170] for _l in lines if ("SpringBoard" in _l or "stderr 122" in _l) and ("special_reply" in _l or "stderr" in _l)][-6:]
  fields.append(("sbctx"," | ".join(_sc) or "none"))
 except Exception as _e:
  fields.append(("sbctx","err:"+repr(_e)[:80]))
@@ -1782,11 +1783,11 @@ try:
  _dk=[]; _keep=False
  for _l in lines:
   if _l.startswith("[dump] pid"):
-   _keep=any(k in _l for k in ("lsd","installd","SpringBoard","containermanagerd"))
+   _keep=any(k in _l for k in ("lsd","installd","SpringBoard","containermanagerd","notifyd","mediaserverd","backboardd","tccd"))
    if _keep: _dk.append(_l.strip()[:110])
-  elif _keep and _l.startswith("[dump]"):
-   _dk.append(_l.strip()[:150])
- fields.append(("dumpkey"," | ".join(_dk[:14])[:1200] or "none"))
+  elif _keep and (_l.startswith("[dump]") or _l.startswith("[frames64]")):
+   _dk.append(_l.strip()[:170])
+ fields.append(("dumpkey"," | ".join(_dk[:20])[:2000] or "none"))
 except Exception as _e:
  fields.append(("dumpkey","err"))
 try:
@@ -1814,7 +1815,7 @@ try:
  fields.append(("rcvtl","n=%d "%len(_tl)+(_tl[-1] if _tl else "none")))
 except Exception:
  fields.append(("rcvtl","err"))
-_pri=["first_frame","stall","host_exit","csstore","csapps","sb_term","nonblack","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","daemons","sbctx","swap","exc","boottail"]
+_pri=["first_frame","stall","host_exit","csstore","csapps","sb_term","nonblack","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","unimplctx","sbctx","daemons","swap","exc","boottail"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("topdup","fails","iokit123","unimpl","mg","svcopen_u","sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]

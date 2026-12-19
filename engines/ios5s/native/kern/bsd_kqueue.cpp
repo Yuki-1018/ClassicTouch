@@ -62,8 +62,8 @@ struct GKevent {
 // MACH_RCV_MSG in a kevent64 EVFILT_MACHPORT knote's fflags (iOS 6 libdispatch): like xnu-2050
 // filt_machport, the kernel receives the message itself into ext[0] (buffer) / ext[1] (size) and
 // returns the mach_msg result in fflags. 32-bit kevent never carries it.
-constexpr uint32_t kMachRcvMsg = 0x2, kMachRcvLarge = 0x4, kMachRcvTimeout = 0x100;
-constexpr uint32_t kMachRcvOptMask = kMachRcvMsg | kMachRcvLarge | 0xff000000u;   // + trailer type/elements
+constexpr uint32_t kMachRcvMsg = 0x2, kMachRcvLarge = 0x4, kMachRcvLargeIdentity = 0x8, kMachRcvTimeout = 0x100;
+constexpr uint32_t kMachRcvOptMask = kMachRcvMsg | kMachRcvLarge | kMachRcvLargeIdentity | 0xff000000u;   // + trailer type/elements
 
 struct MachKnote { uint32_t name; uint16_t flags; uint32_t fflags; uint64_t udata; bool enabled = true; uint64_t ext0 = 0, ext1 = 0; bool direct = false; uint32_t qos = 0; bool in_flight = false; bool dead = false; };
 // EVFILT_SIGNAL / EVFILT_PROC: guest signals and pids are not host ones, so these are kept here
@@ -826,11 +826,21 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                     if (sit != g_wl_sync.end() && !sit->second->waiting) g_wl_sync.erase(sit);
                 } else {
                     std::shared_ptr<WlSyncWaiter> wp;
+                    // The debounce state was read before g_wl_sync_mu; the owner may have
+                    // released and issued NOTE_WL_SYNC_WAKE in between, before this waiter
+                    // registered, losing the wakeup. Re-read it under the lock and while
+                    // waiting, and report ESTALE like XNU when it has moved on.
+                    auto stale_now = [&]() {
+                        if (!c.ext1) return false;
+                        uint64_t cur = 0;
+                        return k.mem().read((uint32_t)c.ext1, &cur, 8) &&
+                               (cur & c.ext2) != (c.ext3 & c.ext2);
+                    };
                     std::unique_lock<std::mutex> slk(g_wl_sync_mu);
                     auto it = g_wl_sync.find(key);
                     if (it != g_wl_sync.end() && it->second->woken) {
                         g_wl_sync.erase(it);
-                    } else if (stale) {
+                    } else if (stale || stale_now()) {
                         if (!(c.fflags & kNOTE_WL_IGNORE_ESTALE)) err = ESTALE;
                     } else {
                         if (it == g_wl_sync.end()) {
@@ -842,8 +852,10 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                         wp->waiting = true;
                         static const bool dbg_stuck = getenv("IOSUSER_DEBUG_STUCK") != nullptr;
                         int waits = 0;
+                        bool moved_on = false;
                         while (!wp->woken && !k.task().exiting && !k.thread().kicked) {
                             wp->cv.wait_for(slk, std::chrono::milliseconds(50));
+                            if (!wp->woken && stale_now()) { moved_on = true; break; }
                             if (dbg_stuck && ++waits == 60 && !wp->woken) {
                                 uint64_t dqs = 0;
                                 if (wlh_id >= 0x100400000ull && wlh_id < 0x180000000ull)
@@ -854,6 +866,7 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                             }
                         }
                         wp->waiting = false;
+                        if (moved_on && !wp->woken && !(c.fflags & kNOTE_WL_IGNORE_ESTALE)) err = ESTALE;
                         auto eit = g_wl_sync.find(key);
                         if (eit != g_wl_sync.end() && eit->second == wp) g_wl_sync.erase(eit);
                     }
@@ -1506,6 +1519,26 @@ void kq_clear_mach_inflight_id(Task& t, uint64_t wlh_id, uint32_t name) {
     if (kit == g_kqs.end()) return;
     for (auto& kn : kit->second.mach)
         if (kn.name == name) kn.in_flight = false;
+}
+
+// An EVFILT_MACHPORT event that was batched but never delivered (direct receive timed
+// out, or the worker stack ran out) leaves its knote disabled/in-flight; user space
+// cannot re-enable what it never saw. Restore it so the next message is delivered.
+void kq_rearm_mach_id(Task& t, uint64_t wlh_id, uint32_t name, uint64_t udata) {
+    std::lock_guard<std::mutex> g(g_mu);
+    int kqfd = t.wq_kq_hfd;
+    if (wlh_id) {
+        auto it = g_id_kqs.find({&t, wlh_id});
+        if (it == g_id_kqs.end()) return;
+        kqfd = it->second;
+    }
+    auto kit = g_kqs.find(kqfd);
+    if (kit == g_kqs.end()) return;
+    for (auto& kn : kit->second.mach) {
+        if (kn.dead || kn.name != name || kn.udata != udata) continue;
+        kn.in_flight = false;
+        if ((kn.flags & EV_DISPATCH) && !(kn.flags & EV_ONESHOT)) kn.enabled = true;
+    }
 }
 
 int kq_submit_qos_changes(Kernel& k, int kqfd, uint32_t ch_addr, uint32_t nchanges) {
