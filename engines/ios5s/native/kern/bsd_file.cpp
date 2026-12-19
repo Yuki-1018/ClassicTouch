@@ -1163,6 +1163,41 @@ Ret sys_unlink(Kernel& k, const uint32_t* a) {
     if (!var_run_path(g) && k.vfs.lower_exists(g)) k.vfs.add_whiteout(g);
     return Ret::ok(0);
 }
+// clonefileat (462): APFS clone; host has no clone, so copy regular files (same visible result).
+// Args: srcfd, src, dstfd, dst, flags. AT_FDCWD = -2. Destination must not exist.
+Ret sys_clonefileat(Kernel& k, const uint32_t* a) {
+    auto base = [&](int fd, std::string& out) {
+        if (fd == -2) { out = k.task().cwd; return true; }
+        auto f = k.task().fds.get(fd);
+        if (!f || f->gpath.empty()) return false;
+        out = f->gpath; return true;
+    };
+    std::string sb, db;
+    if (!base((int)a[0], sb) || !base((int)a[2], db)) return Ret::fail(EBADF);
+    bool nofollow = (a[4] & 1) != 0;  // CLONE_NOFOLLOW
+    std::string gs, hs = k.vfs.resolve(k.str(a[1]), sb, !nofollow, &gs);
+    struct stat st;
+    if (lstat(hs.c_str(), &st) < 0) return Ret::fail(errno);
+    if (!S_ISREG(st.st_mode)) return Ret::fail(ENOTSUP);
+    std::string gd, hd0 = k.vfs.resolve(k.str(a[3]), db, false, &gd);
+    struct stat dt;
+    if (lstat(hd0.c_str(), &dt) == 0) return Ret::fail(EEXIST);
+    std::string hd = open_write_path(k, gd, "/", O_CREAT);
+    int in = open(hs.c_str(), O_RDONLY);
+    if (in < 0) return Ret::fail(errno);
+    int out = open(hd.c_str(), O_WRONLY | O_CREAT | O_EXCL, st.st_mode & 07777);
+    if (out < 0) { int e = errno; close(in); return Ret::fail(e); }
+    char buf[65536]; ssize_t n; int err = 0;
+    while ((n = read(in, buf, sizeof buf)) > 0) {
+        ssize_t off = 0;
+        while (off < n) { ssize_t w = write(out, buf + off, n - off); if (w < 0) { err = errno; break; } off += w; }
+        if (err) break;
+    }
+    if (n < 0) err = errno;
+    close(in); close(out);
+    if (err) { unlink(hd.c_str()); return Ret::fail(err); }
+    return Ret::ok(0);
+}
 Ret sys_rename(Kernel& k, const uint32_t* a) {
     if (k.str(a[0]).empty() || k.str(a[1]).empty()) return Ret::fail(ENOENT);   // xnu namei: empty path
     std::string gf, hf = k.vfs.resolve(k.str(a[0]), k.task().cwd, false, &gf);
@@ -2237,6 +2272,7 @@ void register_bsd_file(SyscallTable& t) {
     t.bsd[123] = sys_fchown;
     t.bsd[124] = sys_fchmod;
     t.bsd[128] = sys_rename;
+    t.bsd[462] = sys_clonefileat;
     t.bsd[131] = sys_flock;
     t.bsd[132] = sys_mkfifo;
     t.bsd[14] = sys_mknod;
