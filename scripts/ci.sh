@@ -1809,7 +1809,12 @@ try:
  fields.append(("bigmsg","n=%d max=%d inst2lsd=%d top="%(len(_bm),max([_sz(_l) for _l in _bm],default=0),len(_il))+(" | ".join(_l[:190] for _l in _top) or "none")))
 except Exception:
  fields.append(("bigmsg","err"))
-_pri=["first_frame","stall","host_exit","csstore","csapps","csid","csstr","sb_term","nonblack","bigmsg","lsfiles","micnt","miwarn","exc","milog"]
+try:
+ _tl=[_l.strip()[:190] for _l in lines if "[rcvtoolarge]" in _l]
+ fields.append(("rcvtl","n=%d "%len(_tl)+(" | ".join(_tl[-4:]) or "none")))
+except Exception:
+ fields.append(("rcvtl","err"))
+_pri=["first_frame","stall","host_exit","csstore","csapps","csid","csstr","sb_term","nonblack","bigmsg","rcvtl","lsfiles","micnt","miwarn","exc","milog"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("topdup","fails","iokit123","unimpl","mg","svcopen_u","sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]

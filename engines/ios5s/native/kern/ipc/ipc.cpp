@@ -738,6 +738,10 @@ int32_t Ipc::receive(Task& t, uint32_t addr, uint32_t option, uint32_t rcv_size,
     const uint32_t msg_sz = (t.mem->is64 && m.complex()) ? msg64_size(m.data) : (uint32_t)m.data.size();
     uint32_t need = msg_sz + trailer_size(option);
     if (need > rcv_size) {
+        { static std::atomic<int> tl_n{0};
+          if (tl_n.fetch_add(1) < 100)
+              fprintf(stderr, "[rcvtoolarge] pid %d %s id %d need %u rcv_size %u option 0x%x sender %d\n",
+                      t.pid, t.exe.c_str(), m.id, need, rcv_size, option, m.sender_pid); }
         // MACH_RCV_LARGE: report the 64-bit-adjusted size (no trailer) and leave the message queued.
         if (option & kRcvLarge) {
             t.mem->w32(addr + 4, msg_sz);
