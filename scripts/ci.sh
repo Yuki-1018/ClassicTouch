@@ -1812,7 +1812,7 @@ try:
 except Exception as _e:
  fields.append(("daemons","err"))
 try:
- _ord=("SpringBoard","backboardd","installd","containermanagerd","notifyd","lsd","mediaserverd")
+ _ord=("SpringBoard","accountsd","backboardd","mediaserverd","installd","containermanagerd","notifyd","lsd")
  _blocks={}; _cur=None
  for _l in lines:
   if _l.startswith("[dump] pid"):
@@ -1821,7 +1821,7 @@ try:
    elif _cur: _cur=None
   elif _cur and (_l.startswith("[dump]") or _l.startswith("[frames64]")):
    if _cur in ("SpringBoard","backboardd") and "rcv pset" in _l: continue
-   _cap=40 if _cur=="SpringBoard" else 12 if _cur=="backboardd" else 3
+   _cap=24 if _cur=="SpringBoard" else 12 if _cur in ("backboardd","accountsd","mediaserverd") else 3
    if len(_blocks[_cur])<_cap: _blocks[_cur].append(_l.strip()[:150])
  _dk=[_x for k in _ord for _x in _blocks.get(k,[])]
  fields.append(("dumpkey"," | ".join(_dk)[:1900] or "none"))
@@ -1856,8 +1856,9 @@ try:
  _ws=[_l.strip()[:280] for _l in lines if "[wqstate]" in _l or ("[kqstate]" in _l and " q=0 " not in _l)]
  _key=[_l for _l in _ws if any(k in _l for k in ("notifyd","containermanagerd","installd","/lsd","SpringBoard","backboardd","mediaserverd"))]
  _xk=sum(1 for _l in lines if "kq-enable-xkq" in _l or "kq-submit-drop" in _l)
- _br=[_l.strip()[:130] for _l in lines if "BRController" in _l or "ButtonResolver" in _l or "kq-enable" in _l]
- fields.append(("wqstate","xkq=%d br=%s "%(_xk,";".join(_br[-3:]) or "none")+" | ".join((_key or _ws)[:5])[:800] or "none"))
+ _en=[_l.strip()[:130] for _l in lines if "kq-enable]" in _l]
+ _ma=sum(1 for _l in lines if "MobileAsset" in _l)
+ fields.append(("wqstate","xkq=%d en=%d:%s ma=%d "%(_xk,len(_en),";".join(_en[-2:]) or "none",_ma)+" | ".join((_key or _ws)[:5])[:700] or "none"))
 except Exception:
  fields.append(("wqstate","err"))
 try:
