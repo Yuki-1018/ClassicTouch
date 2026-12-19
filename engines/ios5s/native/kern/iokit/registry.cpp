@@ -1953,6 +1953,37 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
             }
             caller = f.host.get();
         }
+        // IOSurface mach-port selectors (iOS12): resolve/create in sender space here,
+        // gfx receives surface id (33) / port name (34) as scalar.
+        if (profile::ios12plus() && conn->service->name == "IOCoreSurfaceRoot" && nsin >= 1 && (selector == 33 || selector == 34)) {
+            if (selector == 33) {
+                uint32_t id = 0;
+                if (auto* e = sender.space.find((uint32_t)sin[0]); e && e->port && !e->port->dead && e->port->kobj &&
+                    std::strcmp(e->port->kobj->kind(), "io_connect") == 0) {
+                    auto* c2 = static_cast<Conn*>(e->port->kobj.get());
+                    if (c2->service && c2->service->name == "IOCoreSurfaceRoot") id = c2->type;
+                }
+                fprintf(stderr, "[gfx] IOSurface lookupFromMachPort name=%llu -> id=%u
+", (unsigned long long)sin[0], id);
+                sin[0] = id;
+            } else {
+                auto c2 = std::make_shared<Conn>();
+                c2->r = this; c2->service = conn->service; c2->type = (uint32_t)sin[0];
+                UserClientFactory f;
+                for (auto& cls : conn->service->classes)
+                    if (auto fit = factories().find(cls); fit != factories().end()) { f = fit->second; break; }
+                c2->client = f ? f(conn->service->classes[0], c2->type) : std::make_unique<StubClient>(conn->service->classes[0]);
+                c2->host = conn->host; bindTaskMemory(c2->host, sender);
+                c2->ownerPid = sender.pid; c2->ownerMem = sender.mem;
+                c2->client->host = &c2->host;
+                auto port = k_.ipc.new_port("io_connect", c2);
+                port->srights++;
+                uint32_t name = k_.ipc.insert(sender, Right{port, PORT_SEND});
+                fprintf(stderr, "[gfx] IOSurface createMachPort id=%u -> name=%u
+", c2->type, name);
+                sin[0] = name;
+            }
+        }
         conn->client->caller = caller;
         int kr = conn->client->externalMethod(selector, sin, nsin, bin.data(), bin.size(), sout, &nsout, bout.data(), &bout_size);
         conn->client->caller = nullptr;

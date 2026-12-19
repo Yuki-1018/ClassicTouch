@@ -508,9 +508,23 @@ struct CoreSurfaceClient : UserClient {
                 case 15: sel = 18; break;
                 case 21: sel = 24; break;
                 case 22: sel = 25; break;
-                case 7: case 33: case 34:
-                    fprintf(stderr, "[fail] gfx IOCoreSurfaceRoot iOS12 selector %u unimplemented\n", sel);
-                    return kIOReturnUnsupported;
+                case 33: sel = 6; break;
+                case 34:
+                    if (nIn < 1 || !sIn[0]) return (int)0xe00002c2;
+                    if (sOut && nOut) { sOut[0] = sIn[0]; *nOut = 1; }
+                    return kIOReturnSuccess;
+                case 7: {
+                    if (nIn < 2 || !sIn[1] || sIn[1] > 0xffffffffull) return (int)0xe00002c2;
+                    auto s = std::make_shared<Surface>();
+                    s->wrapped = true; s->address = (uint32_t)sIn[0]; s->allocSize = (uint32_t)sIn[1];
+                    s->bytesPerElement = 1; s->elemW = 1; s->elemH = 1;
+                    std::lock_guard<std::mutex> lk(g->mu);
+                    s->id = g->nextId++; g->surfaces[s->id] = s;
+                    if (stOutSize) *stOutSize = outCap;
+                    int r = infoOut(*s, stOut, stOutSize);
+                    if (r) g->surfaces.erase(s->id);
+                    return r;
+                }
                 default: break;
             }
         }
@@ -570,7 +584,7 @@ struct CoreSurfaceClient : UserClient {
             case 8: {  // wrapClientImage {w, h, fmt, bpe, bpr, allocSize, address}
                 if (stInSize < 28) return kIOReturnBadArgument;
                 auto s = std::make_shared<Surface>();
-                if (g->cfg.v6 && stInSize >= 32) {
+                if ((g->cfg.v6 || profile::ios12plus()) && stInSize >= 32) {
                     // iOS 6 (10B329 IOSurfaceClient wrap, 32 bytes): {u64 address, w, h, fmt, bpe, bpr, allocSize}.
                     s->address = get32(in);
                     s->width = get32(in + 8);
