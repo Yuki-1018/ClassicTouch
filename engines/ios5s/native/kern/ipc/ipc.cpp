@@ -617,6 +617,31 @@ int32_t Ipc::send(Task& t, uint32_t addr, uint32_t option, uint32_t send_size, u
                 }
         }
     }
+    {   // Diagnostic (always on, capped): large messages, to see whether a big
+        // reply (e.g. installd -> lsd enumerate dictionary) is actually sent,
+        // to whom, and whether it travels inline or as OOL.
+        static std::atomic<int> big_n{0};
+        size_t maxool = 0;
+        for (auto& d : m->descs) if (d.type == 1 || d.type == 3) maxool = std::max(maxool, d.ool.size());
+        if ((send_size >= 4096 || maxool >= 4096) && big_n.fetch_add(1) < 300) {
+            Port* dp = m->dest.port.get();
+            std::string ds;
+            for (auto& d : m->descs) {
+                char b[64];
+                if (d.type == 0) snprintf(b, sizeof b, " port");
+                else if (d.type == 2) snprintf(b, sizeof b, " ports[%zu]", d.ports.size());
+                else snprintf(b, sizeof b, " ool:%zu", d.ool.size());
+                ds += b;
+            }
+            fprintf(stderr, "[bigmsg] pid %d %s id %d size %u dest %s#%llu recv %d %s descs%s\n",
+                    t.pid, t.exe.c_str(), m->id, send_size,
+                    dp ? (dp->kobj ? dp->kobj->kind() : dp->label.c_str()) : "null",
+                    dp ? (unsigned long long)dp->serial : 0ull,
+                    (dp && dp->receiver) ? dp->receiver->pid : -1,
+                    (dp && dp->receiver) ? dp->receiver->exe.c_str() : "-",
+                    ds.c_str());
+        }
+    }
     (void)option; (void)timeout;  // queues are unbounded: sends never block
     deliver(std::move(m));
     return KERN_SUCCESS;
