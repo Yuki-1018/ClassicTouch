@@ -305,7 +305,7 @@ PYEOF
     mkdir -p build/diagnose/overlay/System/Library/Frameworks/OpenGLES.framework
     cp build/diagnose/OpenGLES build/diagnose/overlay/System/Library/Frameworks/OpenGLES.framework/OpenGLES
     set +e
-    IOSUSER_JIT64_CACHE_MB=64 IOSUSER_DUMP_THREADS=1 IOSUSER_NO_MIG_SEED=1 IOSUSER_IOKIT_PID=123 IOSUSER_ECHO_STDERR=1 IOSUSER_ECHO_ASL=1 "$IOS_USER" \
+    IOSUSER_JIT64_CACHE_MB=64 IOSUSER_DUMP_THREADS=1 IOSUSER_IOKIT_PID=123 IOSUSER_ECHO_STDERR=1 IOSUSER_ECHO_ASL=1 "$IOS_USER" \
         --profile "ios$DIAG_IOS:n51ap" \
         --root "$ROOT/build/diagnose-pkg/rootfs" \
         --devicetree "$ROOT/build/diagnose-pkg/DeviceTree.bin" \
