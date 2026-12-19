@@ -3,6 +3,7 @@
 #include "kern/host_time.h"
 #include <sys/time.h>
 
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -392,7 +393,7 @@ void Kernel::mach_trap(int num) {
             // Guests assert "Unimplemented" on kIOReturnUnsupported from a
             // user-client trap; a zeroed success is the safer default and
             // the log keeps the missing trap visible.
-            fprintf(stderr, "[fail] mach [%d] iokit_user_client_trap(0x%x, index %u, 0x%x) lr=0x%08x -> ok(stub)\n",
+            if (static std::atomic<int> c{0}; c.fetch_add(1) < 200) fprintf(stderr, "[fail] mach [%d] iokit_user_client_trap(0x%x, index %u, 0x%x) lr=0x%08x -> ok(stub)\n",
                     t.pid, r0, c.reg(1), c.reg(2), c.reg(14));
             ret = KERN_SUCCESS;
         }

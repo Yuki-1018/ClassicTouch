@@ -14,7 +14,7 @@ namespace kern::ipc {
 
 namespace {
 constexpr uint32_t kComplex = 0x80000000u;
-constexpr uint32_t kRcvLarge = 0x4, kRcvTimeout = 0x100;
+constexpr uint32_t kRcvLarge = 0x4, kRcvLargeIdentity = 0x40, kRcvTimeout = 0x100;
 constexpr uint32_t kSendTooLarge = 0x1000000e, kRcvInvalidData = 0x10004008;
 // xnu ipc_kmsg_max_body_space: IPC_KMSG_MAX_SPACE (64MB) * 3/4 - MAX_TRAILER_SIZE
 constexpr size_t kMaxMsg = (64u << 20) * 3 / 4 - 68;
@@ -712,6 +712,19 @@ int32_t Ipc::receive(Task& t, uint32_t addr, uint32_t option, uint32_t rcv_size,
         // MACH_RCV_LARGE: report the 64-bit-adjusted size (no trailer) and leave the message queued.
         if (option & kRcvLarge) {
             t.mem->w32(addr + 4, msg_sz);
+            if (option & kRcvLargeIdentity) {
+                // XNU fills the header identity so the caller can tell which
+                // port the too-large message is on; without local_port at
+                // +12 QuartzCore retries forever.
+                auto rit = t.space.rev.find(p);
+                uint32_t local_name = rit == t.space.rev.end() ? 0 : rit->second;
+                uint32_t bits = (uint32_t)(m.dest.type ? m.dest.type : PORT_SEND) << 8;
+                t.mem->w32(addr + 0, bits);
+                t.mem->w32(addr + 8, 0);
+                t.mem->w32(addr + 12, local_name);
+                t.mem->w32(addr + 16, 0);
+                t.mem->w32(addr + 20, (uint32_t)m.id);
+            }
             return RCV_TOO_LARGE;
         }
         // msg_receive_error: consume the message, hand back a bare header (dest name as local port, id) + trailer.
