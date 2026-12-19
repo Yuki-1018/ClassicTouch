@@ -623,8 +623,12 @@ int32_t Ipc::send(Task& t, uint32_t addr, uint32_t option, uint32_t send_size, u
         static std::atomic<int> big_n{0};
         size_t maxool = 0;
         for (auto& d : m->descs) if (d.type == 1 || d.type == 3) maxool = std::max(maxool, d.ool.size());
-        if ((send_size >= 4096 || maxool >= 4096) && big_n.fetch_add(1) < 300) {
-            Port* dp = m->dest.port.get();
+        Port* dp0 = m->dest.port.get();
+        bool ls_related = t.exe.find("installd") != std::string::npos || t.exe.find("/lsd") != std::string::npos ||
+            (dp0 && dp0->receiver && (dp0->receiver->exe.find("installd") != std::string::npos ||
+                                      dp0->receiver->exe.find("/lsd") != std::string::npos));
+        if (ls_related && (send_size >= 1024 || maxool >= 1024) && big_n.fetch_add(1) < 300) {
+            Port* dp = dp0;
             std::string ds;
             for (auto& d : m->descs) {
                 char b[64];
