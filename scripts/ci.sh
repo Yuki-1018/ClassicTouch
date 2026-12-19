@@ -1672,7 +1672,15 @@ try:
  fields.append(("agxev"," | ".join(_ag[:6]) or "none"))
 except Exception as _e:
  fields.append(("assertctx","err:"+repr(_e)[:80]))
-_pri=["first_frame","mg_ok","mgfiles","assertctx","bbtail","agxev","nonblack","clcd_sel","swap","crashes","exc","autostub"]
+try:
+ _idx=[_i for _i,_l in enumerate(lines) if "Unimplemented" in _l]
+ _ctx=[]
+ for _i in _idx[:1]:
+  _ctx=[_l.strip()[:130] for _l in lines[max(0,_i-18):_i+18] if "Preferences/Logging" not in _l]
+ fields.append(("unimplctx"," | ".join(_ctx)[:2600] or "none"))
+except Exception as _e:
+ fields.append(("unimplctx","err:"+repr(_e)[:80]))
+_pri=["first_frame","unimplctx","mg_ok","mgfiles","clcd_sel","swap","crashes","exc","autostub"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in ("sigctx","frames")]
 print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))
