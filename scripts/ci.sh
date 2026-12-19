@@ -1658,7 +1658,21 @@ try:
  fields.append(("autostub",cnt(r"auto-stub")))
 except Exception as _e:
  fields.append(("mg_ok","err:"+repr(_e)[:100]))
-_pri=["first_frame","mg_ok","nonblack","clcd_sel","swap","crashes","exc","iokit_nf","autostub"]
+try:
+ _mgf=[]
+ for _r,_ds,_fs in os.walk("build/diagnose/overlay"):
+  for _f in _fs:
+   if "MobileGestalt" in _f or _f.endswith(".csstore"): _mgf.append(os.path.join(_r,_f)[-90:])
+ fields.append(("mgfiles"," | ".join(_mgf[:4]) or "none"))
+ _a=[_l.strip()[:150] for _l in lines if "assertion failed" in _l.lower() or "Unimplemented" in _l]
+ fields.append(("assertctx"," | ".join(_a[:6]) or "none"))
+ _b=[_l.strip()[:110] for _l in lines if "backboardd" in _l or "SpringBoard" in _l]
+ fields.append(("bbtail"," | ".join(_b[-8:]) or "none"))
+ _ag=[_l.strip()[:110] for _l in lines if "AGXAccelerator" in _l or "IOAcceleratorES" in _l]
+ fields.append(("agxev"," | ".join(_ag[:6]) or "none"))
+except Exception as _e:
+ fields.append(("assertctx","err:"+repr(_e)[:80]))
+_pri=["first_frame","mg_ok","mgfiles","assertctx","bbtail","agxev","nonblack","clcd_sel","swap","crashes","exc","autostub"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in ("sigctx","frames")]
 print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))
