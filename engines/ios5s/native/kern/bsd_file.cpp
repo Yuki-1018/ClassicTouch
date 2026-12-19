@@ -1531,6 +1531,7 @@ static void host_statfs_to_guest(const char* path, GuestStatfs& g) {
 #endif
 static_assert(sizeof(GuestStatfs) == 2168);
 void fake_root_statfs(Kernel& k, GuestStatfs& f);
+void fake_data_statfs(Kernel& k, GuestStatfs& f);
 // stat of a guest path (parent ids): host stat natively, vfsops in the web build.
 void stat_guest(Kernel& k, const std::string& g, struct stat* s) {
 #ifdef IOS_USER_VFS_EXTERN
@@ -1607,8 +1608,13 @@ static Ret build_attrs(Kernel& k, const struct stat& s, const std::string& gpath
     if (return_attrs) { uint32_t r[5] = {ret_cmn, ret_vol, ret_dir, ret_file, 0}; p.put(r, 20); }   // ATTR_CMN_RETURNED_ATTRS
     if (pack_error) p.u32(0);                                         // ATTR_CMN_ERROR (right after RETURNED_ATTRS)
     if (cmn & 0x1) p.ref(name);                                      // NAME
-    if (cmn & 0x2) p.u32((uint32_t)s.st_dev);                        // DEVID
-    if (cmn & 0x4) { p.u32((uint32_t)s.st_dev); p.u32(0x11); }       // FSID
+    // DEVID/FSID must agree with stat's st_dev and statfs's f_fsid: all three
+    // name the guest mount (guest_dev), not the raw host volume. LaunchServices
+    // keys FSNodes by (fsid, fileid) and maps them to a volume via statfs;
+    // a mismatch makes every bundle on the volume unresolvable (csstore empty).
+    const uint32_t gdev = gpath.empty() ? (uint32_t)s.st_dev : (uint32_t)k.vfs.guest_dev(gpath);
+    if (cmn & 0x2) p.u32(gdev);                                      // DEVID
+    if (cmn & 0x4) { p.u32(gdev); p.u32(0x11); }                     // FSID
     if (cmn & 0x8) {                                                  // OBJTYPE
         uint32_t t = S_ISREG(s.st_mode) ? 1 : S_ISDIR(s.st_mode) ? 2 : S_ISBLK(s.st_mode) ? 3 : S_ISCHR(s.st_mode) ? 4
                    : S_ISLNK(s.st_mode) ? 5 : S_ISSOCK(s.st_mode) ? 6 : S_ISFIFO(s.st_mode) ? 7 : 0;
@@ -1657,7 +1663,11 @@ static Ret build_attrs(Kernel& k, const struct stat& s, const std::string& gpath
     if (cmn & 0x40000000) p.u32(4);                                  // DATA_PROTECT_FLAGS (PROTECTION_CLASS_D)
     if (vol) {
         GuestStatfs f{};
-        fake_root_statfs(k, f);
+        if (gpath == "/var" || gpath.rfind("/var/", 0) == 0 || gpath == "/private/var" ||
+            gpath.rfind("/private/var/", 0) == 0)
+            fake_data_statfs(k, f);
+        else
+            fake_root_statfs(k, f);
         if (vol & 0x1) p.u32(0x11);                                  // FSTYPE
         if (vol & 0x2) p.u32(0x482b);                                // SIGNATURE ('H+')
         if (vol & 0x4) p.u64((uint64_t)f.f_blocks * f.f_bsize);      // SIZE
@@ -1840,6 +1850,10 @@ void fake_root_statfs(Kernel& k, GuestStatfs& f) {
     strlcpy(f.f_mntfromname, "/dev/disk0s1", sizeof f.f_mntfromname);
     strlcpy(f.f_fstypename, "hfs", sizeof f.f_fstypename);
     f.f_flags = MNT_RDONLY | MNT_ROOTFS | MNT_LOCAL;
+    // f_fsid must equal getattrlist FSID / stat st_dev for this mount (see
+    // build_attrs): {guest_dev, 0x11}, not the host volume's fsid.
+    f.f_fsid[0] = (int32_t)k.vfs.guest_dev("/");
+    f.f_fsid[1] = 0x11;
 }
 // The data partition (/private/var) is the overlay: a writable mount with the host's free space.
 // With only the full read-only rootfs (0 bytes free), Camera refused to start ("Cannot Take
@@ -1875,6 +1889,8 @@ void fake_data_statfs(Kernel& k, GuestStatfs& f) {
     strlcpy(f.f_mntfromname, "/dev/disk0s2", sizeof f.f_mntfromname);
     strlcpy(f.f_fstypename, "hfs", sizeof f.f_fstypename);
     f.f_flags = MNT_LOCAL | MNT_NOSUID | MNT_NODEV;
+    f.f_fsid[0] = (int32_t)k.vfs.guest_dev("/private/var");
+    f.f_fsid[1] = 0x11;
 }
 bool is_data_path(const std::string& g) {
     return g == "/var" || g.rfind("/var/", 0) == 0 || g == "/private/var" || g.rfind("/private/var/", 0) == 0;
