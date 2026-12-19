@@ -310,7 +310,7 @@ PYEOF
         --root "$ROOT/build/diagnose-pkg/rootfs" \
         --devicetree "$ROOT/build/diagnose-pkg/DeviceTree.bin" \
         --overlay "$ROOT/build/diagnose/overlay" \
-        --headless --gl on --seconds "${DIAGNOSE_SECONDS:-150}" \
+        --headless --gl on --seconds "${DIAGNOSE_SECONDS:-240}" \
         --png-dir "$ROOT/build/diagnose/png" --png-every 30 \
         /sbin/launchd > build/diagnose/boot.log 2>&1
     echo "$?" > build/diagnose/exit.txt; echo "ios-user exit=$(cat build/diagnose/exit.txt)"
@@ -1720,7 +1720,16 @@ try:
  fields.append(("migfiles"," | ".join(_mig[:6]) or "none"))
 except Exception as _e:
  fields.append(("csapps","err:"+repr(_e)[:80]))
-_pri=["first_frame","host_exit","sbx","cmgr_neg1","csstore","clcd_sel","swap","lsctx","csapps","migfiles","sbctx","exc","crashes","hostbt","boottail","unimplctx","assertctx","bbtail","agxev","topdup","mg_ok","nonblack"]
+try:
+ import glob as _gl3
+ _mi=_gl3.glob("build/diagnose/overlay/**/mobile_installation.log*",recursive=True)
+ _tail=[]
+ for _f in _mi[:2]:
+  _tail+=open(_f,errors="replace").read().splitlines()[-6:]
+ fields.append(("milog"," | ".join(x.strip()[:170] for x in _tail) or "none"))
+except Exception as _e:
+ fields.append(("milog","err:"+repr(_e)[:80]))
+_pri=["first_frame","host_exit","sbx","cmgr_neg1","csstore","clcd_sel","swap","milog","lsctx","csapps","migfiles","sbctx","exc","crashes","hostbt","boottail","unimplctx","assertctx","bbtail","agxev","topdup","mg_ok","nonblack"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]
