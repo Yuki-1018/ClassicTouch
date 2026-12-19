@@ -449,6 +449,25 @@ struct AccelClient : UserClient {
         return rc;
     }
 };
+// IOAcceleratorES (PowerVR ES accelerator on A7/sgx): mediaserverd probes it 29x/run and
+// CVPixelBufferCreate(128x128, HDR.videoprocessor) fails before any IOSurface create while
+// it is absent (run #232 mscls IOAcceleratorES0:29). Diagnostic client: record every
+// selector the guest actually calls and return Unsupported (no fake success) so the real
+// contract can be implemented from evidence.
+struct AccelESClient : UserClient {
+    int externalMethod(uint32_t sel, const uint64_t* in, uint32_t nin, const void* sin, size_t sinSize, uint64_t* out,
+                       uint32_t* nout, void* sout, size_t* soutSize) override {
+        static int logged = 0;
+        if (logged++ < 40)
+            fprintf(stderr, "[accel-es] sel=%u nin=%u sin=%zu in0=%llx in1=%llx noutcap=%u soutcap=%zu
+", sel, nin,
+                    sinSize, nin > 0 ? (unsigned long long)in[0] : 0ull, nin > 1 ? (unsigned long long)in[1] : 0ull,
+                    nout ? *nout : 0, soutSize ? *soutSize : 0);
+        if (nout) *nout = 0;
+        if (soutSize) *soutSize = 0;
+        return kIOReturnUnsupported;
+    }
+};
 }  // namespace
 
 void registerUserClients(std::shared_ptr<Gfx> g) {
@@ -457,6 +476,10 @@ void registerUserClients(std::shared_ptr<Gfx> g) {
     register_user_client("IOCoreSurfaceRoot", [g](const std::string&, uint32_t type) { return makeCoreSurfaceClient(g, type); });
     kern::iokit::register_service("AppleM2ScalerCSCDriver", {"AppleM2ScalerCSCDriver"}, "<dict></dict>");
     register_user_client("AppleM2ScalerCSCDriver", [g](const std::string&, uint32_t) { return std::make_unique<AccelClient>(g); });
+    kern::iokit::register_service("IOAcceleratorES", {"IOAcceleratorES"}, "<dict></dict>");
+    register_user_client("IOAcceleratorES", [](const std::string&, uint32_t) { return std::make_unique<AccelESClient>(); });
+    kern::iokit::register_service("IOAcceleratorESLegacy", {"IOAcceleratorESLegacy"}, "<dict></dict>");
+    register_user_client("IOAcceleratorESLegacy", [](const std::string&, uint32_t) { return std::make_unique<AccelESClient>(); });
     // AGXAccelerator / IOAcceleratorES are intentionally NOT published.
     // A zero-returning stub makes QuartzCore take the Metal (AGXMetalA7)
     // path, which cannot initialise without a real A7 GPU implementation,
