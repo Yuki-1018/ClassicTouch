@@ -1704,7 +1704,23 @@ try:
  fields.append(("sbctx"," | ".join(_sc) or "none"))
 except Exception as _e:
  fields.append(("sbctx","err:"+repr(_e)[:80]))
-_pri=["first_frame","host_exit","sbx","cmgr_neg1","csstore","clcd_sel","swap","sbctx","exc","crashes","hostbt","boottail","unimplctx","assertctx","bbtail","agxev","topdup","mg_ok","nonblack"]
+try:
+ _ls=[_l.strip()[:170] for _l in lines if ("lsd" in _l or "installd" in _l) and "[vfs]" not in _l and "[krpc]" not in _l]
+ fields.append(("lsctx"," | ".join(_ls[-8:]) or "none"))
+except Exception as _e:
+ fields.append(("lsctx","err:"+repr(_e)[:80]))
+try:
+ import glob as _gl2, re as _re2
+ _cs=_gl2.glob("build/diagnose/overlay/**/com.apple.LaunchServices-*.csstore",recursive=True)
+ _cnt=0
+ for _f in _cs:
+  _cnt+=len(set(_re2.findall(rb"com\.apple\.[A-Za-z0-9_.-]+",open(_f,"rb").read())))
+ fields.append(("csapps",str(_cnt)))
+ _mig=_gl2.glob("build/diagnose/overlay/**/*[Mm]igration*",recursive=True)
+ fields.append(("migfiles"," | ".join(_mig[:6]) or "none"))
+except Exception as _e:
+ fields.append(("csapps","err:"+repr(_e)[:80]))
+_pri=["first_frame","host_exit","sbx","cmgr_neg1","csstore","clcd_sel","swap","lsctx","csapps","migfiles","sbctx","exc","crashes","hostbt","boottail","unimplctx","assertctx","bbtail","agxev","topdup","mg_ok","nonblack"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]
