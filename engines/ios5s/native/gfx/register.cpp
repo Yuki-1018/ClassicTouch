@@ -475,11 +475,14 @@ void registerUserClients(std::shared_ptr<Gfx> g) {
     register_user_client("IOCoreSurfaceRoot", [g](const std::string&, uint32_t type) { return makeCoreSurfaceClient(g, type); });
     kern::iokit::register_service("AppleM2ScalerCSCDriver", {"AppleM2ScalerCSCDriver"}, "<dict></dict>");
     register_user_client("AppleM2ScalerCSCDriver", [g](const std::string&, uint32_t) { return std::make_unique<AccelClient>(g); });
-    kern::iokit::register_service("IOAcceleratorES", {"IOAcceleratorES"}, "<dict></dict>");
+    kern::iokit::register_service("IOAcceleratorES", {"IOAcceleratorES"}, "<dict></dict>", {"backboardd"});
     register_user_client("IOAcceleratorES", [](const std::string&, uint32_t) { return std::make_unique<AccelESClient>(); });
-    kern::iokit::register_service("IOAcceleratorESLegacy", {"IOAcceleratorESLegacy"}, "<dict></dict>");
+    kern::iokit::register_service("IOAcceleratorESLegacy", {"IOAcceleratorESLegacy"}, "<dict></dict>", {"backboardd"});
     register_user_client("IOAcceleratorESLegacy", [](const std::string&, uint32_t) { return std::make_unique<AccelESClient>(); });
-    // AGXAccelerator / IOAcceleratorES are intentionally NOT published.
+    // AGXAccelerator is intentionally NOT published. IOAcceleratorES is published
+    // above but hidden from backboardd: run #234-236 eswho=backboarddmatch:1 and
+    // first_frame vanished (QuartzCore takes the ES path our GLES svc compositor
+    // cannot serve), while mediaserverd needs its presence (crash loop 1277 -> ~95).
     // A zero-returning stub makes QuartzCore take the Metal (AGXMetalA7)
     // path, which cannot initialise without a real A7 GPU implementation,
     // and backboardd asserts "Unimplemented" after reading
