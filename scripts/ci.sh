@@ -1725,10 +1725,12 @@ try:
  fields.append(("eswho",",".join("%s:%d"%(k,v) for k,v in sorted(_esc.items()))[:400] or "none"))
  _es=[_l.strip()[:150] for _l in lines if "[accel-es]" in _l]
  fields.append(("esctx","n=%d "%len(_es)+(" | ".join(_es[:6]) or "none")))
- _ff=sorted(set(_l.strip()[:160] for _l in lines if any(x in _l for x in (".mov",".mp4","Wallpaper","wallpaper")) and "Preferences/Logging" not in _l))
+ _ff=sorted(set(_l.strip()[:160] for _l in lines if any(x in _l for x in ("Wallpaper","wallpaper",".aif",".caf",".m4a","AVAudio")) and "Preferences/Logging" not in _l))
  fields.append(("figfile","n=%d "%len(_ff)+(" | ".join(_ff[:5]) or "none")))
  _bio=sorted(set(_l.strip()[:150] for _l in lines if "biometric" in _l.lower() and "Preferences/Logging" not in _l))
- fields.append(("figfile","ev","abort_ctx","n=%d "%len(_bio)+(" | ".join(_bio[:5]) or "none")))
+ _flt=[_l.strip()[:220] for _l in lines if "guest fault" in _l]
+ fields.append(("faultctx","n=%d "%len(_flt)+(" | ".join(_flt[-3:]) or "none")))
+ fields.append(("bioctx","n=%d "%len(_bio)+(" | ".join(_bio[:5]) or "none")))
  _rn=[_l.strip()[:170] for _l in lines if "[dump]" in _l and " running " in _l]
  fields.append(("runctx","n=%d "%len(_rn)+(" | ".join(_rn[:6]) or "none")))
  _sb=[_l.strip()[:150] for _l in lines if ("[122]" in _l or "stderr 122" in _l) and "Preferences/Logging" not in _l]
@@ -1847,7 +1849,7 @@ try:
  fields.append(("rcvtl","n=%d "%len(_tl)+(_tl[-1] if _tl else "none")))
 except Exception:
  fields.append(("rcvtl","err"))
-_pri=["first_frame","stall","host_exit","csstore","csapps","sb_term","nonblack","pngs","gfxn","setup","activation","bootlog_lines","msctx","cvctx","surfctx","mscls","esctx","eswho","figfile","ev","abort_ctx","unimplctx","dumpkey","sbctx","runctx","sbtail","daemons","swap","exc","boottail"]
+_pri=["first_frame","stall","host_exit","csstore","csapps","sb_term","nonblack","pngs","gfxn","setup","activation","bootlog_lines","msctx","cvctx","surfctx","mscls","esctx","eswho","faultctx","figfile","ev","abort_ctx","unimplctx","dumpkey","sbctx","runctx","sbtail","daemons","swap","exc","boottail"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("topdup","fails","iokit123","unimpl","mg","svcopen_u","sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]
