@@ -1812,7 +1812,7 @@ try:
 except Exception as _e:
  fields.append(("daemons","err"))
 try:
- _ord=("SpringBoard","backboardd","installd","containermanagerd","notifyd","lsd","mediaserverd")
+ _ord=("backboardd","SpringBoard","installd","containermanagerd","notifyd","lsd","mediaserverd")
  _blocks={}; _cur=None
  for _l in lines:
   if _l.startswith("[dump] pid"):
@@ -1820,7 +1820,7 @@ try:
    if _cur and _cur not in _blocks: _blocks[_cur]=[_l.strip()[:90]]
    elif _cur: _cur=None
   elif _cur and (_l.startswith("[dump]") or _l.startswith("[frames64]")):
-   _cap=40 if _cur=="SpringBoard" else 3
+   _cap=40 if _cur in ("SpringBoard","backboardd") else 3
    if len(_blocks[_cur])<_cap: _blocks[_cur].append(_l.strip()[:150])
  _dk=[_x for k in _ord for _x in _blocks.get(k,[])]
  fields.append(("dumpkey"," | ".join(_dk)[:1900] or "none"))
