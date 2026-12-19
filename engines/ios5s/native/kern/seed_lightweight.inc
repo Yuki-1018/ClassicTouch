@@ -143,7 +143,7 @@ static void seed_ios12_lightweight(const std::string& overlay) {
     // Seed com.apple.migration.plist on fresh iOS 9-12 installs so datamigrator does not spawn
     // 67 empty DataClassMigrators (migrationpluginwrapper) when there is no prior user data to migrate.
     // LaunchServices still populates the full app DB via lsd -> installd, and Setup.app still runs normally.
-    if (profile::ios9plus()) {
+    if (profile::ios9plus() && !getenv("IOSUSER_NO_MIG_SEED")) {
         std::string mp = overlay + "/private/var/mobile/Library/Preferences/com.apple.migration.plist";
         struct stat mpst;
         if (stat(mp.c_str(), &mpst) != 0) {

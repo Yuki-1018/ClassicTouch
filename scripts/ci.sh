@@ -305,7 +305,7 @@ PYEOF
     mkdir -p build/diagnose/overlay/System/Library/Frameworks/OpenGLES.framework
     cp build/diagnose/OpenGLES build/diagnose/overlay/System/Library/Frameworks/OpenGLES.framework/OpenGLES
     set +e
-    IOSUSER_JIT64_CACHE_MB=64 IOSUSER_DUMP_THREADS=1 IOSUSER_IOKIT_PID=123 IOSUSER_ECHO_STDERR=1 IOSUSER_ECHO_ASL=1 "$IOS_USER" \
+    IOSUSER_JIT64_CACHE_MB=64 IOSUSER_DUMP_THREADS=1 IOSUSER_NO_MIG_SEED=1 IOSUSER_IOKIT_PID=123 IOSUSER_ECHO_STDERR=1 IOSUSER_ECHO_ASL=1 "$IOS_USER" \
         --profile "ios$DIAG_IOS:n51ap" \
         --root "$ROOT/build/diagnose-pkg/rootfs" \
         --devicetree "$ROOT/build/diagnose-pkg/DeviceTree.bin" \
@@ -1789,7 +1789,17 @@ try:
  fields.append(("dumpkey"," | ".join(_dk[:14])[:1200] or "none"))
 except Exception as _e:
  fields.append(("dumpkey","err"))
-_pri=["first_frame","stall","host_exit","csstore","csapps","csid","csstr","sb_term","nonblack","daemons","dumpkey","micnt","miwarn","exc","milog"]
+try:
+ _lf=[]
+ for _r,_ds,_fs in os.walk("build/diagnose/overlay"):
+  for _f in _fs:
+   _p=os.path.join(_r,_f)
+   if any(k in _p for k in ("LaunchServices","launchservices","csstore","migration","lsd")):
+    _lf.append(_p.split("overlay/")[-1]+":"+str(os.path.getsize(_p)))
+ fields.append(("lsfiles"," | ".join(_lf[:10])[:900] or "none"))
+except Exception as _e:
+ fields.append(("lsfiles","err"))
+_pri=["first_frame","stall","host_exit","csstore","csapps","csid","csstr","sb_term","nonblack","daemons","dumpkey","lsfiles","micnt","miwarn","exc","milog"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("topdup","fails","iokit123","unimpl","mg","svcopen_u","sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]
