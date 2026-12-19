@@ -1548,9 +1548,16 @@ static const char *fe_getString(void *gc, unsigned name)
         if (!(renderer[gpu] = fe_cstring(text, size, "PowerVR ")))
             renderer[gpu] = gpu == FE_MBX ? "PowerVR MBXLite with VGPLite" :
                             gpu >= FE_543_1 ? "PowerVR SGX 543" : "PowerVR SGX 535";
+        if (gpu != FE_MBX && fe_sgx_driver(&drv, &dsize) == 4) {
+            /* A7 (iPhone 5s): AGXGLDriver, not PowerVR. iOS 12 QuartzCore
+             * created an API-3 context; report the ES3 identity it checks. */
+            renderer[gpu] = "Apple A7 GPU";
+            version[gpu] = "OpenGL ES 3.0 Apple A7 GPU";
+            glsl = "OpenGL ES GLSL ES 3.00";
+        }
     }
     switch (name) {
-    case 0x1F00: return "Imagination Technologies";
+    case 0x1F00: return renderer[gpu] && renderer[gpu][0] == 'A' ? "Apple Inc." : "Imagination Technologies";
     case 0x1F01: return renderer[gpu];
     case 0x1F02: return version[gpu];
     case 0x1F03: return ext[gpu];
@@ -1767,7 +1774,7 @@ __attribute__((visibility("default")))
 }
 @end
 
-struct eagl_private { GuestGC *gc; EAGLSharegroup *sharegroup; NSUInteger api; void **macro; id debug_label; };
+struct eagl_private { GuestGC *gc; EAGLSharegroup *sharegroup; NSUInteger api; void **macro; id debug_label; BOOL multi_threaded; };
 
 __attribute__((visibility("default")))
 @interface EAGLContext : NSObject { @public struct eagl_private *_private; }
@@ -1885,6 +1892,27 @@ __attribute__((visibility("default")))
 {
     (void)target;
     return fe_present(_private->gc) != 0;
+}
+/* iOS 12 EAGL additions QuartzCore may call on the API-3 context. */
+- (BOOL)isMultiThreaded { return _private->multi_threaded; }
+- (void)setMultiThreaded:(BOOL)mt { _private->multi_threaded = mt; }
+- (BOOL)presentRenderbuffer:(NSUInteger)target atTime:(double)t
+{ (void)t; return [self presentRenderbuffer:target]; }
+- (BOOL)presentRenderbuffer:(NSUInteger)target afterMinimumDuration:(double)d
+{ (void)d; return [self presentRenderbuffer:target]; }
+- (BOOL)texImageIOSurface:(void *)surface target:(NSUInteger)target internalFormat:(NSUInteger)ifmt
+                    width:(NSUInteger)width height:(NSUInteger)height format:(NSUInteger)format type:(NSUInteger)type
+                    plane:(NSUInteger)plane
+{
+    return [self texImageIOSurface:surface target:target internalFormat:ifmt width:width height:height
+                            format:format type:type plane:plane invert:NO];
+}
+- (void)setBlockFence:(void (^)(void))block onQueue:(void *)queue
+{
+    /* No GPU fence queue here: the host draws synchronously through the
+     * guest-service trap, so the fence is already satisfied. */
+    (void)queue;
+    if (block) block();
 }
 
 /* An IOSurface (2.x: a CoreSurfaceBuffer) as a texture's image or as the renderbuffer's storage; nil detaches. The

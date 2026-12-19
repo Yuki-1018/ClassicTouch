@@ -98,6 +98,7 @@ prepare_diagnose_refs() {
     export DYNARMIC_SRC="$ROOT/build/dynarmic"
     # ipsw/jailbreak.cpp #embeds this; prepare_common decodes it for build.
     decode_b64 engines/ios5s/native/ipsw/bootstrap/apt7-lib_0.7.25.3-16.tar.gz.b64
+    decode_b64 engines/ios5s/native/gles/guest/prebuilt/OpenGLES-armv6-armv7.b64
 }
 
 prepare_toolchain() {
@@ -201,7 +202,7 @@ do_diagnose() {
     # Any source change changes the hash and forces a clean rebuild, so a
     # stale-object link cannot happen (checkout mtimes are never trusted).
     mkdir -p build/diagnose-cache
-    SRC_HASH="$( { find engines/ios5s/native -type f \( -name '*.cpp' -o -name '*.h' -o -name '*.mm' -o -name '*.c' -o -name 'CMakeLists.txt' \) -print0 | sort -z | xargs -0 cat; cat patches/dynarmic.patch patches/dynarmic-oaknut.patch; echo "$DYNARMIC_REV"; } | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1 )"
+    SRC_HASH="$( { find engines/ios5s/native -type f \( -name '*.cpp' -o -name '*.h' -o -name '*.mm' -o -name '*.c' -o -name 'CMakeLists.txt' \) -print0 | sort -z | xargs -0 cat; cat patches/dynarmic.patch patches/dynarmic-oaknut.patch scripts/ci.sh; echo "$DYNARMIC_REV"; } | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1 )"
     HARNESS=build/diagnose-cache/harness-build
     IPSW2ROOT_BUILD=build/diagnose-cache/ipsw2root-build
     if [ "$(cat build/diagnose-cache/.src-hash 2>/dev/null)" = "$SRC_HASH" ] \
@@ -215,7 +216,7 @@ do_diagnose() {
     cmake -G Ninja -S engines/ios5s/native -B "$HARNESS" \
         -DCMAKE_BUILD_TYPE=Release \
         -DDYNARMIC_SRC="$ROOT/build/dynarmic" \
-        -DIOS_USER_SOFTMEM=ON -DIOS_USER_GLES=OFF -DIOS_USER_EMBEDDED_DYLIB=OFF \
+        -DIOS_USER_SOFTMEM=ON -DIOS_USER_GLES=ON -DIOS_USER_GLES_MINIGLIB=ON -DIOS_USER_EMBEDDED_DYLIB=OFF \
         -DIOS_USER_DUAL_MAP=OFF -DIOS_USER_MAPJIT_AUTO=OFF -DIOS_USER_GUEST_VD=OFF \
         -DIOS_USER_ROOTCA=OFF -DIOS_USER_HOST_APP=OFF
     ninja -C "$HARNESS" -j"$JOBS" ios-user
@@ -296,13 +297,20 @@ PYEOF
 
     step diagnose-boot
     rm -rf build/diagnose/overlay build/diagnose/png && mkdir -p build/diagnose/overlay build/diagnose/png
+    # Guest OpenGLES override (arm64 slice built from source) + host GLES:
+    # without it QuartzCore falls to the cached AGXGLDriver and asserts.
+    bash engines/ios5s/native/gles/guest/build-arm64.sh \
+        "$ROOT/engines/ios5s/native/gles/guest/prebuilt/OpenGLES-armv6-armv7" \
+        "$ROOT/build/diagnose/OpenGLES"
+    mkdir -p build/diagnose/overlay/System/Library/Frameworks/OpenGLES.framework
+    cp build/diagnose/OpenGLES build/diagnose/overlay/System/Library/Frameworks/OpenGLES.framework/OpenGLES
     set +e
     IOSUSER_JIT64_CACHE_MB=64 IOSUSER_IOKIT_PID=123 IOSUSER_ECHO_STDERR=1 IOSUSER_ECHO_ASL=1 "$IOS_USER" \
         --profile "ios$DIAG_IOS:n51ap" \
         --root "$ROOT/build/diagnose-pkg/rootfs" \
         --devicetree "$ROOT/build/diagnose-pkg/DeviceTree.bin" \
         --overlay "$ROOT/build/diagnose/overlay" \
-        --headless --gl off --seconds "${DIAGNOSE_SECONDS:-150}" \
+        --headless --gl on --seconds "${DIAGNOSE_SECONDS:-150}" \
         --png-dir "$ROOT/build/diagnose/png" --png-every 30 \
         /sbin/launchd > build/diagnose/boot.log 2>&1
     echo "ios-user exit=$?"
@@ -1680,10 +1688,10 @@ try:
  _ctx=[]
  for _i in _idx[:1]:
   _ctx=[_l.strip()[:130] for _l in lines[max(0,_i-18):_i+18] if "Preferences/Logging" not in _l]
- fields.append(("unimplctx"," | ".join(_ctx)[:2600] or "none"))
+ fields.append(("unimplctx"," | ".join(_ctx)[:700] or "none"))
 except Exception as _e:
  fields.append(("unimplctx","err:"+repr(_e)[:80]))
-_pri=["first_frame","unimplctx","mg_ok","mgfiles","clcd_sel","swap","crashes","exc","autostub"]
+_pri=["first_frame","sbx","cmgr_neg1","mg_ok","csstore","clcd_sel","swap","crashes","exc","autostub","unimplctx"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in ("sigctx","frames")]
 print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))
