@@ -501,7 +501,22 @@ struct CoreSurfaceClient : UserClient {
                 case 5: sel = 7; break;
                 case 6: sel = 8; break;
                 case 9: sel = 11; break;
-                case 10: sel = 12; break;
+                case 10: {  // CopyAllValues {u32 id,u8} -> {u32 size,u32 valuesSeed,payload}
+                    if (stInSize < 4) return (int)0xe00002c2;
+                    std::lock_guard<std::mutex> lk(g->mu);
+                    auto s = g->find(get32(in));
+                    if (!s) return (int)0xe00002f0;
+                    std::string dict = "<dict>";
+                    for (auto& kv : s->values) dict += "<key>" + kv.first + "</key>" + kv.second;
+                    dict += "</dict>";
+                    uint32_t total = (uint32_t)(8 + dict.size() + 1);
+                    if (!stOut || outCap < total) return (int)0xe00002f1;
+                    uint32_t hdr[2] = {total, s->valuesSeed};
+                    memcpy(stOut, hdr, 8);
+                    memcpy((uint8_t*)stOut + 8, dict.c_str(), dict.size() + 1);
+                    *stOutSize = total;
+                    return kIOReturnSuccess;
+                }
                 case 11: sel = 13; break;
                 case 12: sel = 7; break;
                 case 14: sel = 17; break;
@@ -660,6 +675,7 @@ struct CoreSurfaceClient : UserClient {
                     else if (items.size() >= 2) s->values.erase(keyOf(items[1]));
                     else s->values.clear();
                 }
+                s->valuesSeed++; g->writeState(*s);
                 return kIOReturnSuccess;
             }
             case 12: {  // copyValue {id} + key + NUL (just NUL = all values)

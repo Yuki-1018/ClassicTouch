@@ -240,13 +240,14 @@ std::shared_ptr<Surface> Gfx::find(uint32_t id) {
 uint32_t Gfx::allocState(UserClientHost* host) {
     // 32-byte state blocks carved out of one guest page per task.
     auto& sp = statePages[host];
-    if (!sp.first || sp.second + 32 > 4096) {
+    uint32_t stride = profile::ios12plus() ? 0xa0 : 32;
+    if (!sp.first || sp.second + stride > 4096) {
         sp.first = host->map_anywhere ? host->map_anywhere(4096) : 0;
         sp.second = 0;
         if (!sp.first) return 0;
     }
     uint32_t a = sp.first + sp.second;
-    sp.second += 32;
+    sp.second += stride;
     return a;
 }
 
@@ -314,8 +315,15 @@ bool Gfx::ensureMapped(Surface& s, UserClientHost* host) {
 void Gfx::writeState(Surface& s) {
     // iOS 1-10: seed at +0x08, useCount at +0x0c.
     // iOS 11-12 (IOSurfaceClientGetSeed): seed at +0x0c, useCount at +0x08.
-    uint32_t st[5] = {0, 0, s.seed, s.useCount, 0};
+    uint32_t st[9] = {0, 0, s.seed, s.useCount, 0, 0, 0, 0, 0};
     if (profile::ios11plus()) { st[2] = s.useCount; st[3] = s.seed; }
+    if (profile::ios12plus()) {
+        // valuesSeed +0x18, valuesSize +0x20 (8B header + serialized dict); guest
+        // CopyAllValues returns NULL without calling kernel when size is 0.
+        size_t payload = 20;
+        for (auto& kv : s.values) payload += kv.first.size() + kv.second.size() + 24;
+        st[6] = s.valuesSeed; st[8] = (uint32_t)(8 + payload);
+    }
     if (s.hasHost()) { memcpy(s.hostBase() + s.stateOff, st, sizeof st); return; }
     if (!s.owner || !s.statePtr || !s.owner->write) return;
     s.owner->write(s.statePtr, st, sizeof st);

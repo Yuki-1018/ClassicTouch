@@ -67,7 +67,7 @@ struct Surface {
     UserClientHost* owner = nullptr;  // whose address space holds the pixels
     uint32_t address = 0;             // guest address in owner (0 = not yet backed)
     uint32_t statePtr = 0;            // guest address of the shared state block in owner
-    uint32_t seed = 1, useCount = 0, refs = 1;
+    uint32_t seed = 1, useCount = 0, refs = 1, valuesSeed = 1;
     std::map<std::string, std::string> values;  // IOSurfaceSetValue: key -> serialized XML value
     // IOSurfacePlaneInfo (planar formats such as '420v'): offsets are from the surface base.
     struct Plane { uint32_t width = 0, height = 0, bytesPerRow = 0, offset = 0, size = 0; uint16_t bytesPerElement = 1; uint8_t elemW = 1, elemH = 1; };
