@@ -1700,7 +1700,7 @@ fields.append(("hostbt"," | ".join(_l.strip()[:220] for _l in lines[_hi[0]+1:_hi
 fields.append(("boottail"," | ".join(_l.strip()[:130] for _l in lines[-6:]) or "none"))
 try:
  _si=[_i for _i,_l in enumerate(lines) if "SBApplicationInfo" in _l]
- _sc=[_l.strip()[:160] for _l in lines[max(0,_si[0]-40):_si[0]] if "[vfs]" not in _l][-10:] if _si else []
+ _sc=[_l.strip()[:220] for _l in lines[_si[0]:_si[0]+3]]+[_l.strip()[:160] for _l in lines[max(0,_si[0]-200):_si[0]] if "stderr 122" in _l][-6:] if _si else []
  fields.append(("sbctx"," | ".join(_sc) or "none"))
 except Exception as _e:
  fields.append(("sbctx","err:"+repr(_e)[:80]))
