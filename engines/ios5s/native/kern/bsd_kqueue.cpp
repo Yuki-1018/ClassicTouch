@@ -787,6 +787,16 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                     }
                 }
             }
+            if (submit && (c.flags & EV_ENABLE) &&
+                (k.task().exe.find("notifyd") != std::string::npos ||
+                 k.task().exe.find("backboardd") != std::string::npos ||
+                 k.task().exe.find("containermanagerd") != std::string::npos)) {
+                static std::atomic<int> en_log{0};
+                if (en_log.fetch_add(1) < 48)
+                    fprintf(stderr, "[kq-enable] pid %d %s ident 0x%llx flags 0x%x udata 0x%llx err %d routed fd=%d wlh=0x%llx\n",
+                            k.task().pid, k.task().exe.c_str(), (unsigned long long)c.ident, c.flags,
+                            (unsigned long long)c.udata, err, kqfd, (unsigned long long)wlh_id);
+            }
             if (c.flags & EV_DELETE) wq_cancel_kevent(k, k.task(), wlh_id, c.filter, c.ident, c.udata, udata_spec);
             if ((err || (c.flags & EV_RECEIPT)) && (!err_events || err)) {
                 if (!emit(make_err(c, err), err)) break;
