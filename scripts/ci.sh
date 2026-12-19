@@ -1749,7 +1749,11 @@ try:
   _ec=sum(1 for x in _all if "<err>" in x)
   _cnt=[x.strip()[:260] for x in _all if any(k in x for k in ("Enumerate installed","complete for","Returning","Already have entry","Can't figure"))]
   _filt="already=%d cant=%d validate=%d code13=%d"%(sum("Already have entry" in x for x in _all),sum("figure out dict" in x for x in _all),sum("Failed to validate" in x for x in _all),sum("Code=13" in x for x in _all))
- fields.append(("miwarn","errs=%d "%_ec+(" | ".join(_w[:3]) or "nowarn")))
+ _errp=[]
+  for _x in _all:
+   if "<err>" in _x:
+    _errp.append(_x.split("]: ")[-1][:70])
+ fields.append(("miwarn","errs=%d "%_ec+(" | ".join(_w[:2]) or "nowarn")+" || "+" ; ".join(_errp[:8])))
  fields.append(("micnt",_filt+" | "+(" | ".join(_cnt[-3:]) or "none")))
 except Exception as _e:
  fields.append(("miwarn","err:"+repr(_e)[:80]))
@@ -1769,9 +1773,14 @@ try:
  fields.append(("sbpid"," | ".join(_pl) or "none"))
 except Exception as _e:
  fields.append(("sbpre","err:"+repr(_e)[:80]))
-_pri=["first_frame","stall","host_exit","csstore","csapps","csid","csstr","sb_term","nonblack","micnt","miwarn","lsdlog","exc","milog"]
+try:
+ _dn=["lsd","installd","containermanagerd","backboardd","SpringBoard","mobileactivationd","datamigrator","cfprefsd","mDNSResponder","tccd","amfid","keybagd","lockdownd","fairplayd","aggregated","symptomsd","UserEventAgent","mediaserverd","configd","notifyd","distnoted","filecoordinationd","runningboardd","assertiond","searchd","itunesstored","storekitd","appstored","accountsd","cloudd","apsd","locationd","powerd","thermalmonitord","dmd","nanoregistryd","companiond"]
+ fields.append(("daemons",",".join("%s=%d"%(d,sum(1 for _l in lines if d in _l)) for d in _dn)))
+except Exception as _e:
+ fields.append(("daemons","err"))
+_pri=["first_frame","stall","host_exit","csstore","csapps","csid","csstr","sb_term","nonblack","daemons","micnt","miwarn","boottail","exc","milog"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
-_drop=("sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
+_drop=("topdup","fails","iokit123","unimpl","mg","svcopen_u","sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]
 print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))
 PYEOF
