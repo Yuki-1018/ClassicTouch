@@ -1742,14 +1742,15 @@ except Exception as _e:
  fields.append(("stall","err"))
 try:
  import glob as _gl4
- _w=[]; _ec=0; _cnt=[]
+ _w=[]; _ec=0; _cnt=[]; _filt="none"
  for _f in _gl4.glob("build/diagnose/overlay/**/mobile_installation.log*",recursive=True):
   _all=open(_f,errors="replace").read().splitlines()
   _w+=[x.strip()[:260] for x in _all if "<warn>" in x]
   _ec=sum(1 for x in _all if "<err>" in x)
-  _cnt=[x.strip()[:150] for x in _all if any(k in x for k in ("Gatherer","launchServicesDictionary","entries","bundles","dict"))]
+  _cnt=[x.strip()[:260] for x in _all if any(k in x for k in ("Enumerate installed","complete for","Returning","Already have entry","Can't figure"))]
+  _filt="already=%d cant=%d validate=%d code13=%d"%(sum("Already have entry" in x for x in _all),sum("figure out dict" in x for x in _all),sum("Failed to validate" in x for x in _all),sum("Code=13" in x for x in _all))
  fields.append(("miwarn","errs=%d "%_ec+(" | ".join(_w[:3]) or "nowarn")))
- fields.append(("micnt"," | ".join(_cnt[-4:]) or "none"))
+ fields.append(("micnt",_filt+" | "+(" | ".join(_cnt[-3:]) or "none")))
 except Exception as _e:
  fields.append(("miwarn","err:"+repr(_e)[:80]))
 try:
@@ -1768,12 +1769,25 @@ try:
  fields.append(("sbpid"," | ".join(_pl) or "none"))
 except Exception as _e:
  fields.append(("sbpre","err:"+repr(_e)[:80]))
-_pri=["first_frame","stall","host_exit","csstore","csapps","csid","csstr","sb_term","nonblack","miwarn","micnt","lsdlog","sbpid","exc","milog"]
+_pri=["first_frame","stall","host_exit","csstore","csapps","csid","csstr","sb_term","nonblack","micnt","miwarn","lsdlog","exc","milog"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]
 print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))
 PYEOF
+    # Rendering proof: PNGs are not in the logs artifact (workflow paths),
+    # so embed last.png base64 in boot.log tail for artifact download.
+    python3 - <<PYPNG >> build/diagnose/boot.log || true
+import base64, os
+d="build/diagnose/png"
+print("PNG64_LIST", [(f,os.path.getsize(os.path.join(d,f))) for f in sorted(os.listdir(d))] if os.path.isdir(d) else "nodir")
+f=os.path.join(d,"last.png")
+if os.path.isfile(f):
+    b=base64.b64encode(open(f,"rb").read()).decode()
+    print("PNG64_BEGIN last.png",len(b))
+    for i in range(0,len(b),100): print(b[i:i+100])
+    print("PNG64_END")
+PYPNG
     grep -c "SpringBoard" build/diagnose/boot.log || true
     grep -iE "springboard.*(terminat|exit|signal|crash)|terminated.*springboard" build/diagnose/boot.log | head -20 || true
     tail -30 build/diagnose/boot.log
