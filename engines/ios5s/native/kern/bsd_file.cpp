@@ -1587,7 +1587,7 @@ static Ret build_attrs(Kernel& k, const struct stat& s, const std::string& gpath
                                        0x00040000u | 0x00080000u | 0x00100000u | 0x00200000u | 0x00400000u | 0x00800000u |
                                        0x01000000u | 0x02000000u | 0x04000000u | 0x08000000u | 0x10000000u | 0x20000000u |
                                        0x40000000u;
-    constexpr uint32_t kVolSupported = 0x80000000u | 0x40000000u | 0x0003ffffu;
+    constexpr uint32_t kVolSupported = 0xf007ffffu;   // ATTR_VOL_VALIDMASK (sys/attr.h)
     constexpr uint32_t kDirSupported = 0x0000003fu;
     constexpr uint32_t kFileSupported = 0x00007fffu;
     constexpr uint32_t kCmnReturnedAttrs = 0x80000000u;
@@ -1647,7 +1647,10 @@ static Ret build_attrs(Kernel& k, const struct stat& s, const std::string& gpath
     }
     if (cmn & 0x200000) p.u32(7);                                    // USERACCESS (rwx)
     if (cmn & 0x400000) p.ref("");                                   // EXTENDED_SECURITY
-    if (cmn & 0x800000) p.zero(16);                                  // UUID
+    if (cmn & 0x800000) {                                            // UUID (stable per mount+inode, never zero)
+        uint64_t u[2] = {0x4354000000000000ull | gdev, (uint64_t)s.st_ino ? (uint64_t)s.st_ino : 1};
+        p.put(u, 16);
+    }
     if (cmn & 0x1000000) p.zero(16);                                 // GRPUUID
     if (cmn & 0x2000000) p.u64(s.st_ino);                            // FILEID
     if (cmn & 0x4000000) {                                            // PARENTID
@@ -1680,13 +1683,30 @@ static Ret build_attrs(Kernel& k, const struct stat& s, const std::string& gpath
         if (vol & 0x200) p.u32((uint32_t)f.f_files);                 // FILECOUNT
         if (vol & 0x400) p.u32(0);                                   // DIRCOUNT
         if (vol & 0x800) p.u32(0xffffffff);                          // MAXOBJCOUNT
-        if (vol & 0x1000) p.ref("/");                                // MOUNTPOINT
-        if (vol & 0x2000) p.ref("System");                           // NAME
+        if (vol & 0x1000) p.ref(f.f_mntonname);                      // MOUNTPOINT
+        if (vol & 0x2000) p.ref(std::string(f.f_mntonname) == "/" ? "System" : "Data");  // NAME
         if (vol & 0x4000) p.u32(f.f_flags);                          // MOUNTFLAGS
-        if (vol & 0x8000) p.ref("/dev/disk0s1");                     // MOUNTEDDEVICE
+        if (vol & 0x8000) p.ref(f.f_mntfromname);                    // MOUNTEDDEVICE
         if (vol & 0x10000) p.u64(0);                                 // ENCODINGSUSED
-        if (vol & 0x20000) p.zero(32);                               // CAPABILITIES
-        if (vol & 0x40000000) p.zero(40);                            // ATTRIBUTES
+        if (vol & 0x20000) {                                         // CAPABILITIES (vol_capabilities_attr_t)
+            // format: PERSISTENTOBJECTIDS|SYMBOLICLINKS|HARDLINKS|CASE_PRESERVING|PATH_FROM_ID
+            // interfaces: ATTRLIST|READDIRATTR. Zero caps made FSNode treat the
+            // volume as having no persistent object ids and skip every bundle.
+            uint32_t caps[8] = {0x1 | 0x2 | 0x4 | 0x200 | 0x4000, 0x2 | 0x8, 0, 0,
+                                0x007fffff, 0x0000ffff, 0, 0};
+            p.put(caps, 32);
+        }
+        if (vol & 0x40000) {                                         // UUID (stable per mount, never zero)
+            uint64_t u[2] = {0x4354564f4c000000ull, (uint64_t)(uint32_t)k.vfs.guest_dev(f.f_mntonname)};
+            p.put(u, 16);
+        }
+        if (vol & 0x10000000) p.u64(0);                              // QUOTA_SIZE
+        if (vol & 0x20000000) p.u64(0);                              // RESERVED_SIZE
+        if (vol & 0x40000000) {                                      // ATTRIBUTES (vol_attributes_attr_t)
+            uint32_t a[10] = {kCmnSupported, kVolSupported, kDirSupported, kFileSupported, 0,
+                              kCmnSupported, kVolSupported, kDirSupported, kFileSupported, 0};
+            p.put(a, 40);
+        }
     }
     if (dir) {
         if (dir & 0x1) p.u32((uint32_t)s.st_nlink);                  // LINKCOUNT
