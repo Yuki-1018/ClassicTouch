@@ -313,7 +313,7 @@ PYEOF
         --headless --gl on --seconds "${DIAGNOSE_SECONDS:-150}" \
         --png-dir "$ROOT/build/diagnose/png" --png-every 30 \
         /sbin/launchd > build/diagnose/boot.log 2>&1
-    echo "ios-user exit=$?"
+    echo "$?" > build/diagnose/exit.txt; echo "ios-user exit=$(cat build/diagnose/exit.txt)"
     set -e
     echo "--- boot summary ---"
     # Annotations are the only public channel (logs need auth) and are
@@ -1691,7 +1691,12 @@ try:
  fields.append(("unimplctx"," | ".join(_ctx)[:700] or "none"))
 except Exception as _e:
  fields.append(("unimplctx","err:"+repr(_e)[:80]))
-_pri=["first_frame","sbx","cmgr_neg1","mg_ok","csstore","clcd_sel","swap","crashes","exc","autostub","unimplctx"]
+try:
+ _ex=open("build/diagnose/exit.txt").read().strip()
+except Exception: _ex="?"
+fields.append(("host_exit",_ex))
+fields.append(("boottail"," | ".join(_l.strip()[:130] for _l in lines[-10:]) or "none"))
+_pri=["first_frame","host_exit","sbx","cmgr_neg1","csstore","clcd_sel","swap","crashes","boottail"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in ("sigctx","frames")]
 print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))

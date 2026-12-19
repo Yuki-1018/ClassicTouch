@@ -896,7 +896,6 @@ ValueRef fallback_property(const std::string& name, const Entry* target = nullpt
     if (name == "OSKernelCPUType") return Value::n(0x0100000c);   // CPU_TYPE_ARM64
     if (name == "home-button-type") return Value::n(1);
     if (name == "enable-remap-mode" || name == "enable-rolld-dev1") return Value::boolean(false);
-    if (name == "boot-ios-diagnostics") return Value::boolean(false);
     if (name == "sepfw-loaded") return Value::n(1);   // seputil rejects a boolean here ("Incorrect sepfw-loaded entry value type")
     // 32-bit: QuartzCore init_alignment reads this via
     // CFNumberGetValue(..., kCFNumberSInt32Type) and asserts >= 4

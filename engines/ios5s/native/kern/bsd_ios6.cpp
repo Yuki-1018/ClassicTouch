@@ -214,6 +214,7 @@ Ret sys_mac_syscall_log(Kernel& k, const uint32_t* a) {
     static std::atomic<int> n{0};
     std::string pol = k.str(a[0]);
     bool ok = false;
+    int err = 78;
     if (pol == "Sandbox") {
         switch (a[1]) {
         case 0: case 1: ok = true; break;
@@ -234,13 +235,16 @@ Ret sys_mac_syscall_log(Kernel& k, const uint32_t* a) {
             break;
         }
         case 6: {
-            // sandbox_extension_consume: handle_out at arg+16 must receive a
-            // positive handle; leaving it untouched reads as failure.
-            uint64_t h = 1;
-            ok = k.mem().write(a[2] + 16, &h, 8);
+            // sandbox_extension_consume: arg+16 holds a pointer to the
+            // handle out-param; write a positive handle through it.
+            uint64_t h = 1, outp = 0;
+            k.mem().read(a[2] + 16, &outp, 8);
+            ok = outp ? k.mem().write((uint32_t)outp, &h, 8)
+                      : k.mem().write(a[2] + 16, &h, 8);
             break;
         }
-        case 4: case 7: case 8: case 13: case 15: ok = true; break;
+        case 4: err = 2; break;  // container_path lookup: ENOENT, not success
+        case 7: case 8: case 13: case 15: ok = true; break;
         // 4: sandbox check/consume, permissive. 13/15: container mapping
         // calls containermanagerd makes per container; ENOSYS here surfaced
         // as setSandboxContainerMappingForUser ... : -1 for every container.
@@ -262,7 +266,7 @@ Ret sys_mac_syscall_log(Kernel& k, const uint32_t* a) {
     // (0xa94b7ebb, not a readable string) call 16 -> accept.
     if (!ok && a[1] == 16) ok = true;  // hashed policy (run42/43 backboardd) / sandbox container check: permissive
     if (a[1] != 2 && n++ < 60) fprintf(stderr, "[bsd] [%d] __mac_syscall(\"%s\", %u, 0x%x) -> %s\n", k.task().pid, pol.c_str(), a[1], a[2], ok ? "ok" : "ENOSYS");
-    return ok ? Ret::ok(0) : Ret::fail(78);
+    return ok ? Ret::ok(0) : Ret::fail(err);
 }
 // fsctl: no filesystem controls here.
 Ret sys_fsctl_enotty(Kernel&, const uint32_t*) { return Ret::fail(25); }
