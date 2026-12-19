@@ -1963,8 +1963,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
                     auto* c2 = static_cast<Conn*>(e->port->kobj.get());
                     if (c2->service && c2->service->name == "IOCoreSurfaceRoot") id = c2->type;
                 }
-                fprintf(stderr, "[gfx] IOSurface lookupFromMachPort name=%llu -> id=%u
-", (unsigned long long)sin[0], id);
+                fprintf(stderr, "[gfx] IOSurface lookupFromMachPort name=%llu -> id=%u\n", (unsigned long long)sin[0], id);
                 sin[0] = id;
             } else {
                 auto c2 = std::make_shared<Conn>();
@@ -1979,8 +1978,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
                 auto port = k_.ipc.new_port("io_connect", c2);
                 port->srights++;
                 uint32_t name = k_.ipc.insert(sender, Right{port, PORT_SEND});
-                fprintf(stderr, "[gfx] IOSurface createMachPort id=%u -> name=%u
-", c2->type, name);
+                fprintf(stderr, "[gfx] IOSurface createMachPort id=%u -> name=%u\n", c2->type, name);
                 sin[0] = name;
             }
         }
