@@ -1805,6 +1805,13 @@ void Kernel::dump_task(Task& t, bool ipc_locked) {
         for (Thread* th : t.threads) {
             int32_t n = th->in_sys.load();
             if (!n) {
+                if (th->cpu && th->cpu->is64()) {
+                    fprintf(stderr, "[dump]   t%llu running pc~0x%llx lr~0x%llx last-sys pc=0x%08x lr=0x%08x\n",
+                            (unsigned long long)th->tid, (unsigned long long)th->cpu->xreg(32),
+                            (unsigned long long)th->cpu->xreg(30), th->sys_pc, th->sys_lr);
+                    print_frames64(t, th->cpu->xreg(29), th->cpu->xreg(30));
+                    continue;
+                }
                 // Racy read of a running thread's registers (debug only): last JIT-exit pc/lr, r7 chain, last syscall site.
                 uint32_t pc = th->cpu ? th->cpu->reg(15) : 0, lr = th->cpu ? th->cpu->reg(14) : 0, fp = th->cpu ? th->cpu->reg(7) : 0;
                 fprintf(stderr, "[dump]   t%llu running pc~0x%08x lr~0x%08x last-sys pc=0x%08x lr=0x%08x bt:", (unsigned long long)th->tid, pc, lr,
