@@ -1841,7 +1841,19 @@ void Kernel::dump_task(Task& t, bool ipc_locked) {
                         fprintf(stderr, " %s#%llu q=%zu%s", p->label.c_str(), (unsigned long long)p->serial, p->queue.size(),
                                 timers ? timers->describe(p).c_str() : "");
                 }
-                if (th->sys_r[1] & 1) fprintf(stderr, " send id %d", (int32_t)t.mem->r32(th->sys_r[0] + 20));
+                if (th->sys_r[1] & 1) {
+                    fprintf(stderr, " send id %d", (int32_t)t.mem->r32(th->sys_r[0] + 20));
+                    // Who should answer? Remote port -> receiver task / kobject / queue state.
+                    uint32_t dn = t.mem->r32(th->sys_r[0] + 8);
+                    ipc::Entry* de = t.space.find(dn);
+                    if (de && de->port) {
+                        ipc::Port* dp = de->port.get();
+                        fprintf(stderr, " dest %s#%llu q=%zu dead=%d recv=%s", dp->label.c_str(),
+                                (unsigned long long)dp->serial, dp->queue.size(), (int)dp->dead,
+                                dp->receiver ? dp->receiver->exe.c_str() : (dp->kobj ? dp->kobj->kind() : "none"));
+                        if (dp->receiver) fprintf(stderr, "(pid %d)", dp->receiver->pid);
+                    } else fprintf(stderr, " dest name=0x%x unresolved", dn);
+                }
             }
             fprintf(stderr, "\n");
             if (th->sys_fp64) print_frames64(t, th->sys_fp64, th->sys_lr64);
