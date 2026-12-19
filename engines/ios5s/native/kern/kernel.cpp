@@ -682,6 +682,8 @@ void Kernel::run_current(Thread& th) {
 }
 
 void wq_on_thread_exit_locked(Kernel& k, Thread& th);
+void wq_dump_state_locked(Task& t);
+void kq_dump_state_locked(Task& t);
 
 void Kernel::thread_exit(Thread& th) {
     std::lock_guard<std::mutex> g(ipc.mu);
@@ -1785,6 +1787,7 @@ void Kernel::dump_threads() {
 void Kernel::dump_task(Task& t, bool ipc_locked) {
     {
         fprintf(stderr, "[dump] pid %d %s (%zu threads)\n", t.pid, t.exe.c_str(), t.threads.size());
+        if (ipc_locked) { wq_dump_state_locked(t); kq_dump_state_locked(t); }
         if (const char* dm = getenv("IOSUSER_DUMP_MEM")) {   // "hexaddr:len,..." words of guest memory
             std::string spec(dm);
             size_t pos = 0;

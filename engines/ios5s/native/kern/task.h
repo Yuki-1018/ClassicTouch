@@ -229,6 +229,8 @@ struct Thread {
     uint32_t restore_mask = 0;
     bool main = false;
     bool wq = false;                         // workqueue thread
+    bool wq_counted = false;                 // counted in task->wq_threads (cleared where decremented)
+    bool wq_idle_counted = false;            // counted in task->wq_idle while parked in kernreturn
     uint32_t wq_self = 0, wq_stack = 0, wq_kport = 0;
     bool port_dies = false;                  // thread_terminate (Mach): destroy the thread port at exit (holders get dead names)
     uint32_t stk_lo = 0, stk_hi = 0;         // kernel-allocated stack block [lo, hi) (bsdthread_create / workq)

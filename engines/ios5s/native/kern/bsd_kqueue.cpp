@@ -1541,6 +1541,26 @@ void kq_rearm_mach_id(Task& t, uint64_t wlh_id, uint32_t name, uint64_t udata) {
     }
 }
 
+// dump_threads aid (Ipc::mu held): mach knotes that are stuck (queued but disabled /
+// in-flight) -- a queued port whose knote never fires is the daemon-deaf flake signature.
+void kq_dump_state_locked(Task& t) {
+    std::lock_guard<std::mutex> g(g_mu);
+    for (auto& [fd, kq] : g_kqs) {
+        if (kq.owner != &t) continue;
+        for (auto& kn : kq.mach) {
+            ipc::Entry* e = t.space.find(kn.name);
+            size_t q = 0;
+            if (e && (e->type & ipc::TYPE_RECEIVE) && e->port) q = e->port->queue.size();
+            else if (e && (e->type & ipc::TYPE_PORT_SET))
+                for (ipc::Port* p : e->pset->members) q += p->queue.size();
+            if (q || kn.in_flight || (!kn.enabled && !kn.dead))
+                fprintf(stderr, "[kqstate] pid %d %s name=0x%x en=%d inflight=%d dead=%d direct=%d flags=0x%x q=%zu udata=0x%llx\n",
+                        t.pid, t.exe.c_str(), kn.name, (int)kn.enabled, (int)kn.in_flight, (int)kn.dead,
+                        (int)kn.direct, kn.flags, q, (unsigned long long)kn.udata);
+        }
+    }
+}
+
 int kq_submit_qos_changes(Kernel& k, int kqfd, uint32_t ch_addr, uint32_t nchanges) {
     if (kqfd < 0 || !ch_addr || !nchanges) return 0;
     std::vector<GKevent> out;

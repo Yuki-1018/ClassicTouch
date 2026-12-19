@@ -311,7 +311,7 @@ bool spawn_wq_thread(Kernel& k, Task& t, uint32_t item, int prio = 0) {
     nt->stk_lo = base; nt->stk_hi = self + pth;
     nt->port->srights++;
     nt->wq_kport = k.ipc.insert(t, ipc::Right{nt->port, ipc::PORT_SEND});
-    t.wq_threads++;
+    t.wq_threads++; nt->wq_counted = true;
     if (k.trace) fprintf(stderr, "[wq] %d new workqueue thread tid %llu for item 0x%x (self 0x%x)\n", t.pid, (unsigned long long)nt->tid, item, self);
     return true;
 }
@@ -335,7 +335,7 @@ bool spawn_wq_thread_kev(Kernel& k, Task& t, WqWlhBatch batch) {
         if (!enter_kevents(k, t, c, **box, entry, bptr->wlh_id, bptr->events, false, lk)) {
             release_servicer_locked(k, (*box)->tid);
             (*box)->terminate = true;
-            t.wq_threads--;
+            t.wq_threads--; (*box)->wq_counted = false;
             wq_kick_ready_locked(k, t);   // batches queued behind this servicer still need one
             c.halt();
         }
@@ -349,7 +349,7 @@ bool spawn_wq_thread_kev(Kernel& k, Task& t, WqWlhBatch batch) {
     nt->stk_lo = base; nt->stk_hi = self + pth;
     nt->port->srights++;
     nt->wq_kport = k.ipc.insert(t, ipc::Right{nt->port, ipc::PORT_SEND});
-    t.wq_threads++;
+    t.wq_threads++; nt->wq_counted = true;
     if (k.trace) fprintf(stderr, "[wq] %d new kevent workqueue thread tid %llu wlh 0x%llx (self 0x%x)\n",
                          t.pid, (unsigned long long)nt->tid, (unsigned long long)bptr->wlh_id, self);
     return true;
@@ -444,7 +444,7 @@ Ret sys_workq_kernreturn(Kernel& k, const uint32_t* a) {
         // dying or leaving for another call undoes it (RestartState).
         if (!me.restart.has(sched::RestartState::kCounted)) { t.wq_idle++; me.restart.count([](void* o) { ((Task*)o)->wq_idle--; }, &t); }
 #else
-        t.wq_idle++;
+        t.wq_idle++; me.wq_idle_counted = true;
 #endif
         auto idle_until = std::chrono::steady_clock::now() + std::chrono::seconds(kReducePoolSecs);
 #ifdef IOS_USER_COOPERATIVE
@@ -470,13 +470,13 @@ Ret sys_workq_kernreturn(Kernel& k, const uint32_t* a) {
 #ifdef IOS_USER_COOPERATIVE
         me.restart.undo = nullptr;   // uncounted here, not again by finish()
 #endif
-        t.wq_idle--;
+        t.wq_idle--; me.wq_idle_counted = false;
         if (got) wq_kick_ready_locked(k, t);   // other ready batches must not wait on this thread
         if (!got) {
             wq_kick_ready_locked(k, t);   // a batch may have arrived while this thread retired
             // Idle too long (or exiting): the thread goes away.
             g_thr_wlh.erase(me.tid);
-            t.wq_threads--;
+            t.wq_threads--; me.wq_counted = false;
             if (k.trace) fprintf(stderr, "[wq] %d tid %llu retires\n", t.pid, (unsigned long long)me.tid);
             lk.unlock();
             me.terminate = true;
@@ -493,7 +493,7 @@ Ret sys_workq_kernreturn(Kernel& k, const uint32_t* a) {
             }
             release_servicer_locked(k, me.tid);
             g_thr_wlh.erase(me.tid);
-            t.wq_threads--;
+            t.wq_threads--; me.wq_counted = false;
             wq_kick_ready_locked(k, t);
             lk.unlock();
             me.terminate = true;
@@ -584,14 +584,32 @@ void wq_kick_ready_locked(Kernel& k, Task& t) {
 
 void wq_on_thread_exit_locked(Kernel& k, Thread& th) {
     g_thr_wlh.erase(th.tid);
+    // A workqueue thread can die without kernreturn (bsdthread_terminate, signal, exec):
+    // its wq_threads/wq_idle counts must not leak, or wq_kick_ready_locked later sees a
+    // phantom idle thread (notify, no spawn) or the 512 cap and orphans ready batches
+    // forever -- the notifyd/containermanagerd idle-with-queued-XPC flake.
+    if (th.task && (th.wq_counted || th.wq_idle_counted)) {
+        if (th.wq_counted) { th.task->wq_threads--; th.wq_counted = false; }
+        if (th.wq_idle_counted) { th.task->wq_idle--; th.wq_idle_counted = false; }
+    }
     auto it = g_thr_skey.find(th.tid);
     if (it != g_thr_skey.end()) {
-        Task* tp = it->second.first;
         g_active_servicer.erase(it->second);
         g_thr_skey.erase(it);
         k.ipc.cv.notify_all();
-        if (tp) wq_kick_ready_locked(k, *tp);
     }
+    if (th.task && th.wq) wq_kick_ready_locked(k, *th.task);
+}
+
+// dump_threads aid (Ipc::mu held): queued batches / active servicers for one task.
+void wq_dump_state_locked(Task& t) {
+    size_t nb = 0; int ser = 0;
+    auto it = g_wq_batches.find(&t);
+    if (it != g_wq_batches.end()) nb = it->second.size();
+    for (auto& s : g_active_servicer) if (s.first == &t) ser++;
+    if (nb || ser || t.wq_threads || t.wq_idle)
+        fprintf(stderr, "[wqstate] pid %d %s wq_threads=%d wq_idle=%d items=%zu batches=%zu servicers=%d\n",
+                t.pid, t.exe.c_str(), t.wq_threads, t.wq_idle, t.wq_items.size(), nb, ser);
 }
 
 void wq_enqueue_workloop_kevents(Kernel& k, Task& t, uint64_t wlh_id, std::vector<Task::WqKevEvent> batch) {

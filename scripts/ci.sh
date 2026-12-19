@@ -1849,7 +1849,26 @@ try:
  fields.append(("rcvtl","n=%d "%len(_tl)+(_tl[-1] if _tl else "none")))
 except Exception:
  fields.append(("rcvtl","err"))
-_pri=["first_frame","stall","host_exit","csstore","csapps","sb_term","nonblack","pngs","gfxn","setup","activation","bootlog_lines","msctx","cvctx","surfctx","mscls","esctx","eswho","faultctx","figfile","ev","abort_ctx","unimplctx","dumpkey","sbctx","runctx","sbtail","daemons","swap","exc","boottail"]
+try:
+ _ws=[_l.strip()[:160] for _l in lines if "[wqstate]" in _l or "[kqstate]" in _l]
+ _key=[_l for _l in _ws if any(k in _l for k in ("notifyd","containermanagerd","installd","/lsd","SpringBoard","backboardd","mediaserverd"))]
+ fields.append(("wqstate"," | ".join((_key or _ws)[:10])[:1500] or "none"))
+except Exception:
+ fields.append(("wqstate","err"))
+try:
+ # Downscaled frame as base64 in the annotation: artifacts need auth, this does not.
+ import subprocess as _sp, base64 as _b64
+ _pm="none"
+ for _sz in ("160","96","64"):
+  _r=_sp.run(["sips","-Z",_sz,"build/diagnose/png/last.png","--out","/tmp/mini.png"],capture_output=True)
+  if _r.returncode==0 and os.path.exists("/tmp/mini.png"):
+   _e=_b64.b64encode(open("/tmp/mini.png","rb").read()).decode()
+   if len(_e)<=2200: _pm=_e; break
+   _pm="big"+str(len(_e))
+ fields.append(("pngmini",_pm))
+except Exception as _e:
+ fields.append(("pngmini","err"))
+_pri=["first_frame","csstore","csapps","sb_term","nonblack","pngmini","wqstate","stall","host_exit","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","msctx","surfctx","faultctx","figfile","unimplctx","sbctx","daemons","swap"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("topdup","fails","iokit123","unimpl","mg","svcopen_u","sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]
