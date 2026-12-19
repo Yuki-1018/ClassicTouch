@@ -211,6 +211,8 @@ struct Thread {
     bool own_slot = false;                   // slot not shared with another thread (Jit reusable)
     std::unique_ptr<cpu::Cpu> cpu;
     ipc::PortRef port;                       // thread kobject port
+    struct ExcHandler { ipc::PortRef port; uint32_t behavior = 1, flavor = 13; };
+    ExcHandler exc[14];                      // thread_set_exception_ports, by exception type
     std::thread host;
     pthread_t hthread{};                   // host thread (for interrupting blocked syscalls)
     std::atomic<bool> kicked{false};

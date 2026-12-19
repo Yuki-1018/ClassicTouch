@@ -1317,6 +1317,41 @@ void Kernel::kernel_mig(Task& sender, std::unique_ptr<Message> mp, Task* target,
         rep = r.build();
         break;
     }
+    case 3613: {  // thread_set_exception_ports(mask, port, behavior, flavor): kept per thread
+        Thread* th = target_thread;
+        if (!th) { simple(KERN_INVALID_ARGUMENT); break; }
+        uint32_t mask = q.arg(0), behavior = q.arg(1), flavor = q.arg(2);
+        Desc* d = q.desc(0);
+        if (mask & ~0x3ffeu) { if (d) ipc.release(d->right); simple(KERN_INVALID_ARGUMENT); break; }
+        for (uint32_t i = 1; i < 14; i++)
+            if (mask & (1u << i)) { th->exc[i].port = d ? d->right.port : nullptr; th->exc[i].behavior = behavior; th->exc[i].flavor = flavor; }
+        if (d) ipc.release(d->right);
+        simple(0);
+        break;
+    }
+    case 3614: {  // thread_get_exception_ports(mask): same reply contract as task_get_exception_ports (3414)
+        Thread* th = target_thread;
+        if (!th) { simple(KERN_INVALID_ARGUMENT); break; }
+        uint32_t want = q.arg(0);
+        std::vector<uint32_t> masks, behs, flavs;
+        std::vector<PortRef> ports;
+        for (uint32_t i = 1; i < 14; i++) {
+            if (!(want & (1u << i)) || !th->exc[i].port) continue;
+            size_t j = 0;
+            while (j < ports.size() && !(ports[j] == th->exc[i].port && behs[j] == th->exc[i].behavior && flavs[j] == th->exc[i].flavor)) j++;
+            if (j == ports.size()) { ports.push_back(th->exc[i].port); masks.push_back(0); behs.push_back(th->exc[i].behavior); flavs.push_back(th->exc[i].flavor); }
+            masks[j] |= 1u << i;
+        }
+        if (ports.empty()) { ports.push_back(nullptr); masks.push_back(want); behs.push_back(1); flavs.push_back(13); }
+        Reply r(m);
+        for (int i = 0; i < 32; i++) r.port((size_t)i < ports.size() ? send_right(ports[i]) : Right{});
+        r.ndr(); r.u32((uint32_t)ports.size());
+        for (uint32_t v : masks) r.u32(v);
+        for (uint32_t v : behs) r.u32(v);
+        for (uint32_t v : flavs) r.u32(v);
+        rep = r.build();
+        break;
+    }
     case 3612: {  // thread_info(flavor, count)
         // xnu thread_info_internal: a short count is KERN_INVALID_ARGUMENT; the reply count is the
         // flavor's own. Thread CPU times are not tracked (zero).
