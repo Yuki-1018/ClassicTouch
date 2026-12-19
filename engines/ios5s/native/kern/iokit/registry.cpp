@@ -879,12 +879,8 @@ ValueRef fallback_property(const std::string& name, const Entry* target = nullpt
     if (name == "IOUserClientClass") return Value::s(target && (target->name.find("AGX") != std::string::npos || target->name.find("Accelerator") != std::string::npos) ? "AGXUserClient" : "");
     if (name == "IOProviderClass") return Value::s("IOService");
     auto dict = [] { auto v = std::make_shared<Value>(); v->kind = Value::Dict; return v; };
-    if (name == "DisplayAttributes") { auto v = dict(); v->dict.push_back({"Width", Value::n(640)}); v->dict.push_back({"Height", Value::n(1136)}); v->dict.push_back({"Scale", Value::n(2)}); return v; } // run101 test: DisplayAttributes scale key
     if (name == "DisplayContainerID") return Value::n(0);
-    if (name == "DisplayPipePlaneBaseAlignment") return Value::n(4096, 64);
-    if (name == "DisplayPipeStrideRequirements") return dict();
     if (name == "FFR_raw_index") return Value::n(0);
-    if (name == "IOMFBScalingLimits") return dict();
     if (name == "IOMFBSupportsXFlip" || name == "IOMFBSupportsYFlip") return Value::boolean(false);
     if (name == "IOMFBUUID") return Value::s("00000000-0000-0000-0000-000000000001");
     if (name == "MaxSubtitleRegions") return Value::n(0);
@@ -1296,36 +1292,11 @@ void Registry::load_device_tree(const std::string& path) {
     cs->id = next_id_++;
     cs->user_client = "IOCoreSurfaceRootUserClient";
     root_->children.push_back(std::move(cs));
-    // Services iOS 10-12 daemons look up at boot and assert on absence
-    // (run #35: AppleDiagnosticDataAccess lookup -> 0 immediately before
-    // the "Unimplemented" assertion; also AppleWirelessDisplay,
-    // AppleADBE1, ApplePearlSEPDriver, ApplePPM, IOSerialBSDClient).
-    // Publish stub entries; opens fall through to StubClient (zeroed ok).
-    if (profile::ios10plus()) {
-        auto add_stub = [&](const char* name) {
-            auto e = std::make_unique<Entry>();
-            e->parent = pe;
-            e->name = name;
-            e->classes = chain({name});
-            e->id = next_id_++;
-            e->props.kind = Value::Dict;
-            e->set("IOClass", Value::s(name));
-            e->set("IOReportLegendPublic", Value::boolean(true));
-            e->user_client = std::string(name) + "UserClient";
-            pe->children.push_back(std::move(e));
-            return pe->children.back().get();
-        };
-        add_stub("AppleDiagnosticDataAccess");
-        add_stub("AppleDiagnosticDataAccessReadOnly");
-        add_stub("AppleWirelessDisplay");
-        add_stub("AppleADBE1");
-        add_stub("ApplePearlSEPDriver");
-        add_stub("ApplePPM");
-        for (const char* t : {"IOModemSerialStream", "IORS232SerialStream"}) {
-            Entry* e = add_stub("IOSerialBSDClient");
-            e->set("IOSerialBSDClientType", Value::s(t));
-        }
-    }
+    // No stub entries for absent services (AppleDiagnosticDataAccess*,
+    // AppleWirelessDisplay, AppleADBE1, ApplePearlSEPDriver, ApplePPM,
+    // IOSerialBSDClient): a zero-returning StubClient makes guests take
+    // driver paths for unimplemented hardware. Absence must report no
+    // match so callers take their absence path.
     // Power management root (IOPower:/IOPowerConnection/IOPMrootDomain). IORegisterForSystemPower
     // opens it and asks for interest notifications; PersistentConnection (locationd, SpringBoard)
     // asserts if that fails.
