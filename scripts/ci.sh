@@ -1656,6 +1656,9 @@ try:
  _nf=_C(re.findall(r'get_property[^\n]*\(([^,]+, "[^"]+")\) -> not found',log))
  fields.append(("iokit_nf",",".join("%s:%d"%kv for kv in _nf.most_common(8)) or "none"))
  fields.append(("autostub",cnt(r"auto-stub")))
+ _sbx=_C(re.findall(r'__mac_syscall\("Sandbox", (\d+),[^)]*\) -> (ok|ENOSYS)',log))
+ fields.append(("sbx",",".join("%s%s:%d"%(k[0],k[1],v) for k,v in sorted(_sbx.items())) or "none"))
+ fields.append(("cmgr_neg1",cnt(r"setSandboxContainerMappingForUser.*: -1")))
 except Exception as _e:
  fields.append(("mg_ok","err:"+repr(_e)[:100]))
 try:

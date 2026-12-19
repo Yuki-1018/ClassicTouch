@@ -1282,7 +1282,6 @@ void Registry::load_device_tree(const std::string& path) {
         clcd->set("IOMFBDisplayRefresh", Value::n(60));
         clcd->set("IOMFBMaxSrcPixels", Value::n((uint64_t)profile::dev().screen_w * profile::dev().screen_h));
         clcd->set("W40a_Blending_OK", Value::boolean(true));
-        clcd->set("backlight-control", Value::boolean(true));
     }
     pe->children.push_back(std::move(clcd));
     auto cs = std::make_unique<Entry>();
@@ -1313,8 +1312,10 @@ void Registry::load_device_tree(const std::string& path) {
         };
         add_stub("AppleDiagnosticDataAccess");
         add_stub("AppleDiagnosticDataAccessReadOnly");
-        add_stub("AppleWirelessDisplay");
-        add_stub("AppleADBE1");
+        // AppleWirelessDisplay/AppleADBE1 intentionally absent: publishing
+        // them makes IOMobileFramebuffer/backboardd treat a virtual/external
+        // display as present and take StubClient paths (Gemini audit; run184
+        // showed the other stubs are load-bearing, these two are not).
         add_stub("ApplePearlSEPDriver");
         add_stub("ApplePPM");
         for (const char* t : {"IOModemSerialStream", "IORS232SerialStream"}) {
@@ -1986,8 +1987,11 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         break;
     }
     case 2866: case 2872: {  // io_connect_async_method / method_var_output: not unpacked yet
-        fprintf(stderr, "[iokit-stub] %s on %s -> ok(stub)\n", k_.mig_name(m.id), conn ? conn->service->name.c_str() : "?");
-        simple(kIOReturnSuccess);
+        // A bare success reply lacks the output fields these MIG calls
+        // expect (36B reply -> MIG_REPLY_MISMATCH / corrupted outputs in
+        // the guest). Report unsupported until really unpacked.
+        fprintf(stderr, "[iokit-stub] %s on %s -> unsupported\n", k_.mig_name(m.id), conn ? conn->service->name.c_str() : "?");
+        simple(kIOReturnUnsupported);
         break;
     }
     case 2819:    // io_connect_map_memory (old32): type, task port, inout address, inout size, flags

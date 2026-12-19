@@ -233,7 +233,17 @@ Ret sys_mac_syscall_log(Kernel& k, const uint32_t* a) {
             ok = tok && k.mem().write(tok, t.c_str(), t.size() + 1);
             break;
         }
-        case 4: case 6: case 7: case 8: ok = true; break;  // 4: sandbox check/consume, permissive
+        case 6: {
+            // sandbox_extension_consume: handle_out at arg+16 must receive a
+            // positive handle; leaving it untouched reads as failure.
+            uint64_t h = 1;
+            ok = k.mem().write(a[2] + 16, &h, 8);
+            break;
+        }
+        case 4: case 7: case 8: case 13: case 15: ok = true; break;
+        // 4: sandbox check/consume, permissive. 13/15: container mapping
+        // calls containermanagerd makes per container; ENOSYS here surfaced
+        // as setSandboxContainerMappingForUser ... : -1 for every container.
         default: break;
         }
     } else if (pol == "AMFI") {
