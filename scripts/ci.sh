@@ -1750,9 +1750,9 @@ try:
   _cnt=[x.strip()[:260] for x in _all if any(k in x for k in ("Enumerate installed","complete for","Returning","Already have entry","Can't figure"))]
   _filt="already=%d cant=%d validate=%d code13=%d"%(sum("Already have entry" in x for x in _all),sum("figure out dict" in x for x in _all),sum("Failed to validate" in x for x in _all),sum("Code=13" in x for x in _all))
  _errp=[]
-  for _x in _all:
-   if "<err>" in _x:
-    _errp.append(_x.split("]: ")[-1][:70])
+ for _x in (_all if "_all" in dir() else []):
+  if "<err>" in _x:
+   _errp.append(_x.split("]: ")[-1][:70])
  fields.append(("miwarn","errs=%d "%_ec+(" | ".join(_w[:2]) or "nowarn")+" || "+" ; ".join(_errp[:8])))
  fields.append(("micnt",_filt+" | "+(" | ".join(_cnt[-3:]) or "none")))
 except Exception as _e:
