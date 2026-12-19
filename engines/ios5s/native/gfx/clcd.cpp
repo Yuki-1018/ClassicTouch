@@ -373,6 +373,16 @@ struct ClcdClient : UserClient {
                       // 2 scalars in, nothing out). SwapEnd presents synchronously, so no surface is
                       // ever still on screen: done.
                 return kIOReturnSuccess;
+            case 24: {  // GetDisplaySize struct (iOS 12 IOMobileFramebuffer
+                        // helper 0x4304: IOConnectCallStructMethod sel 24,
+                        // 16-byte out = CGSize doubles; MobileGestalt screen
+                        // params read dimensions through this, not sel 8)
+                if (!stOut || stCap < 16) return kIOReturnBadArgument;
+                double wh[2] = {(double)g->cfg.width, (double)g->cfg.height};
+                memcpy(stOut, wh, sizeof wh);
+                *stOutSize = sizeof wh;
+                return kIOReturnSuccess;
+            }
             case 18:  // IsMainDisplay
                 return ret({1});
             case 25:  // GetDigitalOutState
@@ -386,7 +396,7 @@ struct ClcdClient : UserClient {
                 for (uint32_t i = 0; i < outCap && sOut; i++) sOut[i] = 0;
                 if (nOut) *nOut = outCap;
                 return kIOReturnSuccess;
-            default:  // 0-2 (old surface API), 24 HDCP, 29 display area: unknown output layouts
+            default:  // 0-2 (old surface API), 29 display area: unknown output layouts
                 fprintf(stderr, "[fail] gfx AppleCLCD selector %u -> ok(stub)\n", sel);
                 if (nOut) *nOut = 0;
                 return kIOReturnSuccess;
