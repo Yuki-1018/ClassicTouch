@@ -1703,6 +1703,10 @@ try:
  _si=[_i for _i,_l in enumerate(lines) if "SBApplicationInfo" in _l]
  _sc=[_l.strip()[:220] for _l in lines[_si[0]:_si[0]+3]]+[_l.strip()[:160] for _l in lines[max(0,_si[0]-200):_si[0]] if "stderr 122" in _l][-6:] if _si else [_l.strip()[:170] for _l in lines if ("SpringBoard" in _l or "stderr 122" in _l) and ("special_reply" in _l or "stderr" in _l)][-6:]
  fields.append(("sbctx"," | ".join(_sc) or "none"))
+ _ms=[_l.strip()[:170] for _l in lines if "mediaserverd" in _l and ("signal" in _l or "exception" in _l.lower() or "assert" in _l.lower() or "abort" in _l.lower() or "crash" in _l.lower() or "stderr" in _l)]
+ fields.append(("msctx"," | ".join(_ms[-6:]) or "none"))
+ _sb=[_l.strip()[:150] for _l in lines if ("[122]" in _l or "stderr 122" in _l) and "Preferences/Logging" not in _l]
+ fields.append(("sbtail"," | ".join(_sb[-8:]) or "none"))
 except Exception as _e:
  fields.append(("sbctx","err:"+repr(_e)[:80]))
 try:
@@ -1815,7 +1819,7 @@ try:
  fields.append(("rcvtl","n=%d "%len(_tl)+(_tl[-1] if _tl else "none")))
 except Exception:
  fields.append(("rcvtl","err"))
-_pri=["first_frame","stall","host_exit","csstore","csapps","sb_term","nonblack","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","unimplctx","sbctx","daemons","swap","exc","boottail"]
+_pri=["first_frame","stall","host_exit","csstore","csapps","sb_term","nonblack","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","unimplctx","sbctx","msctx","sbtail","daemons","swap","exc","boottail"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("topdup","fails","iokit123","unimpl","mg","svcopen_u","sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]

@@ -2126,7 +2126,67 @@ Ret sys_lio_listio(Kernel& k, const uint32_t* a) {   // (mode, list, nent, sigev
     return bad ? Ret::fail(EIO) : Ret::ok(0);
 }
 
+
+// fsgetpath(buf, bufsize, fsid_t *fsid, uint64_t objid): reverse (fsid, objid) -> path.
+// objid is the inode number getattrlist/stat hand out (host st_ino, untransformed) and
+// fsid.val[0] is the guest mount device (makedev(14,1) root / (14,2) data). The rootfs is
+// read-only, so its inode index is built once; the overlay grows, so a miss rescans it.
+// LaunchServices (CoreServicesInternal) rebuilds bundle paths this way; ENOSYS made it
+// log "Error(s) found while registering path .../SpringBoard.app" and drop registrations.
+static void fsgetpath_scan(const std::string& host_dir, const std::string& guest_dir,
+                           std::unordered_map<uint64_t, std::string>& idx, int depth) {
+    if (depth > 24) return;
+    DIR* d = opendir(host_dir.c_str());
+    if (!d) return;
+    while (dirent* e = readdir(d)) {
+        std::string name = e->d_name;
+        if (name == "." || name == "..") continue;
+        if (name.rfind(".ios-user-", 0) == 0) continue;
+        std::string hp = host_dir + "/" + name;
+        std::string gp = guest_dir + "/" + name;
+        struct stat st;
+        if (lstat(hp.c_str(), &st) != 0) continue;
+        idx.emplace((uint64_t)st.st_ino, gp);
+        if (S_ISDIR(st.st_mode)) fsgetpath_scan(hp, gp, idx, depth + 1);
+    }
+    closedir(d);
+}
+static Ret sys_fsgetpath(Kernel& k, const uint32_t* a) {
+    uint32_t buf = a[0], bufsize = a[1];
+    uint64_t objid = (uint64_t)a[3] | ((uint64_t)a[4] << 32);
+    int32_t fsid0 = a[2] ? (int32_t)k.mem().r32(a[2]) : 0;
+    bool data = fsid0 == (int32_t)makedev(14, 2);
+    static std::mutex mu;
+    static std::unordered_map<uint64_t, std::string> root_idx, data_idx;
+    static bool root_done = false;
+    std::lock_guard<std::mutex> lk(mu);
+    auto& idx = data ? data_idx : root_idx;
+    auto it = idx.find(objid);
+    if (it == idx.end()) {
+        if (data) {
+            data_idx.clear();
+            if (!k.vfs.overlay.empty()) fsgetpath_scan(k.vfs.overlay + "/private/var", "/private/var", data_idx, 0);
+        } else if (!root_done) {
+            root_done = true;
+            if (!k.vfs.root.empty()) fsgetpath_scan(k.vfs.root, "", root_idx, 0);
+            // Overlay files outside /private/var shadow rootfs paths on the root mount.
+            if (!k.vfs.overlay.empty()) {
+                std::unordered_map<uint64_t, std::string> ov;
+                fsgetpath_scan(k.vfs.overlay, "", ov, 0);
+                for (auto& kv : ov) root_idx.emplace(kv.first, kv.second);
+            }
+        }
+        it = idx.find(objid);
+    }
+    if (it == idx.end()) return Ret::fail(ENOENT);
+    const std::string& path = it->second;
+    if (!buf || bufsize <= path.size()) return Ret::fail(ENAMETOOLONG);
+    k.mem().write(buf, path.c_str(), path.size() + 1);
+    return Ret::ok((int32_t)path.size());
+}
+
 void register_bsd_file(SyscallTable& t) {
+    t.bsd[427] = sys_fsgetpath;
     t.bsd[314] = sys_aio_return;
     t.bsd[315] = sys_aio_suspend;
     t.bsd[316] = sys_aio_cancel;
