@@ -738,6 +738,7 @@ void Ipc::deliver(std::unique_ptr<Message> m) {
         return;
     }
     if (p->dead) { destroy_message(std::move(m)); return; }
+    m->enqueue_ms = (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
     p->queue.push_back(std::move(m));
     // Wake only receivers blocked on this port or on a set holding it (see wait.h).
     cv.notify_key(p.get());

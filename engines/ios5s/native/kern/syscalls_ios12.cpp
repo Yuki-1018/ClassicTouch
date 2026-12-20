@@ -86,8 +86,7 @@ Ret sys_ulock_wait(Kernel& k, const uint32_t* a) {
         static std::atomic<int> ulock_spin_log{0};
         if (ulock_spin_log.fetch_add(1) < 16) {
             uint64_t cur0 = 0; k.mem().read(addr, &cur0, 8);
-            fprintf(stderr, "[ulock-spin] pid %d %s t%llu op=0x%x addr=0x%x val=0x%llx cur=0x%llx to=%u lr=0x%llx
-",
+            fprintf(stderr, "[ulock-spin] pid %d %s t%llu op=0x%x addr=0x%x val=0x%llx cur=0x%llx to=%u lr=0x%llx\n",
                     k.task().pid, k.task().exe.c_str(), (unsigned long long)k.thread().tid, op, addr,
                     (unsigned long long)val, (unsigned long long)cur0, timeout_us,
                     (unsigned long long)(k.cpu().is64() ? k.cpu().xreg(30) : k.cpu().reg(14)));

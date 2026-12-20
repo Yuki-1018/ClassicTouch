@@ -686,9 +686,11 @@ void wq_dump_state_locked(Task& t) {
                      (unsigned long long)st[i].second);
             stids += b;
         }
-        fprintf(stderr, "[wqstate] pid %d %s wq_threads=%d wq_idle=%d items=%zu batches=%zu servicers=%d beats=%llu stids=%s\n",
+        fprintf(stderr, "[wqstate] pid %d %s wq_threads=%d wq_idle=%d items=%zu batches=%zu servicers=%d beats=%llu beat_age_ms=%llu stids=%s\n",
                 t.pid, t.exe.c_str(), t.wq_threads, t.wq_idle, t.wq_items.size(), nb, ser,
-                (unsigned long long)t.wq_kq_beats.load(), stids.empty() ? "none" : stids.c_str());
+                (unsigned long long)t.wq_kq_beats.load(),
+                (unsigned long long)(t.wq_kq_beat_ms.load() ? (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() - t.wq_kq_beat_ms.load() : 0),
+                stids.empty() ? "none" : stids.c_str());
     }
 }
 

@@ -144,6 +144,7 @@ struct Message {
     Right dest, reply;
     std::vector<Desc> descs;
     int32_t sender_pid = 0;
+    uint64_t enqueue_ms = 0;  // steady_clock ms at queue push (head_age dump aid)
     uint32_t sender_uid = 0, sender_euid = 0, sender_gid = 0, sender_egid = 0;   // sender credentials for the receive trailer (security + audit token); 0 = kernel
     uint32_t u32(size_t off) const { uint32_t v = 0; if (off + 4 <= data.size()) memcpy(&v, data.data() + off, 4); return v; }
     bool complex() const { return bits & 0x80000000u; }

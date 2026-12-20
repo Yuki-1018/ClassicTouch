@@ -1208,6 +1208,7 @@ void wq_kq_loop(Kernel* k, Task* t, int wq_kqfd, int w) {
     struct timespec poll_ts = {0, 50000000};   // 50 ms
     while (!t->exiting && !t->wq_kq_stop) {
         t->wq_kq_beats.fetch_add(1, std::memory_order_relaxed);
+        t->wq_kq_beat_ms.store((uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(), std::memory_order_relaxed);
         if (!t->wqthread) {
             struct kevent wev[8];
             hostio::kevent(w, nullptr, 0, wev, 8, &poll_ts);
@@ -1816,12 +1817,13 @@ void kq_dump_state_locked(Task& t) {
                 if (e && (e->type & ipc::TYPE_RECEIVE) && e->port && !e->port->queue.empty()) hp = e->port.get();
                 else if (e && (e->type & ipc::TYPE_PORT_SET))
                     for (ipc::Port* pp : e->pset->members) if (!pp->queue.empty()) { hp = pp; break; }
-                fprintf(stderr, "[kqstate] pid %d %s fd=%d wlh=0x%llx name=0x%x en=%d inflight=%d dead=%d direct=%d flags=0x%x q=%zu udata=0x%llx port=%s#%llu headid=%d sender=%d headsz=%zu\n",
+                fprintf(stderr, "[kqstate] pid %d %s fd=%d wlh=0x%llx name=0x%x en=%d inflight=%d dead=%d direct=%d flags=0x%x q=%zu udata=0x%llx port=%s#%llu headid=%d sender=%d headsz=%zu head_age_ms=%llu\n",
                         t.pid, t.exe.c_str(), fd, (unsigned long long)wlh, kn.name, (int)kn.enabled, (int)kn.in_flight, (int)kn.dead,
                         (int)kn.direct, kn.flags, q, (unsigned long long)kn.udata,
                         hp ? hp->label.c_str() : "-", hp ? (unsigned long long)hp->serial : 0ull,
                         hp ? hp->queue.front()->id : 0, hp ? hp->queue.front()->sender_pid : 0,
-                        hp ? hp->queue.front()->data.size() : (size_t)0);
+                        hp ? hp->queue.front()->data.size() : (size_t)0,
+                        (unsigned long long)(hp && hp->queue.front()->enqueue_ms ? (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() - hp->queue.front()->enqueue_ms : 0));
             }
         }
     }
