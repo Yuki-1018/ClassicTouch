@@ -1748,11 +1748,38 @@ void kq_log_dispatch_disabled(Task& t, uint64_t wlh_id) {
     }
     auto kit = g_kqs.find(kqfd);
     if (kit == g_kqs.end()) return;
+    bool orphan = false;
     for (auto& kn : kit->second.mach) {
         if (kn.dead || kn.enabled || !kn.dispatch_disabled) continue;
-        // Log only: rearming here masks why the guest omitted EV_ENABLE.
         nd_ring_log(t, "left-disabled wlh=0x%llx name=0x%x", (unsigned long long)wlh_id, kn.name);
+        orphan = true;
     }
+    if (!orphan || !wlh_id) return;
+    // The servicer merged the message and returned nch=0 relying on an
+    // EVFILT_WORKLOOP thread request to drain the workloop, but that request
+    // can be deleted by a concurrently leaving servicer (runs #297/#298:
+    // wlchg EV_DELETE cancel=1 right after registration wake=1), leaving
+    // dq_state ENQUEUED with no owner and the mach knote en=0 forever.
+    // EVFILT_WORKLOOP is level-triggered while enqueued+unowned, so restore
+    // the thread request here instead of re-enabling the mach knote behind
+    // libdispatch (which would drop the merged message).
+    uint64_t dqs = 0;
+    if (wlh_id < 0x100400000ull || wlh_id >= 0x180000000ull ||
+        !t.mem->read((uint32_t)(wlh_id + 0x38), &dqs, 8) ||
+        !(dqs & 1ull) || ((uint32_t)dqs & ~3u) != 0) return;
+    auto& v = kit->second.soft;
+    auto it = std::find_if(v.begin(), v.end(), [&](const SoftKnote& n) {
+        return n.filter == kEVFILT_WORKLOOP && n.ident == wlh_id;
+    });
+    if (it == v.end()) { v.push_back(SoftKnote{kEVFILT_WORKLOOP, wlh_id}); it = v.end() - 1; it->udata = wlh_id; }
+    it->flags = EV_CLEAR;
+    it->fflags |= kNOTE_WL_THREAD_REQUEST;
+    it->enabled = true;
+    it->pending = true;
+    it->pend_fflags = it->fflags;
+    nd_ring_log(t, "wlrescue fd=%d wlh=0x%llx dqs=0x%llx", kqfd,
+                (unsigned long long)wlh_id, (unsigned long long)dqs);
+    wake_one(kqfd);
 }
 
 // dump_threads aid (Ipc::mu held): mach knotes that are stuck (queued but disabled /
