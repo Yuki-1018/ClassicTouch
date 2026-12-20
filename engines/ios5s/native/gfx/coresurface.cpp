@@ -646,7 +646,17 @@ struct CoreSurfaceClient : UserClient {
             }
             case 11: case 13: {  // setValue / removeValue {id} + XML or binary IOCFSerialize array
                 if (stInSize < 5) return kIOReturnBadArgument;
-                std::string x = decodeIoCfInput(in + 4, stInSize - 4);
+                // iOS 12 struct input is {uint64 id} + payload (64B sel9 in run #263
+                // returned BadArgument with the 4-byte header); older is {uint32 id}.
+                // Pick the header width whose payload actually starts a serialized
+                // document (binary magic 0xd3 or '<'), not a guessed constant.
+                size_t hdr = 4;
+                auto startsDoc = [&](size_t off) {
+                    return stInSize > off && (in[off] == '<' ||
+                           (stInSize >= off + 4 && get32(in + off) == 0x000000d3u));
+                };
+                if (!startsDoc(4) && startsDoc(8)) hdr = 8;
+                std::string x = decodeIoCfInput(in + hdr, stInSize - hdr);
                 std::lock_guard<std::mutex> lk(g->mu);
                 auto s = g->find(get32(in));
                 if (!s) return kIOReturnNotFound;

@@ -80,7 +80,8 @@ static void seed_ios12_lightweight(const std::string& overlay) {
                 "com.apple.mediaremoted",
                 "com.apple.mediastream.mstreamd",
                 "com.apple.mobile.softwareupdated",
-                "com.apple.mobileassetd",
+                // com.apple.mobileassetd NOT pruned: mediaserverd MobileAsset XPC
+                // crash-loops (Connection invalid) when the daemon is disabled.
                 "com.apple.mobilestoredemod",
                 "com.apple.mobiletimerd",
                 "com.apple.mobilewatchdog",

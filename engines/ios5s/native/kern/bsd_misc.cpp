@@ -448,8 +448,10 @@ static Ret sys_sigaltstack(Kernel& k, const uint32_t* a) {
 
 // mincore(addr, len, vec): one byte per page, 1 = resident (every mapped page is).
 static Ret sys_mincore(Kernel& k, const uint32_t* a) {
-    uint32_t start = a[0] & ~mem::kPageMask, end = (a[0] + a[1] + mem::kPageMask) & ~mem::kPageMask;
     if (a[0] & mem::kPageMask) return Ret::fail(EINVAL);
+    uint64_t end64 = (uint64_t)a[0] + a[1];
+    if (end64 > 0x100000000ull) return Ret::fail(ENOMEM);
+    uint32_t start = a[0], end = (uint32_t)((end64 + mem::kPageMask) & ~mem::kPageMask);
     std::vector<uint8_t> v;
     for (uint32_t p = start; p != end; p += mem::kPageSize) {
         if (!k.mem().is_mapped(p)) return Ret::fail(ENOMEM);
