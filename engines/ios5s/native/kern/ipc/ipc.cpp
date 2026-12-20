@@ -472,15 +472,14 @@ int32_t Ipc::send(Task& t, uint32_t addr, uint32_t option, uint32_t send_size, u
     // Queue limit (MACH_PORT_QLIMIT_DEFAULT 5): a send to a full user port waits for the receiver,
     // as xnu's ipc_mqueue_send does. Done before the rights are copied in, so a timeout or an
     // interrupt leaves the message and its rights untouched. Exempt: send-once rights, MACH_SEND_ALWAYS
-    // (0x10000), kernel objects. Default: only MACH_SEND_TIMEOUT (0x10) sends get backpressure --
-    // an untimed send blocking on a port whose receiver never drains ended the iOS 6.1.3 boot in a
-    // backboardd reboot2, while a timed sender (AccessibilityUIServer's 5 ms BKSWatchdogGetIsAlive
-    // retry loop) otherwise floods the queue with 10k stale pings. IOSUSER_QLIMIT=1 extends it to
-    // untimed sends too.
+    // (0x10000), kernel objects. OFF by default: enabling it for MACH_SEND_TIMEOUT sends only
+    // (3b70450) stalled iOS 12 boot early twice (runs #308/#309: csstore=none, SpringBoard 1 thread
+    // waiting on a launchd special_reply, cpu 1093s -> 357s/185s), so some timed sender the boot
+    // depends on does not tolerate SEND_TIMED_OUT here yet. IOSUSER_QLIMIT=1 turns it on for all sends.
     using Clock = std::chrono::steady_clock;
     static const bool full_qlimit = getenv("IOSUSER_QLIMIT") != nullptr;
     const bool timed = (option & 0x10) != 0;
-    if (lk && (full_qlimit || timed) && !(option & 0x10000) && (bits & 0x1f) != MOVE_SEND_ONCE && (bits & 0x1f) != MAKE_SEND_ONCE) {
+    if (lk && full_qlimit && !(option & 0x10000) && (bits & 0x1f) != MOVE_SEND_ONCE && (bits & 0x1f) != MAKE_SEND_ONCE) {
         Entry* de = t.space.find(remote);
         PortRef dp = de ? de->port : nullptr;
         if (dp && !dp->kobj) {
