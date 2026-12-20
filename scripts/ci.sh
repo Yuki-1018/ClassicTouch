@@ -1833,13 +1833,24 @@ try:
  fields.append(("sbdump"," | ".join(_ordblk(_blk.get("SpringBoard",[])))[:2800] or "none"))
  fields.append(("ntdump"," | ".join(_ordblk(_blk.get("notifyd",[])))[:1200] or "none"))
  _ms=_ordblk(_blk.get("mediaserverd",[]))
- _ms+=[_l.strip()[:200] for _l in lines if "[proc] pid 117" in _l or "[xpc-spin]" in _l][-6:]
+ _ms+=[_l.strip()[:200] for _l in lines if "[proc] pid 117" in _l][-6:]
  fields.append(("msdump"," | ".join(_ms)[:2000] or "none"))
 except Exception:
  fields.append(("bbdump","err")); fields.append(("madump","err")); fields.append(("sbdump","err")); fields.append(("ntdump","err")); fields.append(("msdump","err"))
 try:
+ _xs=[_l.strip()[:260] for _l in lines if "[xpc-spin]" in _l or "[xpc-spin-rep]" in _l]
+ fields.append(("xpcspin"," | ".join(_xs)[:1600] or "none"))
+except Exception:
+ fields.append(("xpcspin","err"))
+try:
+ _pc=[_short(_l) for _l in lines if "[proc]" in _l and re.search(r"CommCenter|tccd|passd|fmfd|AccessibilityUIServer|mediaserverd",_l)]
+ fields.append(("procchk"," | ".join(_pc[-10:])[:800] or "none"))
+except Exception:
+ fields.append(("procchk","err"))
+try:
  _nd=[_l.strip()[:200] for _l in lines if "[ndring]" in _l]
- fields.append(("ndring"," | ".join(_nd)[-2400:] or "none"))
+ _ndbad=any("notifyd" in _l and "[kqstate]" in _l and re.search(r"\bq=[1-9]",_l) for _l in lines)
+ fields.append(("ndring",(" | ".join(_nd)[-2400:] if _ndbad else " | ".join(_nd[-2:])[:250]) or "none"))
 except Exception:
  fields.append(("ndring","err"))
 try:
@@ -2016,7 +2027,7 @@ try:
  fields.append(("gfxctx","frames=%s vsync=%s swapn=%d bbmsg=%s "%(_fm.group(1) if _fm else "?",",".join(_vs[-3:]) or "none",_swn,",".join("%s:%d"%kv for kv in _bb.most_common(3)) or "none")+(" | ".join(_comp[-2:]) or "nocompose")+" || "+(" | ".join(_sbe[-2:]) or "nosberr")))
 except Exception:
  fields.append(("gfxctx","err"))
-_pri=["first_frame","csstore","csapps","sb_term","nonblack","stall","topcpu","taskcpu","bbdump","sbdump","wlspin","pidmap","ntdump","ndring","msdump","runctx","runthr","asctx","wqstate","host_exit","pngs","gfxn","setup","activation","bootlog_lines","gfxctx","swap","dumpkey","caerr","pngmini","msctx","surfctx","faultctx","figfile","unimplctx","sbctx","daemons"]
+_pri=["first_frame","csstore","csapps","sb_term","nonblack","stall","topcpu","taskcpu","xpcspin","procchk","bbdump","sbdump","wlspin","pidmap","ntdump","ndring","msdump","runctx","runthr","asctx","wqstate","host_exit","pngs","gfxn","setup","activation","bootlog_lines","gfxctx","swap","dumpkey","caerr","pngmini","msctx","surfctx","faultctx","figfile","unimplctx","sbctx","daemons"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("topdup","fails","iokit123","unimpl","mg","svcopen_u","sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]

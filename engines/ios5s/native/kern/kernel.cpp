@@ -1911,8 +1911,14 @@ void Kernel::dump_task(Task& t, bool ipc_locked) {
             if (n == -31 && (th->sys_r[1] & 2) && ipc_locked) {
                 uint32_t rn = th->sys_r[4];
                 ipc::Entry* e = t.space.find(rn);
-                if (e && e->port) fprintf(stderr, " rcv %s#%llu q=%zu%s", e->port->label.c_str(), (unsigned long long)e->port->serial, e->port->queue.size(),
-                                          timers ? timers->describe(e->port.get()).c_str() : "");
+                if (e && e->port) {
+                    fprintf(stderr, " rcv %s#%llu q=%zu%s", e->port->label.c_str(), (unsigned long long)e->port->serial, e->port->queue.size(),
+                            timers ? timers->describe(e->port.get()).c_str() : "");
+                    if (e->port->label == "special_reply" && th->last_sr_serial == e->port->serial) {
+                        std::string base = th->last_sr_exe.substr(th->last_sr_exe.find_last_of('/') + 1);
+                        fprintf(stderr, " peer=pid%d(%s) id=%d label=%s", th->last_sr_pid, base.c_str(), th->last_sr_id, th->last_sr_label.c_str());
+                    }
+                }
                 else if (e && e->pset) {
                     // S1: every member (label#serial, queued messages, mk_timer state), to see who should wake it.
                     fprintf(stderr, " rcv pset(%zu):", e->pset->members.size());

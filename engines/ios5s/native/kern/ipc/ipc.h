@@ -96,6 +96,8 @@ struct Port {
                                       // receive right is destroyed it goes back in a notification
     uint32_t nsrequest_sync = 0;
     std::string label;                 // debug name ("bootstrap", "task", "reply"...)
+    bool trace_spin_reply = false;     // [xpc-spin] tagged reply port: log launchd reply once
+    int trace_spin_from_pid = -1;
     std::function<void()> on_destroy;  // e.g. mk_timer cleanup
 };
 

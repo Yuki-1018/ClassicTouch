@@ -658,7 +658,7 @@ int32_t Ipc::send(Task& t, uint32_t addr, uint32_t option, uint32_t send_size, u
             uint64_t n = ++tl_xpc_cnt;
             if (n == 5001 || n % 500000 == 0) {
                 static std::atomic<int> xpcspin_log{0};
-                if (xpcspin_log.fetch_add(1) < 8) {
+                if (xpcspin_log.fetch_add(1) < 16) {
                     std::string strs;
                     auto scan = [&](const uint8_t* b, size_t len) {
                         size_t lim = std::min<size_t>(len, 512), i = 0;
@@ -678,8 +678,44 @@ int32_t Ipc::send(Task& t, uint32_t addr, uint32_t option, uint32_t send_size, u
                     for (auto& d : m->descs) if (d.type == 1 || d.type == 3) scan(d.ool.data(), d.ool.size());
                     fprintf(stderr, "[xpc-spin] pid %d %s t%llu -> pid %d id=%d sz=%u strs=%s\n",
                             t.pid, t.exe.c_str(), (unsigned long long)tid, recv_pid, m->id, send_size, strs.c_str());
+                    if (m->reply.port) { m->reply.port->trace_spin_reply = true; m->reply.port->trace_spin_from_pid = t.pid; }
                 }
             }
+        }
+    }
+    {   // Diagnostic: remember the peer of a sync special_reply send, and log
+        // the reply launchd sends back to an [xpc-spin]-tagged reply port.
+        if (Thread* cur = Kernel::current(); cur && m->reply.port && m->reply.port->label == "special_reply") {
+            cur->last_sr_serial = m->reply.port->serial;
+            cur->last_sr_pid = (m->dest.port && m->dest.port->receiver) ? m->dest.port->receiver->pid : -1;
+            cur->last_sr_id = m->id;
+            cur->last_sr_label = m->dest.port ? m->dest.port->label : std::string();
+            cur->last_sr_exe = (m->dest.port && m->dest.port->receiver) ? m->dest.port->receiver->exe : std::string();
+        }
+        if (m->dest.port && m->dest.port->trace_spin_reply) {
+            m->dest.port->trace_spin_reply = false;
+            std::string strs, words;
+            size_t lim = std::min<size_t>(m->data.size(), 512), i = 0;
+            while (i < lim) {
+                uint8_t b = m->data[i];
+                if (b >= 0x20 && b < 0x7f) {
+                    size_t j = i;
+                    while (j < lim && m->data[j] >= 0x20 && m->data[j] < 0x7f) j++;
+                    if (j - i >= 4 && strs.size() < 200) {
+                        if (!strs.empty()) strs += ",";
+                        strs.append((const char*)m->data.data() + i, j - i);
+                    }
+                    i = j;
+                } else i++;
+            }
+            for (int w = 0; w < 12; w++) {
+                size_t off = 24 + 4 * (size_t)w;
+                if (off + 4 > m->data.size()) break;
+                char b[24]; snprintf(b, sizeof b, "%s%u/0x%x", w ? "," : "", m->u32(off), m->u32(off));
+                words += b;
+            }
+            fprintf(stderr, "[xpc-spin-rep] pid %d -> pid %d id=%d sz=%u strs=%s words=%s\n",
+                    t.pid, m->dest.port->trace_spin_from_pid, m->id, send_size, strs.c_str(), words.c_str());
         }
     }
     (void)option; (void)timeout;  // queues are unbounded: sends never block

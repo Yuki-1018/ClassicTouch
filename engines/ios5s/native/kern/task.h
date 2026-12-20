@@ -246,6 +246,8 @@ struct Thread {
     std::atomic<bool> gated{false};          // parked at the fork gate (Kernel::fork_gate_wait)
     std::atomic<int32_t> in_sys{0};      // kInSysGles: in a guest GL call (main.cpp gles_service)
     std::atomic<uint64_t> sys_count{0};  // svc #0x80 entries (dump_threads [topcpu]: tight syscall loop vs guest spin)
+    // Last sync send whose reply port is special_reply (dump_task peer=): who this thread waits on.
+    uint64_t last_sr_serial = 0; int last_sr_pid = -1; int32_t last_sr_id = 0; std::string last_sr_label; std::string last_sr_exe;
 #ifdef __APPLE__
     uint32_t host_mach_thread = 0;       // mach_thread_self() at run_current entry (dump_threads CPU time)
 #endif
