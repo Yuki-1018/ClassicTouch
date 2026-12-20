@@ -86,7 +86,9 @@ struct WlSyncWaiter {
     bool waiting = false;
 };
 std::mutex g_wl_sync_mu;
-std::map<std::tuple<Task*, uint64_t, uint64_t>, std::shared_ptr<WlSyncWaiter>> g_wl_sync;
+// Key is (task, workloop): SYNC_WAIT ident is the waiter, SYNC_WAKE ident is the
+// owner, so including ident made wakeups never match their waiter.
+std::map<std::tuple<Task*, uint64_t>, std::shared_ptr<WlSyncWaiter>> g_wl_sync;
 struct SoftKnote {
     int16_t filter; uint64_t ident; uint16_t flags; uint32_t fflags; uint64_t udata; bool enabled = true;
     uint32_t pend_fflags = 0; int64_t data = 0; bool pending = false; uint32_t qos = 0;
@@ -840,7 +842,7 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                 if ((c.flags & EV_DELETE) || (c.fflags & kNOTE_WL_END_OWNERSHIP)) {
                     // EV_DELETE / NOTE_WL_END_OWNERSHIP releases the caller's sync ownership knote;
                     // never create a phantom pre-woken entry for future NOTE_WL_SYNC_WAIT calls.
-                    auto key = std::make_tuple(&k.task(), wlh_id, c.ident);
+                    auto key = std::make_tuple(&k.task(), wlh_id);
                     std::lock_guard<std::mutex> slk(g_wl_sync_mu);
                     auto it = g_wl_sync.find(key);
                     if (it != g_wl_sync.end()) {
@@ -852,7 +854,7 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                         }
                     }
                 } else if (!stale) {
-                    auto key = std::make_tuple(&k.task(), wlh_id, c.ident);
+                    auto key = std::make_tuple(&k.task(), wlh_id);
                     std::lock_guard<std::mutex> slk(g_wl_sync_mu);
                     auto& wp = g_wl_sync[key];
                     if (!wp) wp = std::make_shared<WlSyncWaiter>();
@@ -862,7 +864,7 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                     err = ESTALE;
                 }
             } else if (!err && (c.fflags & kNOTE_WL_SYNC_WAIT)) {
-                auto key = std::make_tuple(&k.task(), wlh_id, c.ident);
+                auto key = std::make_tuple(&k.task(), wlh_id);
                 if (c.flags & EV_DELETE) {
                     std::lock_guard<std::mutex> slk(g_wl_sync_mu);
                     auto sit = g_wl_sync.find(key);
