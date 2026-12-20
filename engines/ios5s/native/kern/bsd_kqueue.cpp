@@ -11,6 +11,10 @@
 
 #include <cerrno>
 #include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstdarg>
+#include <string>
 #include <atomic>
 #include <condition_variable>
 #include <cstdio>
@@ -29,6 +33,9 @@ void wq_enqueue_workloop_kevents(Kernel& k, Task& t, uint64_t wlh_id, std::vecto
 void wq_cancel_workloop_events(Kernel& k, Task& t, uint64_t wlh_id);
 void wq_cancel_kevent(Kernel& k, Task& t, uint64_t wlh_id, int16_t filter, uint64_t ident, uint64_t udata, bool match_udata);
 void wq_cancel_kevent_locked(Task& t, uint64_t wlh_id, int16_t filter, uint64_t ident, uint64_t udata, bool match_udata, bool any_wlh);
+// notifyd last-32 workloop/knote ring (run #282: en=0 orphan, [kq-enable] cap hid the final step)
+void nd_ring_log(Task& t, const char* fmt, ...);
+void nd_ring_dump();
 namespace {
 
 constexpr uintptr_t kWakeIdent = 0x10c0de;
@@ -126,6 +133,10 @@ constexpr uintptr_t kReadyIdent = 0x10c0df;
 
 std::mutex g_mu;
 std::map<int, Kq> g_kqs;  // host kqueue fd -> state
+std::mutex g_nd_mu;
+std::array<std::string, 32> g_nd_ring;
+size_t g_nd_pos = 0;
+uint64_t g_nd_seq = 0;
 
 void trigger(int fd, uintptr_t ident) {
     struct kevent ev;
@@ -655,6 +666,7 @@ void kev_write_qos(Kernel& k, uint32_t addr, uint32_t i, bool stack_events, cons
 }
 
 void on_port_dead(Task& t, uint32_t name) {
+    nd_ring_log(t, "dead name=0x%x", name);
     {
         std::lock_guard<std::mutex> g(g_mu);
         for (auto& [fd, kq] : g_kqs) {
@@ -722,6 +734,7 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
             const bool udata_spec = (c.flags & 0x0100u) != 0;
             const bool vanish_ok = (c.flags & 0x0300u) != 0;
             bool port_gone = false;
+            int nd_en = -1, nd_kfd = kqfd;
             if (c.flags & EV_DELETE) {
                 std::lock_guard<std::mutex> ilk(k.ipc.mu);
                 port_gone = (k.task().space.find((uint32_t)c.ident) == nullptr);
@@ -800,9 +813,13 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                             // else queued messages sit with en=1 and no servicer.
                             if (kn->enabled && kn_fd != kqfd) trigger(kn_fd, kReadyIdent);
                         }
+                        nd_en = kn ? (int)kn->enabled : -1; nd_kfd = kn_fd;
                     }
                 }
             }
+            nd_ring_log(k.task(), "chg t%llu sub=%d fd=%d kfd=%d wlh=0x%llx name=0x%llx fl=0x%x ffl=0x%x en=%d err=%d",
+                        (unsigned long long)k.thread().tid, (int)submit, kqfd, nd_kfd,
+                        (unsigned long long)wlh_id, (unsigned long long)c.ident, c.flags, c.fflags, nd_en, err);
             if (submit && (c.flags & EV_ENABLE) &&
                 (k.task().exe.find("notifyd") != std::string::npos ||
                  k.task().exe.find("backboardd") != std::string::npos ||
@@ -1222,6 +1239,10 @@ void wq_kq_loop(Kernel* k, Task* t, int wq_kqfd, int w) {
                     ev.mach_rname = rname;
                     if (kn.flags & (EV_ONESHOT | EV_DISPATCH)) kn.enabled = false;
                     else if (kn.direct) kn.in_flight = true;
+                    nd_ring_log(*t, "pick fd=%d wlh=0x%llx name=0x%x fl=0x%x q=%zu id=%d sz=%zu",
+                                kqfd, (unsigned long long)wlh_id, kn.name, kn.flags,
+                                ready->queue.size(), ready->queue.front()->id,
+                                ready->queue.front()->data.size());
                     batch.push_back(ev);
                     if (batch.size() >= 16) t->wq_kq_scan_off = (scan0 + ki + 1) % (nkn ? nkn : 1);
                 }
@@ -1379,6 +1400,32 @@ int ensure_wq_kq(Kernel& k, Task& t) {
 }
 
 }  // namespace
+
+void nd_ring_log(Task& t, const char* fmt, ...) {
+    if (t.exe.find("notifyd") == std::string::npos) return;
+    static const auto t0 = std::chrono::steady_clock::now();
+    double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    char body[192];
+    va_list ap; va_start(ap, fmt);
+    vsnprintf(body, sizeof body, fmt, ap);
+    va_end(ap);
+    char line[224];
+    snprintf(line, sizeof line, "%.2f %s", el, body);
+    std::lock_guard<std::mutex> g(g_nd_mu);
+    g_nd_ring[g_nd_pos % g_nd_ring.size()] = line;
+    g_nd_pos++; g_nd_seq++;
+}
+void nd_ring_dump() {
+    std::array<std::string, 32> snap; size_t pos; uint64_t seq;
+    {
+        std::lock_guard<std::mutex> g(g_nd_mu);
+        snap = g_nd_ring; pos = g_nd_pos; seq = g_nd_seq;
+    }
+    size_t n = pos < snap.size() ? pos : snap.size();
+    for (size_t i = 0; i < n; i++)
+        fprintf(stderr, "[ndring] #%llu %s\n", (unsigned long long)(seq - n + i),
+                snap[(pos - n + i) % snap.size()].c_str());
+}
 
 Ret sys_kevent_qos(Kernel& k, const uint32_t* a) {
     int fd = (int)a[0];
@@ -1634,24 +1681,33 @@ void kq_clear_mach_inflight_id(Task& t, uint64_t wlh_id, uint32_t name) {
 // cannot re-enable what it never saw. Restore it so the next message is delivered.
 void kq_rearm_mach_id(Task& t, uint64_t wlh_id, uint32_t name, uint64_t udata) {
     std::lock_guard<std::mutex> g(g_mu);
+    int nd_hit = 0, nd_en = -1;
+    auto nd_done = [&]() {
+        nd_ring_log(t, "arm wlh=0x%llx name=0x%x udata=0x%llx hit=%d en=%d",
+                    (unsigned long long)wlh_id, name, (unsigned long long)udata, nd_hit, nd_en);
+    };
     int kqfd = t.wq_kq_hfd;
     if (wlh_id) {
         auto it = g_id_kqs.find({&t, wlh_id});
-        if (it == g_id_kqs.end()) return;
+        if (it == g_id_kqs.end()) { nd_done(); return; }
         kqfd = it->second;
     }
     auto kit = g_kqs.find(kqfd);
-    if (kit == g_kqs.end()) return;
+    if (kit == g_kqs.end()) { nd_done(); return; }
     for (auto& kn : kit->second.mach) {
         if (kn.dead || kn.name != name || kn.udata != udata) continue;
+        nd_hit++;
         kn.in_flight = false;
         if ((kn.flags & EV_DISPATCH) && !(kn.flags & EV_ONESHOT)) kn.enabled = true;
+        nd_en = (int)kn.enabled;
     }
+    nd_done();
 }
 
 // dump_threads aid (Ipc::mu held): mach knotes that are stuck (queued but disabled /
 // in-flight) -- a queued port whose knote never fires is the daemon-deaf flake signature.
 void kq_dump_state_locked(Task& t) {
+    if (t.exe.find("notifyd") != std::string::npos) nd_ring_dump();
     std::lock_guard<std::mutex> g(g_mu);
     for (auto& [fd, kq] : g_kqs) {
         if (kq.owner != &t) continue;

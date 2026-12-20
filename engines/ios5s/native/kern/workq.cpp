@@ -25,6 +25,7 @@ void kq_clear_mach_inflight_id(Task& t, uint64_t wlh_id, uint32_t name);
 void kq_rearm_mach_id(Task& t, uint64_t wlh_id, uint32_t name, uint64_t udata);
 void wq_kick_ready_locked(Kernel& k, Task& t);
 bool kq_mach_knote_alive(Task& t, uint64_t wlh_id, uint32_t name, uint64_t udata);
+void nd_ring_log(Task& t, const char* fmt, ...);
 
 namespace {
 
@@ -199,6 +200,10 @@ bool enter_kevents(Kernel& k, Task& t, cpu::Cpu& c, const Thread& th, uint32_t e
             }
             uint32_t opt = (ev.fflags & kMachRcvOptMask) | kMachRcvTimeout;
             int32_t kr = k.ipc.receive(t, dst, opt, sz, ev.mach_rname, 0, lk);
+            nd_ring_log(t, "ent t%llu wlh=0x%llx name=0x%llx kr=0x%x ext1=%llu nready=%zu reuse=%d",
+                        (unsigned long long)th.tid, (unsigned long long)wlh_id,
+                        (unsigned long long)ev.ident, (uint32_t)kr,
+                        (unsigned long long)ev.ext[1], ready.size(), (int)reuse);
             kq_clear_mach_inflight_id(t, wlh_id, (uint32_t)ev.ident);
             if (kr == ipc::RCV_TIMED_OUT || kr == ipc::RCV_INTERRUPTED) {
                 if (on_stack) sp += sz;
@@ -230,6 +235,8 @@ bool enter_kevents(Kernel& k, Task& t, cpu::Cpu& c, const Thread& th, uint32_t e
         }
         ready.push_back(ev);
     }
+    nd_ring_log(t, "entret t%llu wlh=0x%llx nready=%zu reuse=%d",
+                (unsigned long long)th.tid, (unsigned long long)wlh_id, ready.size(), (int)reuse);
     if (ready.empty()) return false;
 
     uint32_t kev_bytes = (uint32_t)(ready.size() * 72);
@@ -429,6 +436,13 @@ Ret sys_workq_kernreturn(Kernel& k, const uint32_t* a) {
     case kThreadKeventReturn:
     case kThreadReturn: {
         if (!me.wq) return Ret::fail(EINVAL);
+        {
+            auto nd_it = g_thr_wlh.find(me.tid);
+            nd_ring_log(t, "ret t%llu op=0x%x cur_wlh=0x%llx ch=0x%x nch=%u",
+                        (unsigned long long)me.tid, a[0],
+                        (unsigned long long)(nd_it != g_thr_wlh.end() ? nd_it->second : 0),
+                        a[1], a[2]);
+        }
         if (((int)a[0] == kThreadKeventReturn || (int)a[0] == kThreadWorkloopReturn) && a[1] && (int)a[2] > 0) {
             uint64_t cur_wlh = ((int)a[0] == kThreadWorkloopReturn) ? g_thr_wlh[me.tid] : 0ull;
             lk.unlock();
@@ -519,7 +533,14 @@ Ret sys_workq_kernreturn(Kernel& k, const uint32_t* a) {
 
 void wq_cancel_kevent_locked(Task& t, uint64_t wlh_id, int16_t filter, uint64_t ident, uint64_t udata, bool match_udata, bool any_wlh) {
     auto it = g_wq_batches.find(&t);
-    if (it == g_wq_batches.end()) return;
+    if (it == g_wq_batches.end()) {
+        nd_ring_log(t, "can wlh=0x%llx filt=%d ident=0x%llx udata=0x%llx any=%d rm=0 nobatch=1",
+                    (unsigned long long)wlh_id, filter, (unsigned long long)ident,
+                    (unsigned long long)udata, (int)any_wlh);
+        return;
+    }
+    size_t nd_before = 0;
+    for (auto& b : it->second) nd_before += b.events.size();
     auto& bq = it->second;
     for (auto bi = bq.begin(); bi != bq.end();) {
         if (any_wlh || bi->wlh_id == wlh_id) {
@@ -532,6 +553,13 @@ void wq_cancel_kevent_locked(Task& t, uint64_t wlh_id, int16_t filter, uint64_t 
             if (evs.empty()) { bi = bq.erase(bi); continue; }
         }
         ++bi;
+    }
+    {
+        size_t nd_after = 0;
+        for (auto& b : bq) nd_after += b.events.size();
+        nd_ring_log(t, "can wlh=0x%llx filt=%d ident=0x%llx udata=0x%llx any=%d rm=%zu",
+                    (unsigned long long)wlh_id, filter, (unsigned long long)ident,
+                    (unsigned long long)udata, (int)any_wlh, nd_before - nd_after);
     }
 }
 
@@ -594,11 +622,16 @@ void wq_on_thread_exit_locked(Kernel& k, Thread& th) {
         if (th.wq_idle_counted) { th.task->wq_idle--; th.wq_idle_counted = false; }
     }
     auto it = g_thr_skey.find(th.tid);
+    int nd_ser = (it != g_thr_skey.end()) ? 1 : 0;
     if (it != g_thr_skey.end()) {
         g_active_servicer.erase(it->second);
         g_thr_skey.erase(it);
         k.ipc.cv.notify_all();
     }
+    if (th.task)
+        nd_ring_log(*th.task, "exit t%llu wq=%d ser=%d thr=%d idle=%d",
+                    (unsigned long long)th.tid, (int)th.wq, nd_ser,
+                    th.task->wq_threads, th.task->wq_idle);
     if (th.task && th.wq) wq_kick_ready_locked(k, *th.task);
 }
 
