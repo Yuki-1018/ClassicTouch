@@ -1873,7 +1873,7 @@ try:
 except Exception:
  fields.append(("uimsg","err"))
 try:
- _cl=[_l.strip()[:170] for _l in lines if "AppleCLCD sel" in _l]
+ _cl=[_l.strip()[:170] for _l in lines if "AppleCLCD sel 22 " in _l or "AppleCLCD sel 33 " in _l]+[_l.strip()[:170] for _l in lines if "AppleCLCD sel" in _l]
  _be=[_l.strip()[:170] for _l in lines if "[stderr" in _l and ("backboardd[" in _l or "Setup[" in _l)]
  fields.append(("clcdwho"," | ".join(_cl[:14]+_be[-6:])[:2200] or "none"))
 except Exception:

@@ -27,6 +27,7 @@ struct ClcdClient : UserClient {
     std::shared_ptr<Gfx> g;
     uint32_t swapId = 2;  // first SwapBegin returns 3, as on the device
     uint32_t debugFlags = 0;
+    uint64_t sel22Val = 0, sel33Val = 0;  // 1-scalar setters (backboardd init, in0=0 run324); state kept, no output
     uint8_t gamma[3072] = {};
 
     // vsync: the thread owns `vs` (shared), so the client can be destroyed while a send is in flight
@@ -381,8 +382,14 @@ struct ClcdClient : UserClient {
             case 28:  // GetDotPitch: the panel's ppi (MobileGestalt main-screen-pitch). 326 unless the device sets it
                       // (iPad mini 163: UIKit then uses its 163r keyboard sizes; at 326 the keys' labels drew 2x).
                 return ret({profile::dev().dot_pitch ? (uint64_t)profile::dev().dot_pitch : 326u});
-            case 10: case 11: case 12: case 13: case 14: case 16: case 19: case 21: case 22: case 23:
-            case 26: case 30: case 31: case 32: case 33: case 34: case 35:
+            case 22:  // 1-scalar setter, 0 out (IOMFB wrapper 0x1840c7070; backboardd init in0=0)
+                if (nIn >= 1 && sIn) sel22Val = sIn[0];
+                return kIOReturnSuccess;
+            case 33:  // 1-scalar setter, 0 out (IOMFB wrapper 0x1840c77fc; backboardd init in0=0)
+                if (nIn >= 1 && sIn) sel33Val = sIn[0];
+                return kIOReturnSuccess;
+            case 10: case 11: case 12: case 13: case 14: case 16: case 19: case 21: case 23:
+            case 26: case 30: case 31: case 32: case 34: case 35:
                 // power, TV out, flags, white-on-black, hot plug, display device, dithering, CRC ...: accepted
                 for (uint32_t i = 0; i < outCap && sOut; i++) sOut[i] = 0;
                 if (nOut) *nOut = outCap;
