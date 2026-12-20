@@ -243,6 +243,10 @@ struct Thread {
     // Debug: the syscall this thread is in (0 = none), with its entry registers (dump_threads).
     std::atomic<bool> gated{false};          // parked at the fork gate (Kernel::fork_gate_wait)
     std::atomic<int32_t> in_sys{0};      // kInSysGles: in a guest GL call (main.cpp gles_service)
+    std::atomic<uint64_t> sys_count{0};  // svc #0x80 entries (dump_threads [topcpu]: tight syscall loop vs guest spin)
+#ifdef __APPLE__
+    uint32_t host_mach_thread = 0;       // mach_thread_self() at run_current entry (dump_threads CPU time)
+#endif
     uint32_t sys_r[8] = {}, sys_pc = 0, sys_lr = 0, sys_r7 = 0;
     uint64_t sys_fp64 = 0, sys_lr64 = 0;   // arm64: x29/x30 at syscall entry (thread dump frame chain)
     uint32_t qos_epoch = 0;                  // R5b: kern::qos::g_epoch this thread last checked (owner only)

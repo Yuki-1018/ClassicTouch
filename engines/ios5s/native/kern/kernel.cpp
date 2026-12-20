@@ -27,6 +27,13 @@
 namespace gfx { void y420_shadow(uint32_t id); }   // gfx/surface.cpp
 #include <signal.h>
 #include <pthread.h>
+#if defined(__APPLE__) && !defined(IOS_USER_COOPERATIVE)
+// <mach/mach.h> KERN_* macros clash with kern/ipc names: declare the calls dump_threads needs (as proc.cpp).
+extern "C" int thread_info(unsigned thread, int flavor, int* info, unsigned* count);
+extern "C" unsigned mach_thread_self();
+extern "C" unsigned mach_task_self();
+extern "C" int mach_port_deallocate(unsigned task, unsigned name);
+#endif
 #include <algorithm>
 #include <array>
 
@@ -646,6 +653,9 @@ Thread* Kernel::create_thread(Task& t, bool start, std::function<void(cpu::Cpu&)
 }
 
 void Kernel::run_current(Thread& th) {
+#if defined(__APPLE__) && !defined(IOS_USER_COOPERATIVE)
+    th.host_mach_thread = mach_thread_self();
+#endif
     {
     yield::Live live;   // runnable-thread count for guest yields (kern/yield.h)
     for (;;) {
@@ -691,6 +701,9 @@ void Kernel::thread_exit(Thread& th) {
 #ifdef IOS_USER_COOPERATIVE
     th.restart.abort();
     coop::drop_hold(&th);   // a thread that exits while parked kept its socket / pipe alive (peer never saw EOF)
+#endif
+#if defined(__APPLE__) && !defined(IOS_USER_COOPERATIVE)
+    if (th.host_mach_thread && current() == &th) { mach_port_deallocate(mach_task_self(), th.host_mach_thread); th.host_mach_thread = 0; }
 #endif
     th.done = true;
     Task& t = *th.task;
@@ -1677,6 +1690,7 @@ void Kernel::on_svc(uint32_t imm) {
         stat_timer.t0 = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     }
     Thread& cur = thread();
+    cur.sys_count.fetch_add(1, std::memory_order_relaxed);
 #ifndef IOS_USER_COOPERATIVE
     // R5b: one relaxed load; the thread applies its task's host QoS class here (kern/qos.h).
     if (__builtin_expect(cur.qos_epoch != qos::g_epoch.load(std::memory_order_relaxed), 0)) qos::check(cur);
@@ -1781,6 +1795,41 @@ void Kernel::dump_threads() {
     for (int i = 0; i < 50 && !lk.try_lock(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
     for (auto& tp : tasks)
         if (!tp->zombie && tp->mem) dump_task(*tp, lk.owns_lock());
+    // [topcpu]: top 6 live threads by host CPU time (user+system), with syscall count and frame chain.
+    // A 100%-CPU guest spin and a tight syscall loop look identical in wall/cpu totals; cpu+sys+pc separates them.
+    struct TopCpu { double cpu; Task* t; Thread* th; };
+    std::vector<TopCpu> tops;
+    for (auto& tp : tasks) {
+        if (tp->zombie || !tp->mem) continue;
+        for (Thread* th : tp->threads) {
+            double cpu = -1;
+#if defined(__APPLE__) && !defined(IOS_USER_COOPERATIVE)
+            if (th->host_mach_thread) {
+                int bi[10] = {};   // thread_basic_info: user_time {sec,usec}, system_time {sec,usec}, ...
+                unsigned cnt = 10;
+                if (thread_info(th->host_mach_thread, 3 /* THREAD_BASIC_INFO */, bi, &cnt) == 0)
+                    cpu = (uint32_t)bi[0] + (uint32_t)bi[1] / 1e6 + (uint32_t)bi[2] + (uint32_t)bi[3] / 1e6;
+            }
+#endif
+            tops.push_back({cpu, tp.get(), th});
+        }
+    }
+    std::sort(tops.begin(), tops.end(), [](const TopCpu& a, const TopCpu& b) {
+        if (a.cpu != b.cpu) return a.cpu > b.cpu;
+        return a.th->sys_count.load(std::memory_order_relaxed) > b.th->sys_count.load(std::memory_order_relaxed);
+    });
+    for (size_t i = 0; i < tops.size() && i < 6; i++) {
+        Task& t = *tops[i].t; Thread* th = tops[i].th;
+        uint64_t pc = th->cpu ? (th->cpu->is64() ? th->cpu->xreg(32) : th->cpu->reg(15)) : 0;
+        uint64_t lr = th->cpu ? (th->cpu->is64() ? th->cpu->xreg(30) : th->cpu->reg(14)) : 0;
+        fprintf(stderr, "[topcpu] cpu=%.2fs sys=%llu pid=%d %s t%llu in_sys=%d pc=0x%llx lr=0x%llx\n", tops[i].cpu,
+                (unsigned long long)th->sys_count.load(std::memory_order_relaxed), t.pid, t.exe.c_str(),
+                (unsigned long long)th->tid, th->in_sys.load(), (unsigned long long)pc, (unsigned long long)lr);
+        if (th->cpu && th->cpu->is64()) print_frames64(t, th->in_sys.load() ? th->sys_fp64 : th->cpu->xreg(29),
+                                                       th->in_sys.load() ? th->sys_lr64 : th->cpu->xreg(30));
+        else if (th->sys_fp64) print_frames64(t, th->sys_fp64, th->sys_lr64);
+        else print_frames(t, th->sys_r7);
+    }
 }
 
 // One task's threads: syscall + entry args, receive port for mach_msg waits (only with Ipc::mu held), r7 chain.

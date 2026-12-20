@@ -1774,6 +1774,25 @@ try:
 except Exception as _e:
  fields.append(("stall","err"))
 try:
+ _tc=[]
+ for _i,_l in enumerate(lines):
+  if "[topcpu]" in _l:
+   _tc.append(_l.strip()[:170])
+   if _i+1<len(lines) and "[frames64]" in lines[_i+1]: _tc.append(lines[_i+1].strip()[:170])
+ fields.append(("topcpu"," | ".join(_tc)[:1600] or "none"))
+except Exception:
+ fields.append(("topcpu","err"))
+try:
+ _rc=[]; _own=""
+ for _i,_l in enumerate(lines):
+  if _l.startswith("[dump] pid"): _own=_l.strip()[:70]
+  elif "[dump]" in _l and " running pc~" in _l:
+   _rc.append(_own+" "+_l.strip()[:130])
+   if _i+1<len(lines) and "[frames64]" in lines[_i+1]: _rc.append(lines[_i+1].strip()[:130])
+ fields.append(("runctx"," | ".join(_rc)[:1200] or "none"))
+except Exception:
+ fields.append(("runctx","err"))
+try:
  import glob as _gl4
  _w=[]; _ec=0; _cnt=[]; _filt="none"
  for _f in _gl4.glob("build/diagnose/overlay/**/mobile_installation.log*",recursive=True):
@@ -1812,19 +1831,19 @@ try:
 except Exception as _e:
  fields.append(("daemons","err"))
 try:
- _ord=("notifyd","SpringBoard","assertiond","backboardd","containermanagerd","lsd","mobileassetd","accountsd","mediaserverd","installd")
+ _ord=("lsd","datamigrator","SpringBoard","installd","notifyd","backboardd","assertiond","containermanagerd","mobileassetd","accountsd","mediaserverd")
  _blocks={}; _cur=None
  for _l in lines:
   if _l.startswith("[dump] pid"):
    _cur=next((k for k in _ord if k in _l),None)
    if _cur and _cur not in _blocks: _blocks[_cur]=[_l.strip()[:90]]
    elif _cur: _cur=None
-  elif _cur and (_l.startswith("[dump]") or _l.startswith("[frames64]") or (_cur in ("notifyd","SpringBoard") and ("[wqstate]" in _l or "[kqstate]" in _l))):
+  elif _cur and (_l.startswith("[dump]") or _l.startswith("[frames64]") or (_cur in ("notifyd","SpringBoard","lsd","datamigrator") and ("[wqstate]" in _l or "[kqstate]" in _l))):
    if _cur in ("SpringBoard","backboardd") and "rcv pset" in _l: continue
    if "workq_kernreturn 368" in _l: continue
-   _cap=16 if _cur in ("notifyd","backboardd") else 14 if _cur=="SpringBoard" else 10 if _cur in ("assertiond","mobileassetd","containermanagerd") else 8 if _cur in ("accountsd","mediaserverd") else 3
+   _cap=16 if _cur in ("notifyd","backboardd") else 14 if _cur in ("SpringBoard","lsd","datamigrator") else 10 if _cur in ("assertiond","mobileassetd","containermanagerd") else 8 if _cur in ("accountsd","mediaserverd") else 3
    if len(_blocks[_cur])<_cap: _blocks[_cur].append(_l.strip()[:150])
- for _k in ("notifyd","SpringBoard"):
+ for _k in ("lsd","datamigrator","notifyd","SpringBoard"):
   for _l in lines:
    if _k in _l and ("[wqstate]" in _l or "[kqstate]" in _l) and _l.strip()[:150] not in _blocks.get(_k,[]):
     _blocks.setdefault(_k,[]).append(_l.strip()[:150])
@@ -1919,7 +1938,7 @@ try:
  fields.append(("gfxctx","frames=%s vsync=%s swapn=%d bbmsg=%s "%(_fm.group(1) if _fm else "?",",".join(_vs[-3:]) or "none",_swn,",".join("%s:%d"%kv for kv in _bb.most_common(3)) or "none")+(" | ".join(_comp[-2:]) or "nocompose")+" || "+(" | ".join(_sbe[-2:]) or "nosberr")))
 except Exception:
  fields.append(("gfxctx","err"))
-_pri=["first_frame","csstore","csapps","sb_term","nonblack","asctx","wqstate","stall","host_exit","pngs","gfxn","setup","activation","bootlog_lines","gfxctx","swap","dumpkey","caerr","pngmini","msctx","surfctx","faultctx","figfile","unimplctx","sbctx","daemons"]
+_pri=["first_frame","csstore","csapps","sb_term","nonblack","asctx","wqstate","stall","topcpu","runctx","host_exit","pngs","gfxn","setup","activation","bootlog_lines","gfxctx","swap","dumpkey","caerr","pngmini","msctx","surfctx","faultctx","figfile","unimplctx","sbctx","daemons"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("topdup","fails","iokit123","unimpl","mg","svcopen_u","sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]
