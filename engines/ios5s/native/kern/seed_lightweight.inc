@@ -60,7 +60,8 @@ static void seed_ios12_lightweight(const std::string& overlay) {
                 "com.apple.cloudd",
                 "com.apple.coreduetd",
                 "com.apple.dataaccess.dataaccessd",
-                "com.apple.dmd",
+                // com.apple.dmd NOT pruned: Setup.app Catalyst lookup of com.apple.dmd
+                // error-spins on its main thread when disabled (run #314 setup-xpc n=5000+).
                 "com.apple.duetexpertd",
                 "com.apple.fairplayd.H2",
                 "com.apple.familynotification",
