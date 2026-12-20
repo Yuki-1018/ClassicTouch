@@ -1864,9 +1864,12 @@ try:
 except Exception:
  fields.append(("xpcspin","err"))
 try:
- _ui=[_l.strip()[:150] for _l in lines if "[uimsg]" in _l]
- _ui=sorted(_ui,key=lambda _l:0 if " Setup " in _l or " Setup ->" in _l else 1)
- fields.append(("uimsg"," | ".join(_ui)[:1400] or "none"))
+ _ui=[_l.strip()[:170] for _l in lines if "[uimsg]" in _l]
+ def _uik(_l):
+  _m=re.search(r" n=(\d+)",_l)
+  return (0 if " Setup ->" in _l else 1,-(int(_m.group(1)) if _m else 0))
+ _ui=sorted(_ui,key=_uik)
+ fields.append(("uimsg"," | ".join(_ui)[:2200] or "none"))
 except Exception:
  fields.append(("uimsg","err"))
 try:

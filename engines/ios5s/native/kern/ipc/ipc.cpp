@@ -768,17 +768,26 @@ int32_t Ipc::send(Task& t, uint32_t addr, uint32_t option, uint32_t send_size, u
             std::string key = std::to_string(t.pid) + ">" + std::to_string(recv->pid) + ":" + std::to_string(m->id);
             uint64_t n;
             { std::lock_guard<std::mutex> g(uiMu); n = ++uiSeen[key]; }
-            if ((n == 1 || n == 100 || n == 1000 || n == 10000)) {
+            if ((n & (n - 1)) == 0) {
                 static std::atomic<int> uiLog{0};
                 if (uiLog.fetch_add(1) < 600) {
                     auto base = [](const std::string& e) {
                         size_t slash = e.rfind('/');
                         return slash == std::string::npos ? e : e.substr(slash + 1);
                     };
-                    fprintf(stderr, "[uimsg] %d %s -> %d %s id=%d sz=%u descs=%zu label=%s n=%llu\n",
+                    std::string strs;
+                    for (size_t i = 24; i < m->data.size() && strs.size() < 120;) {
+                        if (m->data[i] >= 0x20 && m->data[i] < 0x7f) {
+                            size_t j = i;
+                            while (j < m->data.size() && m->data[j] >= 0x20 && m->data[j] < 0x7f) j++;
+                            if (j - i >= 4) { if (!strs.empty()) strs += ","; strs.append((const char*)m->data.data() + i, j - i); }
+                            i = j;
+                        } else i++;
+                    }
+                    fprintf(stderr, "[uimsg] %d %s -> %d %s id=%d sz=%u descs=%zu label=%s n=%llu strs=%s\n",
                             t.pid, base(t.exe).c_str(), recv->pid, base(recv->exe).c_str(),
                             m->id, send_size, m->descs.size(),
-                            m->dest.port->label.c_str(), (unsigned long long)n);
+                            m->dest.port->label.c_str(), (unsigned long long)n, strs.c_str());
                 }
             }
         }
