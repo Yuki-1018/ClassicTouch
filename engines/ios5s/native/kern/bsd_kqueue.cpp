@@ -80,16 +80,17 @@ constexpr uint32_t kNOTE_WL_END_OWNERSHIP  = 0x00000020u;
 constexpr uint32_t kNOTE_WL_DISCOVER_OWNER = 0x00000080u;
 constexpr uint32_t kNOTE_WL_IGNORE_ESTALE  = 0x00000100u;
 
-struct WlSyncWaiter {
+struct WlSyncKnote {
     std::condition_variable cv;
     bool woken = false;
-    bool waiting = false;
-    uint64_t ident = 0;
+    bool deleted = false;
+    int waiting = 0;
 };
 std::mutex g_wl_sync_mu;
-// Key is (task, workloop): SYNC_WAIT ident is the waiter, SYNC_WAKE ident is the
-// owner, so including ident made wakeups never match their waiter.
-std::map<std::tuple<Task*, int, uint64_t>, std::shared_ptr<WlSyncWaiter>> g_wl_sync;
+// libdispatch sync knotes are per waiter: SYNC_WAIT and SYNC_WAKE both carry
+// ident = dsc_waiter, while EV_DELETE removes that exact knote (or the leaving
+// owner's own). Keying only by workloop wakes unrelated waiters.
+std::map<std::tuple<Task*, int, uint64_t, uint64_t>, std::shared_ptr<WlSyncKnote>> g_wl_sync;
 struct SoftKnote {
     int16_t filter; uint64_t ident; uint16_t flags; uint32_t fflags; uint64_t udata; bool enabled = true;
     uint32_t pend_fflags = 0; int64_t data = 0; bool pending = false; uint32_t qos = 0;
@@ -828,7 +829,7 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
             if (c.ext1 != 0) {
                 if (!k.mem().read((uint32_t)c.ext1, &cur_state, 8)) {
                     err = EFAULT;
-                } else if ((cur_state & c.ext2) != (c.ext3 & c.ext2)) {
+                } else if (c.ext2 != 0 && (cur_state & c.ext2) != (c.ext3 & c.ext2)) {
                     stale = true;
                 }
             }
@@ -840,87 +841,85 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                         (unsigned long long)c.ext3, (unsigned long long)c.ext2, (int)stale);
             }
             if (!err && (c.fflags & kNOTE_WL_SYNC_WAKE)) {
-                if ((c.flags & EV_DELETE) || (c.fflags & kNOTE_WL_END_OWNERSHIP)) {
-                    // EV_DELETE / NOTE_WL_END_OWNERSHIP releases the caller's sync ownership knote;
-                    // never create a phantom pre-woken entry for future NOTE_WL_SYNC_WAIT calls.
-                    auto key = std::make_tuple(&k.task(), k.task().pid, wlh_id);
+                auto key = std::make_tuple(&k.task(), k.task().pid, wlh_id, c.ident);
+                if (c.flags & EV_DELETE) {
                     std::lock_guard<std::mutex> slk(g_wl_sync_mu);
                     auto it = g_wl_sync.find(key);
                     if (it != g_wl_sync.end()) {
-                        if (it->second->waiting) {
-                            it->second->woken = true;
-                            it->second->cv.notify_all();
-                        } else {
-                            g_wl_sync.erase(it);
-                        }
+                        it->second->woken = true;
+                        it->second->deleted = true;
+                        it->second->cv.notify_all();
+                        g_wl_sync.erase(it);
+                    } else {
+                        err = ENOENT;
                     }
-                } else if (!stale) {
-                    auto key = std::make_tuple(&k.task(), k.task().pid, wlh_id);
-                    std::lock_guard<std::mutex> slk(g_wl_sync_mu);
-                    auto& wp = g_wl_sync[key];
-                    if (!wp) wp = std::make_shared<WlSyncWaiter>();
-                    wp->woken = true;
-                    wp->cv.notify_all();
-                } else if (!(c.fflags & kNOTE_WL_IGNORE_ESTALE)) {
+                } else if (stale && !(c.fflags & kNOTE_WL_END_OWNERSHIP) &&
+                           !(c.fflags & kNOTE_WL_IGNORE_ESTALE)) {
                     err = ESTALE;
+                } else {
+                    std::lock_guard<std::mutex> slk(g_wl_sync_mu);
+                    auto& kn = g_wl_sync[key];
+                    if (!kn) kn = std::make_shared<WlSyncKnote>();
+                    kn->woken = true;
+                    kn->cv.notify_all();
                 }
             } else if (!err && (c.fflags & kNOTE_WL_SYNC_WAIT)) {
-                auto key = std::make_tuple(&k.task(), k.task().pid, wlh_id);
+                auto key = std::make_tuple(&k.task(), k.task().pid, wlh_id, c.ident);
                 if (c.flags & EV_DELETE) {
                     std::lock_guard<std::mutex> slk(g_wl_sync_mu);
-                    auto sit = g_wl_sync.find(key);
-                    if (sit != g_wl_sync.end() && sit->second->waiting && sit->second->ident == c.ident) {
-                        sit->second->woken = true; sit->second->cv.notify_all();
-                    } else if (sit != g_wl_sync.end() && !sit->second->waiting) {
-                        g_wl_sync.erase(sit);
+                    auto it = g_wl_sync.find(key);
+                    if (it != g_wl_sync.end()) {
+                        it->second->deleted = true;
+                        it->second->cv.notify_all();
+                        g_wl_sync.erase(it);
                     } else {
                         err = ENOENT;
                     }
                 } else {
-                    std::shared_ptr<WlSyncWaiter> wp;
-                    // The debounce state was read before g_wl_sync_mu; the owner may have
-                    // released and issued NOTE_WL_SYNC_WAKE in between, before this waiter
-                    // registered, losing the wakeup. Re-read it under the lock and while
-                    // waiting, and report ESTALE like XNU when it has moved on.
-                    auto stale_now = [&]() {
-                        if (!c.ext1) return false;
-                        uint64_t cur = 0;
-                        return k.mem().read((uint32_t)c.ext1, &cur, 8) &&
+                    auto stale_now = [&](uint64_t& cur) {
+                        return c.ext1 != 0 && c.ext2 != 0 &&
+                               k.mem().read((uint32_t)c.ext1, &cur, 8) &&
                                (cur & c.ext2) != (c.ext3 & c.ext2);
                     };
                     std::unique_lock<std::mutex> slk(g_wl_sync_mu);
                     auto it = g_wl_sync.find(key);
                     if (it != g_wl_sync.end() && it->second->woken) {
-                        g_wl_sync.erase(it);
-                    } else if (stale || stale_now()) {
-                        if (!(c.fflags & kNOTE_WL_IGNORE_ESTALE)) err = ESTALE;
                     } else {
-                        if (it == g_wl_sync.end()) {
-                            wp = std::make_shared<WlSyncWaiter>();
-                            g_wl_sync[key] = wp;
+                        uint64_t cur = cur_state;
+                        bool moved = stale || stale_now(cur);
+                        if (moved && !(c.fflags & kNOTE_WL_IGNORE_ESTALE)) {
+                            cur_state = cur;
+                            err = ESTALE;
                         } else {
-                            wp = it->second;
-                        }
-                        wp->waiting = true; wp->ident = c.ident;
-                        static const bool dbg_stuck = getenv("IOSUSER_DEBUG_STUCK") != nullptr;
-                        int waits = 0;
-                        bool moved_on = false;
-                        while (!wp->woken && !k.task().exiting && !k.thread().kicked) {
-                            wp->cv.wait_for(slk, std::chrono::milliseconds(50));
-                            if (!wp->woken && stale_now()) { moved_on = true; break; }
-                            if (dbg_stuck && ++waits == 60 && !wp->woken) {
-                                uint64_t dqs = 0;
-                                if (wlh_id >= 0x100400000ull && wlh_id < 0x180000000ull)
-                                    k.mem().read((uint32_t)(wlh_id + 0x38), &dqs, 8);
-                                fprintf(stderr, "[wlsync-stuck] pid %d %s tid %llu wlh 0x%llx ident 0x%llx dqs=0x%llx\n",
-                                        k.task().pid, k.task().exe.c_str(), (unsigned long long)k.thread().tid,
-                                        (unsigned long long)wlh_id, (unsigned long long)c.ident, (unsigned long long)dqs);
+                            auto kn = (it != g_wl_sync.end()) ? it->second
+                                      : (g_wl_sync[key] = std::make_shared<WlSyncKnote>());
+                            kn->waiting++;
+                            static const bool dbg_stuck = getenv("IOSUSER_DEBUG_STUCK") != nullptr;
+                            int waits = 0;
+                            while (!kn->woken && !kn->deleted && !k.task().exiting && !k.thread().kicked) {
+                                kn->cv.wait_for(slk, std::chrono::milliseconds(50));
+                                uint64_t fresh = 0;
+                                if (!kn->woken && !kn->deleted &&
+                                    !(c.fflags & kNOTE_WL_IGNORE_ESTALE) && stale_now(fresh)) {
+                                    cur_state = fresh;
+                                    err = ESTALE;
+                                    break;
+                                }
+                                if (dbg_stuck && ++waits == 60 && !kn->woken) {
+                                    uint64_t dqs = 0;
+                                    if (wlh_id >= 0x100400000ull && wlh_id < 0x180000000ull)
+                                        k.mem().read((uint32_t)(wlh_id + 0x38), &dqs, 8);
+                                    fprintf(stderr, "[wlsync-stuck] pid %d %s tid %llu wlh 0x%llx ident 0x%llx dqs=0x%llx\n",
+                                            k.task().pid, k.task().exe.c_str(), (unsigned long long)k.thread().tid,
+                                            (unsigned long long)wlh_id, (unsigned long long)c.ident, (unsigned long long)dqs);
+                                }
+                            }
+                            kn->waiting--;
+                            if (err == ESTALE && kn->waiting == 0 && !kn->woken) {
+                                auto eit = g_wl_sync.find(key);
+                                if (eit != g_wl_sync.end() && eit->second == kn) g_wl_sync.erase(eit);
                             }
                         }
-                        wp->waiting = false;
-                        if (moved_on && !wp->woken && !(c.fflags & kNOTE_WL_IGNORE_ESTALE)) err = ESTALE;
-                        auto eit = g_wl_sync.find(key);
-                        if (eit != g_wl_sync.end() && eit->second == wp) g_wl_sync.erase(eit);
                     }
                 }
             } else if (!err) {
@@ -984,8 +983,7 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                 static std::atomic<int> wl_trace{0};
                 if ((c.fflags & (kNOTE_WL_SYNC_WAIT | kNOTE_WL_SYNC_WAKE | kNOTE_WL_END_OWNERSHIP)) &&
                     wl_trace.fetch_add(1) < 40)
-                    fprintf(stderr, "[wl-sync] pid %d %s wlh=0x%llx ident=0x%llx flags=0x%x fflags=0x%x ext=[0x%llx,0x%llx,0x%llx,0x%llx] cur=0x%llx err=%d
-",
+                    fprintf(stderr, "[wl-sync] pid %d %s wlh=0x%llx ident=0x%llx flags=0x%x fflags=0x%x ext=[0x%llx,0x%llx,0x%llx,0x%llx] cur=0x%llx err=%d\n",
                             k.task().pid, k.task().exe.c_str(), (unsigned long long)wlh_id,
                             (unsigned long long)c.ident, c.flags, c.fflags,
                             (unsigned long long)c.ext0, (unsigned long long)c.ext1,
@@ -1142,6 +1140,11 @@ void wq_kq_loop(Kernel* k, Task* t, int wq_kqfd, int w) {
     struct timespec poll_ts = {0, 50000000};   // 50 ms
     while (!t->exiting && !t->wq_kq_stop) {
         t->wq_kq_beats.fetch_add(1, std::memory_order_relaxed);
+        if (!t->wqthread) {
+            struct kevent wev[8];
+            hostio::kevent(w, nullptr, 0, wev, 8, &poll_ts);
+            continue;
+        }
         // Gather all kqueues watched by this task's workq watcher: {0 -> wq_kqfd} plus any dynamic workloop kqueues.
         std::vector<std::pair<uint64_t, int>> targets;
         targets.push_back({0ull, wq_kqfd});
@@ -1672,6 +1675,7 @@ void kq_cleanup_task(Task& t) {
         for (auto it = g_wl_sync.begin(); it != g_wl_sync.end();) {
             if (std::get<0>(it->first) == &t) {
                 it->second->woken = true;
+                it->second->deleted = true;
                 it->second->cv.notify_all();
                 it = g_wl_sync.erase(it);
             } else {

@@ -200,7 +200,7 @@ bool enter_kevents(Kernel& k, Task& t, cpu::Cpu& c, const Thread& th, uint32_t e
             uint32_t opt = (ev.fflags & kMachRcvOptMask) | kMachRcvTimeout;
             int32_t kr = k.ipc.receive(t, dst, opt, sz, ev.mach_rname, 0, lk);
             kq_clear_mach_inflight_id(t, wlh_id, (uint32_t)ev.ident);
-            if (kr == ipc::RCV_TIMED_OUT) {
+            if (kr == ipc::RCV_TIMED_OUT || kr == ipc::RCV_INTERRUPTED) {
                 if (on_stack) sp += sz;
                 // The message was already taken elsewhere, so user space never sees this
                 // event and cannot EV_ENABLE an EV_DISPATCH knote. Rearm it here or the

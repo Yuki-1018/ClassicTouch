@@ -1895,7 +1895,7 @@ void Kernel::kernel_mig(Task& sender, std::unique_ptr<Message> mp, Task* target,
         uint32_t type = q.arg(0);
         Desc* d = q.desc(0);
         Right nr = d ? std::move(d->right) : Right{};
-        if (type != 0) { ipc.release(nr); simple(KERN_INVALID_ARGUMENT); break; }   // HOST_NOTIFY_CALENDAR_CHANGE only
+        if (type != 0 && type != 1) { ipc.release(nr); simple(KERN_INVALID_ARGUMENT); break; }   // HOST_NOTIFY_CALENDAR_CHANGE/SET
         static std::mutex hn_mu;
         static std::vector<Right>* hn = new std::vector<Right>;   // never destroyed
         {
