@@ -23,7 +23,7 @@ namespace kern {
 int kq_submit_id_changes(Kernel& k, uint64_t wlh_id, uint32_t ch_addr, uint32_t nchanges);
 void kq_clear_mach_inflight_id(Task& t, uint64_t wlh_id, uint32_t name);
 void kq_rearm_mach_id(Task& t, uint64_t wlh_id, uint32_t name, uint64_t udata);
-void kq_rearm_dispatch_disabled(Task& t, uint64_t wlh_id);
+void kq_log_dispatch_disabled(Task& t, uint64_t wlh_id);
 void wq_kick_ready_locked(Kernel& k, Task& t);
 bool kq_mach_knote_alive(Task& t, uint64_t wlh_id, uint32_t name, uint64_t udata);
 void nd_ring_log(Task& t, const char* fmt, ...);
@@ -439,10 +439,13 @@ Ret sys_workq_kernreturn(Kernel& k, const uint32_t* a) {
         if (!me.wq) return Ret::fail(EINVAL);
         {
             auto nd_it = g_thr_wlh.find(me.tid);
-            nd_ring_log(t, "ret t%llu op=0x%x cur_wlh=0x%llx ch=0x%x nch=%u",
+            uint64_t dq_addr = 0, dq_val = 0;
+            if (a[1] && (int)a[2] > 0 && k.mem().read(a[1] + 48, &dq_addr, 8) && dq_addr)
+                k.mem().read((uint32_t)dq_addr, &dq_val, 8);
+            nd_ring_log(t, "ret t%llu op=0x%x cur_wlh=0x%llx ch=0x%x nch=%u dq=0x%llx@0x%llx",
                         (unsigned long long)me.tid, a[0],
                         (unsigned long long)(nd_it != g_thr_wlh.end() ? nd_it->second : 0),
-                        a[1], a[2]);
+                        a[1], a[2], (unsigned long long)dq_val, (unsigned long long)dq_addr);
         }
         if (((int)a[0] == kThreadKeventReturn || (int)a[0] == kThreadWorkloopReturn) && a[1] && (int)a[2] > 0) {
             uint64_t cur_wlh = ((int)a[0] == kThreadWorkloopReturn) ? g_thr_wlh[me.tid] : 0ull;
@@ -452,7 +455,7 @@ Ret sys_workq_kernreturn(Kernel& k, const uint32_t* a) {
         }
         if ((int)a[0] == kThreadWorkloopReturn || (int)a[0] == kThreadKeventReturn) {
             auto wit = g_thr_wlh.find(me.tid);
-            kq_rearm_dispatch_disabled(t, wit != g_thr_wlh.end() ? wit->second : 0);
+            kq_log_dispatch_disabled(t, wit != g_thr_wlh.end() ? wit->second : 0);
         }
         release_servicer_locked(k, me.tid);
         me.sigmask = kWqSigMask;   // reset to the default workqueue thread mask

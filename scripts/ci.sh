@@ -1850,7 +1850,12 @@ except Exception:
 try:
  _nd=[_l.strip()[:200] for _l in lines if "[ndring]" in _l]
  _ndbad=any("notifyd" in _l and "[kqstate]" in _l and re.search(r"\bq=[1-9]",_l) for _l in lines)
- fields.append(("ndring",(" | ".join(_nd[-48:])[-3000:] if _ndbad else " | ".join(_nd[-2:])[:250]) or "none"))
+ _n0=[_i for _i,_l in enumerate(_nd) if " nch=0" in _l]
+ if _n0:
+  _i=_n0[0]; _win=_nd[max(0,_i-24):_i+24]
+  fields.append(("ndring",("nch0@%d/%d "%(_i,len(_nd))+" | ".join(_win))[-3000:]))
+ else:
+  fields.append(("ndring",(" | ".join(_nd[-48:])[-3000:] if _ndbad else " | ".join(_nd[-2:])[:250]) or "none"))
 except Exception:
  fields.append(("ndring","err"))
 try:

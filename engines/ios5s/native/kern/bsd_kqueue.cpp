@@ -1711,7 +1711,7 @@ void kq_rearm_mach_id(Task& t, uint64_t wlh_id, uint32_t name, uint64_t udata) {
 // disabled knote. The guest never asked to disable it (a guest EV_DISABLE /
 // EV_ENABLE / EV_ADD / EV_DELETE clears dispatch_disabled), so restore it on
 // workloop return and wake the watcher.
-void kq_rearm_dispatch_disabled(Task& t, uint64_t wlh_id) {
+void kq_log_dispatch_disabled(Task& t, uint64_t wlh_id) {
     std::lock_guard<std::mutex> g(g_mu);
     int kqfd = t.wq_kq_hfd;
     if (wlh_id) {
@@ -1723,11 +1723,8 @@ void kq_rearm_dispatch_disabled(Task& t, uint64_t wlh_id) {
     if (kit == g_kqs.end()) return;
     for (auto& kn : kit->second.mach) {
         if (kn.dead || kn.enabled || !kn.dispatch_disabled) continue;
-        kn.dispatch_disabled = false;
-        kn.in_flight = false;
-        kn.enabled = true;
-        nd_ring_log(t, "rearm-ret wlh=0x%llx name=0x%x", (unsigned long long)wlh_id, kn.name);
-        trigger(kqfd, kReadyIdent);
+        // Log only: rearming here masks why the guest omitted EV_ENABLE.
+        nd_ring_log(t, "left-disabled wlh=0x%llx name=0x%x", (unsigned long long)wlh_id, kn.name);
     }
 }
 
