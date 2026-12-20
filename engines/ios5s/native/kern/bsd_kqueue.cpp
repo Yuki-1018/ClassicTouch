@@ -853,10 +853,11 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                         c.flags, c.fflags, (unsigned long long)c.ext1, (unsigned long long)cur_state,
                         (unsigned long long)c.ext3, (unsigned long long)c.ext2, (int)stale);
             }
-            // END_OWNERSHIP alone (no SYNC_WAKE bit) is also an ownership
-            // release: sync waiters queued on this workloop must be woken
-            // or the dispatch_sync chain breaks after the first waiter.
-            if (!err && (c.fflags & (kNOTE_WL_SYNC_WAKE | kNOTE_WL_END_OWNERSHIP))) {
+            // Only SYNC_WAKE releases sync waiters. END_OWNERSHIP alone is
+            // a normal workloop leave and must go through the soft-knote
+            // path below (per-ident knote removal, cancel, re-arm); taking
+            // it here hijacks that cleanup.
+            if (!err && (c.fflags & kNOTE_WL_SYNC_WAKE)) {
                 if (stale && !(c.flags & EV_DELETE) && !(c.fflags & kNOTE_WL_END_OWNERSHIP) &&
                     !(c.fflags & kNOTE_WL_IGNORE_ESTALE)) {
                     err = ESTALE;
@@ -865,14 +866,16 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                     std::lock_guard<std::mutex> slk(g_wl_sync_mu);
                     auto& st = g_wl_sync[key];
                     if (!st) st = std::make_shared<WlSyncState>();
-                    if (!st->queue.empty()) {
-                        auto w = st->queue.front(); st->queue.pop_front();
+                    // Per-ident: SYNC_WAKE ident is the releasing owner;
+                    // release the first queued waiter that is not the
+                    // owner itself.
+                    auto qi = std::find_if(st->queue.begin(), st->queue.end(),
+                                           [&](const std::shared_ptr<WlSyncWaiter>& w) { return w->ident != c.ident; });
+                    if (qi != st->queue.end()) {
+                        auto w = *qi; st->queue.erase(qi);
                         w->woken = true;
                         w->cv.notify_one();
-                    } else if (c.fflags & kNOTE_WL_SYNC_WAKE) {
-                        // Only an explicit SYNC_WAKE leaves a pending token;
-                        // a plain END_OWNERSHIP leave must not let a later
-                        // ext1=0 waiter skip waiting for a new owner.
+                    } else {
                         st->pending_wake = true;
                     }
                 }
@@ -1018,8 +1021,7 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                 static std::atomic<int> wl_trace{0};
                 if ((c.fflags & (kNOTE_WL_SYNC_WAIT | kNOTE_WL_SYNC_WAKE | kNOTE_WL_END_OWNERSHIP)) &&
                     wl_trace.fetch_add(1) < 40)
-                    fprintf(stderr, "[wl-sync] pid %d %s wlh=0x%llx ident=0x%llx flags=0x%x fflags=0x%x ext=[0x%llx,0x%llx,0x%llx,0x%llx] cur=0x%llx err=%d
-",
+                    fprintf(stderr, "[wl-sync] pid %d %s wlh=0x%llx ident=0x%llx flags=0x%x fflags=0x%x ext=[0x%llx,0x%llx,0x%llx,0x%llx] cur=0x%llx err=%d\n",
                             k.task().pid, k.task().exe.c_str(), (unsigned long long)wlh_id,
                             (unsigned long long)c.ident, c.flags, c.fflags,
                             (unsigned long long)c.ext0, (unsigned long long)c.ext1,
