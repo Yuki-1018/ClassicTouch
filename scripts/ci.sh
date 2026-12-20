@@ -305,11 +305,13 @@ PYEOF
     mkdir -p build/diagnose/overlay/System/Library/Frameworks/OpenGLES.framework
     cp build/diagnose/OpenGLES build/diagnose/overlay/System/Library/Frameworks/OpenGLES.framework/OpenGLES
     set +e
-    # Wake/input script: with vsync armed (run #327) CA swaps an empty layer
-    # (ids=0/0/0) and the frame stays black, as if the display is asleep /
-    # CoverSheet is locked with no user present. Press Home, tap, swipe up.
+    # Wake/input script: vsync armed (run #327) but composed frame black
+    # (display asleep / CoverSheet locked). Run #329 pixstat showed a full
+    # nonblack direct frame (11250/11360) yet last.png was near-black and
+    # tap/swipe crashed backboardd (BKDigitizer hit-test assertion, also
+    # #332 sb_term=3). So: power/home wake + dense png first, one late tap.
     printf '%s
-' '180 button home 100' '200 png wake1' '240 tap 320 568' '260 png wake2' '300 swipe 320 1000 320 300 400' '330 png wake3' '380 button home 100' '410 png wake4' '440 tap 320 568' '465 png wake5' > build/diagnose/input.script
+' '120 button power 100' '135 png p1' '150 button home 100' '165 png h1' '190 png h2' '220 button power 100' '235 png p2' '260 button home 100' '275 png h3' '310 png h4' '350 button home 100' '365 png h5' '400 png h6' '430 tap 320 568' '445 png t1' '465 png t2' > build/diagnose/input.script
     IOSUSER_JIT64_CACHE_MB=64 IOSUSER_DUMP_THREADS=1 IOSUSER_IOKIT_PID=123 IOSUSER_ECHO_STDERR=1 IOSUSER_ECHO_ASL=1 "$IOS_USER" \
         --profile "ios$DIAG_IOS:n51ap" \
         --root "$ROOT/build/diagnose-pkg/rootfs" \
@@ -1656,6 +1658,43 @@ try:
   _cnt=sum(1 for _y in range(0,_h,8) for _x in range(0,_w,8) if _px[_y*_stride+1+_x*_bpp:_y*_stride+1+_x*_bpp+3]!=b"\0\0\0")
   _nb="%d/%d"%(_cnt,(_h//8)*(_w//8))
  fields.append(("nonblack",_nb))
+ def _png_nb(_path):
+  try:
+   _d=open(_path,"rb").read(); _p=8; _idat=b""; _w=_h=_ct=0; _bd=8
+   while _p<len(_d):
+    _ln,_tp=_st.unpack(">I4s",_d[_p:_p+8]); _ch=_d[_p+8:_p+8+_ln]
+    if _tp==b"IHDR": _w,_h,_bd,_ct=_st.unpack(">IIBB",_ch[:10])
+    elif _tp==b"IDAT": _idat+=_ch
+    _p+=12+_ln
+   if _bd!=8 or _ct not in (2,6): return -1
+   _bpp=4 if _ct==6 else 3; _raw=_zl.decompress(_idat); _stride=_w*_bpp
+   _prev=bytearray(_stride); _cnt=0; _o=0
+   for _y in range(_h):
+    _ft=_raw[_o]; _row=bytearray(_raw[_o+1:_o+1+_stride]); _o+=1+_stride
+    if _ft==1:
+     for _i in range(_bpp,_stride): _row[_i]=(_row[_i]+_row[_i-_bpp])&255
+    elif _ft==2:
+     for _i in range(_stride): _row[_i]=(_row[_i]+_prev[_i])&255
+    elif _ft==3:
+     for _i in range(_stride): _row[_i]=(_row[_i]+(((_row[_i-_bpp] if _i>=_bpp else 0)+_prev[_i])//2))&255
+    elif _ft==4:
+     for _i in range(_stride):
+      _a=_row[_i-_bpp] if _i>=_bpp else 0; _b=_prev[_i]; _c=_prev[_i-_bpp] if _i>=_bpp else 0
+      _pp=_a+_b-_c; _pa,_pb,_pc=abs(_pp-_a),abs(_pp-_b),abs(_pp-_c)
+      _row[_i]=(_row[_i]+(_a if _pa<=_pb and _pa<=_pc else _b if _pb<=_pc else _c))&255
+    if _y%8==0:
+     for _x in range(0,_w,8):
+      if _row[_x*_bpp:_x*_bpp+3]!=b"\0\0\0": _cnt+=1
+    _prev=_row
+   return _cnt
+  except Exception:
+   return -1
+ _pngs=sorted(os.listdir("build/diagnose/png")) if os.path.isdir("build/diagnose/png") else []
+ _scored=[(_png_nb("build/diagnose/png/"+_f),_f) for _f in _pngs if _f.endswith(".png")]
+ _scored=[_s for _s in _scored if _s[0]>=0]
+ _best=max(_scored) if _scored else (-1,"none")
+ fields.append(("pngbest","%s:%d"%(_best[1],_best[0])))
+ fields.append(("pngall",",".join("%s:%d"%(_f,_c) for _c,_f in sorted(_scored)[-8:]) or "none"))
  _sels=_C(re.findall(r"\[gfx\] AppleCLCD sel (\d+)",log))
  fields.append(("clcd_sel",",".join("%s:%d"%kv for kv in _sels.most_common(12)) or "none"))
  _sw=[_l.strip()[:150] for _l in lines if "[gfx] swap#" in _l][:6] or [_l.strip()[:120] for _l in lines if "[gfx] swap block" in _l or "first frame" in _l][:2]
@@ -2038,9 +2077,11 @@ except Exception:
 try:
  # Downscaled frame as base64 in the annotation: artifacts need auth, this does not.
  import subprocess as _sp, base64 as _b64
- _pm="none"
+ _pm="none"; _src="build/diagnose/png/last.png"
+ for _k,_v in fields:
+  if _k=="pngbest" and ":" in str(_v) and str(_v).rsplit(":",1)[1].isdigit() and int(str(_v).rsplit(":",1)[1])>0: _src="build/diagnose/png/"+str(_v).rsplit(":",1)[0]
  for _sz in ("160","120","96","64","48"):
-  _r=_sp.run(["sips","-Z",_sz,"build/diagnose/png/last.png","--out","/tmp/mini.png"],capture_output=True)
+  _r=_sp.run(["sips","-Z",_sz,_src,"--out","/tmp/mini.png"],capture_output=True)
   if _r.returncode==0 and os.path.exists("/tmp/mini.png"):
    _d=open("/tmp/mini.png","rb").read(); _o=_d[:8]; _p=8
    import struct as _st2
@@ -2056,7 +2097,9 @@ except Exception as _e:
  fields.append(("pngmini","err"))
 try:
  _swn=sum(1 for _l in lines if "swap block" in _l or "swap mask" in _l)
- _comp=[_l.strip()[:130] for _l in lines if "composed:" in _l or "direct present" in _l or "[gfx] layer" in _l or "pixstat" in _l or "swapcount=" in _l or "[glue]" in _l]
+ _comp=[_l.strip()[:130] for _l in lines if "composed:" in _l or "direct present" in _l or "[gfx] layer" in _l or "pixstat" in _l or "swapcount=" in _l]
+ _pix=[_l.strip()[:130] for _l in lines if "pixstat" in _l]
+ if _pix: _comp.append(max(_pix,key=lambda _l:int(_re5.search(r"best=(\d+)",_l).group(1)) if _re5.search(r"best=(\d+)",_l) else 0))
  _sbe=[_l.strip()[:150] for _l in lines if "[stderr" in _l and "SpringBoard" in _l]
  _cc=sum(1 for _l in lines if "CommCenter" in _l)
  from collections import Counter as _C2
@@ -2072,10 +2115,10 @@ try:
  _vs=[_l.strip()[:110] for _l in lines if "client armed" in _l or "[vsync] notify port" in _l or "[vsync] sel72" in _l or "chosen/chip-id" in _l]
  _swc=[int(_m.group(1)) for _l in lines for _m in [__import__("re").search(r"swapcount=(\d+)",_l)] if _m]
  _su=[_l.strip()[:150] for _l in lines if "[stderr" in _l and ("Setup[" in _l or "SpringBoard[" in _l)][-4:]
- fields.append(("gfxctx","frames=%s vsync=%s swaplog=%d swapcount>=%d bbmsg=%s "%(_fm.group(1) if _fm else "?",",".join(_vs[-4:]) or "none",_swn,max(_swc) if _swc else 0,",".join("%s:%d"%kv for kv in _bb.most_common(3)) or "none")+(" | ".join(_comp[-2:]) or "nocompose")+" || "+(" | ".join(_su) or "nosetuperr")))
+ fields.append(("gfxctx","frames=%s vsync=%s swaplog=%d swapcount>=%d bbmsg=%s "%(_fm.group(1) if _fm else "?",",".join(_vs[-4:]) or "none",_swn,max(_swc) if _swc else 0,",".join("%s:%d"%kv for kv in _bb.most_common(3)) or "none")+(" | ".join(_comp[-3:]) or "nocompose")+" || "+(" | ".join(_su) or "nosetuperr")))
 except Exception:
  fields.append(("gfxctx","err"))
-_pri=["first_frame","csstore","csapps","sb_term","nonblack","stall","clcd_sel","gfxctx","pngmini","surfctx","swap","sudump","sbdump","faultctx","clcdwho","uimsg","topcpu","taskcpu","bbdump","xpcspin","procchk","xpcint","wlspin","pidmap","ntdump","ndring","msdump","runctx","runthr","asctx","wqstate","host_exit","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","caerr","pngmini","msctx","figfile","unimplctx","sbctx","daemons"]
+_pri=["first_frame","csstore","csapps","sb_term","nonblack","pngbest","pngall","stall","clcd_sel","gfxctx","pngmini","surfctx","swap","sudump","sbdump","faultctx","clcdwho","uimsg","topcpu","taskcpu","bbdump","xpcspin","procchk","xpcint","wlspin","pidmap","ntdump","ndring","msdump","runctx","runthr","asctx","wqstate","host_exit","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","caerr","pngmini","msctx","figfile","unimplctx","sbctx","daemons"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("topdup","fails","iokit123","unimpl","mg","svcopen_u","sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]
@@ -2098,10 +2141,11 @@ PYEOF
 import base64, os
 d="build/diagnose/png"
 print("PNG64_LIST", [(f,os.path.getsize(os.path.join(d,f))) for f in sorted(os.listdir(d))] if os.path.isdir(d) else "nodir")
-f=os.path.join(d,"last.png")
+_fs=[os.path.join(d,x) for x in os.listdir(d) if x.endswith(".png")] if os.path.isdir(d) else []
+f=max(_fs,key=os.path.getsize) if _fs else os.path.join(d,"last.png")
 if os.path.isfile(f):
     b=base64.b64encode(open(f,"rb").read()).decode()
-    print("PNG64_BEGIN last.png",len(b))
+    print("PNG64_BEGIN",os.path.basename(f),len(b))
     for i in range(0,len(b),100): print(b[i:i+100])
     print("PNG64_END")
 PYPNG
