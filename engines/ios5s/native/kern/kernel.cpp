@@ -120,7 +120,7 @@ Kernel::Kernel(Vfs& v, const SyscallTable& t, bool tr) : vfs(v), table(t), trace
         if (profile::ios10plus()) {
             *(g_commpage + 0x50) = 1;   // _COMM_PAGE_USER_TIMEBASE (CNTVCT_EL0 direct)
             *(g_commpage + 0x51) = 1;   // _COMM_PAGE_CONT_HWCLOCK
-            *(g_commpage + 0x53) = 14;  // _COMM_PAGE_KERNEL_PAGE_SHIFT
+            *(g_commpage + 0x37) = 14;  // _COMM_PAGE_KERNEL_PAGE_SHIFT (xnu cpu_capabilities.h; libsystem_kernel reads [0xfffffc025+0x12], bmalloc asserts vm_kernel_page_size > 4095)
             w64(0x70, 0x0000000000000300ull);  // _COMM_PAGE_CPU_CAPABILITIES64
         }
     }
