@@ -81,8 +81,11 @@ Ret sys_ulock_wait(Kernel& k, const uint32_t* a) {
 
     // Spin diagnostic: a thread re-entering ulock_wait thousands of times is
     // either returning immediately (cur != val) or being woken spuriously.
-    thread_local uint64_t tl_ulock_cnt = 0;
-    if (++tl_ulock_cnt == 5001) {
+    static std::mutex ulock_cnt_mu;
+    static std::map<std::pair<const mem::GuestMem*, uint64_t>, uint64_t> ulock_cnt;
+    uint64_t tl_ulock_cnt;
+    { std::lock_guard<std::mutex> cg(ulock_cnt_mu); tl_ulock_cnt = ++ulock_cnt[{&k.mem(), k.thread().tid}]; }
+    if (tl_ulock_cnt == 5001) {
         static std::atomic<int> ulock_spin_log{0};
         if (ulock_spin_log.fetch_add(1) < 16) {
             uint64_t cur0 = 0; k.mem().read(addr, &cur0, 8);
