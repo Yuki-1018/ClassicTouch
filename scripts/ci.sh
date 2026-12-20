@@ -308,7 +308,8 @@ PYEOF
     # Wake/input script: with vsync armed (run #327) CA swaps an empty layer
     # (ids=0/0/0) and the frame stays black, as if the display is asleep /
     # CoverSheet is locked with no user present. Press Home, tap, swipe up.
-    printf '%s\n' '180 button home 100' '200 png wake1' '240 button home 100' '260 png wake2' '300 button power 100' '330 png wake3' '380 button home 100' '410 png wake4' '440 button home 100' '465 png wake5' > build/diagnose/input.script
+    printf '%s
+' '180 button home 100' '200 png wake1' '240 tap 320 568' '260 png wake2' '300 swipe 320 1000 320 300 400' '330 png wake3' '380 button home 100' '410 png wake4' '440 tap 320 568' '465 png wake5' > build/diagnose/input.script
     IOSUSER_JIT64_CACHE_MB=64 IOSUSER_DUMP_THREADS=1 IOSUSER_IOKIT_PID=123 IOSUSER_ECHO_STDERR=1 IOSUSER_ECHO_ASL=1 "$IOS_USER" \
         --profile "ios$DIAG_IOS:n51ap" \
         --root "$ROOT/build/diagnose-pkg/rootfs" \
