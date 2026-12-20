@@ -1859,7 +1859,7 @@ try:
 except Exception:
  fields.append(("bbdump","err")); fields.append(("madump","err")); fields.append(("sbdump","err")); fields.append(("sudump","err")); fields.append(("ntdump","err")); fields.append(("msdump","err"))
 try:
- _xs=sorted([_l.strip()[:260] for _l in lines if "[mach-spin]" in _l or "[ulock-spin]" in _l or "[sys-spin]" in _l],key=lambda _l:0 if "SpringBoard" in _l else 1)+[_l.strip()[:300] for _l in lines if "[setup-xpc]" in _l][-4:]+[_l.strip()[:200] for _l in lines if "[madvise]" in _l and "n=1 " not in _l][-8:]+[_l.strip()[:260] for _l in lines if "[xpc-spin]" in _l or "[xpc-spin-rep]" in _l]
+ _xs=sorted([_l.strip()[:260] for _l in lines if "[mach-spin]" in _l or "[ulock-spin]" in _l or "[sys-spin]" in _l],key=lambda _l:0 if "SpringBoard" in _l else 1)+[_l.strip()[:200] for _l in lines if "[xpc-lookup]" in _l][:40]+[_l.strip()[:200] for _l in lines if "[madvise]" in _l and "n=1 " not in _l][-8:]+[_l.strip()[:260] for _l in lines if "[xpc-spin]" in _l or "[xpc-spin-rep]" in _l]
  fields.append(("xpcspin"," | ".join(_xs)[:1600] or "none"))
 except Exception:
  fields.append(("xpcspin","err"))
