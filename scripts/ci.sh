@@ -1707,8 +1707,23 @@ try:
  fields.append(("msctx"," | ".join(_ms[-2:]) or "none"))
  _cv=[_l.strip()[:170] for _l in lines if "CoreVideo" in _l or "CVPixelBuffer" in _l or "CVDisplayLink" in _l]
  fields.append(("cvctx","n=%d "%len(_cv)+(" | ".join(_cv[-4:]) or "none")))
- _sf=[_l.strip()[:160] for _l in lines if "[gfx] IOSurface create" in _l]
- fields.append(("surfctx","n=%d "%len(_sf)+(" | ".join(_sf[-3:]) or "none")))
+ _sf=[_l.strip() for _l in lines if "[gfx] IOSurface create" in _l and "create r=" not in _l]
+ import collections as _c3, re as _r3
+ _sd=_c3.Counter(); _sw=_c3.Counter()
+ for _l in _sf:
+  _m=_r3.search(r"create id=(\d+) (\d+x\d+).*who=(\S+)",_l)
+  if _m: _sd[_m.group(2)]+=1; _sw[_m.group(3).rsplit(".",1)[0]]+=1
+ fields.append(("surfctx","n=%d dims=%s who=%s last=%s"%(len(_sf),",".join("%s:%d"%kv for kv in _sd.most_common(6)),",".join("%s:%d"%kv for kv in _sw.most_common(6))," | ".join(x[:150] for x in _sf[-3:]) or "none")))
+ _xi=[_i for _i,_l in enumerate(lines) if "XPC connection interrupted" in _l]
+ _xc=_c3.Counter()
+ for _i in _xi:
+  _m=_r3.search(r"\[stderr (\d+)\] \S+ (\S+)\[",lines[_i]); _xc[_m.group(2) if _m else "?"]+=1
+ _xctx=[]
+ for _i in _xi[-3:]:
+  _pid=_r3.search(r"\[stderr (\d+)\]",lines[_i])
+  _prev=[_l.strip()[:130] for _l in lines[max(0,_i-300):_i] if _pid and ("[stderr %s]"%_pid.group(1)) in _l]
+  _xctx.append((_prev[-1]+" >> " if _prev else "")+lines[_i].strip()[:130])
+ fields.append(("xpcint","n=%d %s %s"%(len(_xi),",".join("%s:%d"%kv for kv in _xc.most_common(6))," | ".join(_xctx) or "none")))
  import re as _re, collections as _col
  _cls=_col.Counter()
  for _l in lines:
@@ -2040,7 +2055,7 @@ try:
  fields.append(("gfxctx","frames=%s vsync=%s swaplog=%d swapcount>=%d bbmsg=%s "%(_fm.group(1) if _fm else "?",",".join(_vs[-4:]) or "none",_swn,max(_swc) if _swc else 0,",".join("%s:%d"%kv for kv in _bb.most_common(3)) or "none")+(" | ".join(_comp[-2:]) or "nocompose")+" || "+(" | ".join(_su) or "nosetuperr")))
 except Exception:
  fields.append(("gfxctx","err"))
-_pri=["first_frame","csstore","csapps","sb_term","nonblack","stall","clcd_sel","gfxctx","swap","topcpu","taskcpu","xpcspin","procchk","bbdump","sbdump","sudump","faultctx","wlspin","pidmap","ntdump","ndring","msdump","runctx","runthr","asctx","wqstate","host_exit","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","caerr","pngmini","msctx","surfctx","figfile","unimplctx","sbctx","daemons"]
+_pri=["first_frame","csstore","csapps","sb_term","nonblack","stall","clcd_sel","gfxctx","surfctx","xpcint","swap","topcpu","taskcpu","xpcspin","procchk","bbdump","sbdump","sudump","faultctx","wlspin","pidmap","ntdump","ndring","msdump","runctx","runthr","asctx","wqstate","host_exit","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","caerr","pngmini","msctx","figfile","unimplctx","sbctx","daemons"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("topdup","fails","iokit123","unimpl","mg","svcopen_u","sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]
