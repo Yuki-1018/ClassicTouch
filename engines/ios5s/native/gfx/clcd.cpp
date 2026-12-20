@@ -55,6 +55,7 @@ struct ClcdClient : UserClient {
     }
 
     void setNotificationPort(uint32_t type) override {
+        { static std::atomic<int> npLog{0}; if (npLog.fetch_add(1) < 16) { char who[64]="?"; pthread_getname_np(pthread_self(), who, sizeof who); fprintf(stderr, "[vsync] notify port type %u who=%s\n", type, who); } }
         if (type != 0 && type != 5) return;  // 0 = legacy vsync, 5 = iOS 12 vsync; 1 = hot plug, 2 = CRC: never fire
         std::lock_guard<std::mutex> lk(vs->mu);
         vs->portSetMask |= (1u << type);
@@ -313,7 +314,7 @@ struct ClcdClient : UserClient {
             case 72: { // Enable/DisableVSyncNotifications(cb, refcon, type, opts) (iOS 12)
                 if (nIn < 2) return kIOReturnBadArgument;
                 uint32_t ntype = (sel == 72 && nIn >= 3) ? (uint32_t)sIn[2] : 0u;
-                if (sel == 72 && ntype != 0 && ntype != 5) return kIOReturnSuccess;
+                if (sel == 72 && ntype != 0 && ntype != 5) { static std::atomic<int> rejLog{0}; if (rejLog.fetch_add(1) < 8) fprintf(stderr, "[vsync] sel72 rejected type %u nIn=%u in0=0x%llx in1=0x%llx in2=0x%llx in3=0x%llx\n", ntype, nIn, nIn>0?(unsigned long long)sIn[0]:0, nIn>1?(unsigned long long)sIn[1]:0, nIn>2?(unsigned long long)sIn[2]:0, nIn>3?(unsigned long long)sIn[3]:0); return kIOReturnSuccess; }
                 std::lock_guard<std::mutex> lk(vs->mu);
                 vs->cb = sIn[0];
                 vs->refcon = sIn[1];

@@ -582,6 +582,7 @@ void Gfx::composeAndPresent(const uint8_t* sw, size_t n) {
     const uint32_t dstOff = v12 ? 0x98 : v7 ? 204 + d8 : sw6 ? 136 : 0x40;
     const uint32_t bgOff = v12 ? 0xd0 : v7 ? 276 + d8 : sw6 ? 192 : 0x78;
     { static std::atomic<int> swSumLog{0}; int _sn=swSumLog.fetch_add(1);
+      if (_sn >= 8 && ((_sn + 1) & _sn) == 0) fprintf(stderr, "[gfx] swapcount=%d ids=%u/%u/%u mask=0x%x\n", _sn + 1, get32(sw + idOff), get32(sw + idOff + 4), get32(sw + idOff + 8), mask);
       if (_sn < 8)
         fprintf(stderr, "[gfx] swap#%d n=%zu mask=0x%x ids=%u/%u/%u L0=(%d,%d %dx%d)->(%d,%d %dx%d) bg=0x%x\n", _sn, n, mask,
                 get32(sw + idOff), get32(sw + idOff + 4), get32(sw + idOff + 8),
@@ -721,7 +722,7 @@ void Gfx::composeLayers(const Layer* cur, uint32_t bg, bool timed) {
         }
         if (timed) perf::swap_presented();
         const uint64_t k = ++nDirect;
-        if ((k & (k - 1)) == 0 && k >= 64) fprintf(stderr, "[gfx] direct present: %llu frames, composed %llu\n", (unsigned long long)k, (unsigned long long)nComposed.load());
+        if ((k & (k - 1)) == 0 && k >= 2) fprintf(stderr, "[gfx] direct present: %llu frames, composed %llu\n", (unsigned long long)k, (unsigned long long)nComposed.load());
         return;
     }
     {
@@ -731,7 +732,7 @@ void Gfx::composeLayers(const Layer* cur, uint32_t bg, bool timed) {
         for (int i = 0; i < 8; i++) if (why && !strcmp(why, kWhy[i])) wi = i;
         if (why) nWhy[wi]++;
         const uint64_t k = ++nComposed;
-        if ((k & (k - 1)) == 0 && k >= 64) {
+        if ((k & (k - 1)) == 0 && k >= 2) {
             char b[160]; int o = 0;
             for (int i = 0; i < 8; i++) if (nWhy[i]) o += snprintf(b + o, sizeof b - o, " %s %llu", kWhy[i], (unsigned long long)nWhy[i].load());
             if (!o) b[0] = 0;
