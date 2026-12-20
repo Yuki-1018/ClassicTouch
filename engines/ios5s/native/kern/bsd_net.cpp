@@ -617,15 +617,15 @@ int poll_guest(Kernel& k, std::vector<pollfd>& p, int timeout_ms) {
 
 // select(nfds, readfds, writefds, exceptfds, timeval*): implemented with host poll(), so host fd
 // numbers above FD_SETSIZE are fine.
-Ret sys_select(Kernel& k, const uint32_t* a) {
+Ret select_impl(Kernel& k, const uint32_t* a, int64_t tmo_in, bool tmo_given) {
     int nfds = (int)a[0];
     if (nfds < 0) return Ret::fail(EINVAL);
     {   // xnu clamps nd to the fd table size ("forgiving")
         std::lock_guard<std::mutex> g(k.task().fds.mu);
         nfds = std::min<int>(nfds, (int)k.task().fds.v.size());
     }
-    int64_t tmo = -1;
-    if (a[4]) {   // itimerfix before anything else; seconds in 64-bit arithmetic
+    int64_t tmo = tmo_given ? tmo_in : -1;
+    if (!tmo_given && a[4]) {   // itimerfix before anything else; seconds in 64-bit arithmetic
         int32_t tv[2];
         if (!abi64::read_tvs(k.mem(), a[4], tv, 1)) return Ret::fail(EFAULT);
         if (tv[0] < 0 || tv[1] < 0 || tv[1] >= 1000000) return Ret::fail(EINVAL);
@@ -685,6 +685,22 @@ Ret sys_select(Kernel& k, const uint32_t* a) {
     for (int s = 0; s < 3; s++)
         if (sets[s] && words) k.mem().write(sets[s], out[s].data(), 4 * words);
     return Ret::ok(count);
+}
+
+Ret sys_select(Kernel& k, const uint32_t* a) { return select_impl(k, a, -1, false); }
+
+// pselect(nfds, readfds, writefds, exceptfds, timespec*, sigmask*): same fd sets as select,
+// timeout is a timespec (sec/nsec). Signal mask is not applied (guest signals are delivered
+// through the cooperative scheduler, not host signals), matching poll_guest slicing.
+Ret sys_pselect(Kernel& k, const uint32_t* a) {
+    int64_t tmo = -1;
+    if (a[4]) {
+        int32_t tv[2];
+        if (!abi64::read_tvs(k.mem(), a[4], tv, 1)) return Ret::fail(EFAULT);
+        if (tv[0] < 0 || tv[1] < 0 || tv[1] >= 1000000000) return Ret::fail(EINVAL);
+        tmo = std::min<int64_t>((int64_t)tv[0] * 1000 + tv[1] / 1000000, INT32_MAX);
+    }
+    return select_impl(k, a, tmo, true);
 }
 
 // poll(fds, nfds, timeout_ms): struct pollfd {int fd; short events, revents} as on the host.
@@ -772,6 +788,7 @@ void register_bsd_net(SyscallTable& t) {
     t.bsd[134] = sys_shutdown;
     t.bsd[135] = sys_socketpair;
     t.bsd[230] = sys_poll;
+    t.bsd[394] = sys_pselect;   // pselect$DARWIN_EXTSN
     // *_nocancel
     t.bsd[401] = sys_recvmsg;
     t.bsd[402] = sys_sendmsg;

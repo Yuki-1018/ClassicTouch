@@ -979,17 +979,6 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                 if (cancel_wl && wlh_id) wq_cancel_workloop_events(k, k.task(), wlh_id);
                 if (wake_wl) wake_one(kqfd);
             }
-            {
-                static std::atomic<int> wl_trace{0};
-                if ((c.fflags & (kNOTE_WL_SYNC_WAIT | kNOTE_WL_SYNC_WAKE | kNOTE_WL_END_OWNERSHIP)) &&
-                    wl_trace.fetch_add(1) < 40)
-                    fprintf(stderr, "[wl-sync] pid %d %s wlh=0x%llx ident=0x%llx flags=0x%x fflags=0x%x ext=[0x%llx,0x%llx,0x%llx,0x%llx] cur=0x%llx err=%d\n",
-                            k.task().pid, k.task().exe.c_str(), (unsigned long long)wlh_id,
-                            (unsigned long long)c.ident, c.flags, c.fflags,
-                            (unsigned long long)c.ext0, (unsigned long long)c.ext1,
-                            (unsigned long long)c.ext2, (unsigned long long)c.ext3,
-                            (unsigned long long)cur_state, err);
-            }
             if ((err || (c.flags & EV_RECEIPT)) && (!err_events || err)) {
                 GKevent ev = make_err(c, err);
                 if (err == ESTALE && c.ext1) ev.ext3 = cur_state;

@@ -310,7 +310,7 @@ PYEOF
         --root "$ROOT/build/diagnose-pkg/rootfs" \
         --devicetree "$ROOT/build/diagnose-pkg/DeviceTree.bin" \
         --overlay "$ROOT/build/diagnose/overlay" \
-        --headless --gl on --seconds "${DIAGNOSE_SECONDS:-360}" \
+        --headless --gl on --seconds "${DIAGNOSE_SECONDS:-480}" \
         --png-dir "$ROOT/build/diagnose/png" --png-every 30 \
         /sbin/launchd > build/diagnose/boot.log 2>&1
     echo "$?" > build/diagnose/exit.txt; echo "ios-user exit=$(cat build/diagnose/exit.txt)"
@@ -1812,7 +1812,7 @@ try:
 except Exception as _e:
  fields.append(("daemons","err"))
 try:
- _ord=("assertiond","mobileassetd","SpringBoard","containermanagerd","accountsd","backboardd","mediaserverd","installd","notifyd","lsd")
+ _ord=("backboardd","SpringBoard","assertiond","mobileassetd","containermanagerd","accountsd","mediaserverd","installd","notifyd","lsd")
  _blocks={}; _cur=None
  for _l in lines:
   if _l.startswith("[dump] pid"):
@@ -1820,13 +1820,18 @@ try:
    if _cur and _cur not in _blocks: _blocks[_cur]=[_l.strip()[:90]]
    elif _cur: _cur=None
   elif _cur and (_l.startswith("[dump]") or _l.startswith("[frames64]")):
-   if _cur in ("SpringBoard","backboardd") and "rcv pset" in _l: continue
-   _cap=14 if _cur=="SpringBoard" else 10 if _cur in ("assertiond","mobileassetd","containermanagerd") else 8 if _cur in ("backboardd","accountsd","mediaserverd") else 3
+   if _cur=="SpringBoard" and "rcv pset" in _l: continue
+   _cap=16 if _cur=="backboardd" else 12 if _cur=="SpringBoard" else 10 if _cur in ("assertiond","mobileassetd","containermanagerd") else 8 if _cur in ("accountsd","mediaserverd") else 3
    if len(_blocks[_cur])<_cap: _blocks[_cur].append(_l.strip()[:150])
  _dk=[_x for k in _ord for _x in _blocks.get(k,[])]
  fields.append(("dumpkey"," | ".join(_dk)[:1900] or "none"))
 except Exception as _e:
  fields.append(("dumpkey","err"))
+try:
+ _ca=[_l.strip()[:150] for _l in lines if any(k in _l for k in ("CoreAnimation:","OpenGLES","EAGL","IOSurface")) and any(k in _l for k in ("error","Error","fail","Fail","invalid","Invalid"))][-6:]
+ fields.append(("caerr"," | ".join(_ca)[:600] or "none"))
+except Exception as _e:
+ fields.append(("caerr","err"))
 try:
  _lf=[]
  for _r,_ds,_fs in os.walk("build/diagnose/overlay"):
@@ -1908,7 +1913,7 @@ try:
  fields.append(("gfxctx","frames=%s vsync=%s swapn=%d bbmsg=%s "%(_fm.group(1) if _fm else "?",",".join(_vs[-3:]) or "none",_swn,",".join("%s:%d"%kv for kv in _bb.most_common(3)) or "none")+(" | ".join(_comp[-2:]) or "nocompose")+" || "+(" | ".join(_sbe[-2:]) or "nosberr")))
 except Exception:
  fields.append(("gfxctx","err"))
-_pri=["first_frame","csstore","csapps","sb_term","nonblack","asctx","wqstate","stall","host_exit","pngs","gfxn","setup","activation","bootlog_lines","gfxctx","dumpkey","pngmini","msctx","surfctx","faultctx","figfile","unimplctx","sbctx","daemons","swap"]
+_pri=["first_frame","csstore","csapps","sb_term","nonblack","asctx","wqstate","stall","host_exit","pngs","gfxn","setup","activation","bootlog_lines","gfxctx","dumpkey","caerr","pngmini","msctx","surfctx","faultctx","figfile","unimplctx","sbctx","daemons","swap"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("topdup","fails","iokit123","unimpl","mg","svcopen_u","sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]
