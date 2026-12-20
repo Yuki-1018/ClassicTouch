@@ -517,6 +517,7 @@ Thread* Kernel::create_thread(Task& t, bool start, std::function<void(cpu::Cpu&)
         fprintf(stderr, "ios-user: [%d %s] out of exclusive monitor slots (%zu threads)\n", t.pid, t.exe.c_str(), t.threads.size());
     raw->port = ipc.new_port("thread", make_thread_kobject(*this, raw));
     raw->main = !start;
+    t.threads_created.fetch_add(1, std::memory_order_relaxed);
     t.threads.push_back(raw);
     static const bool thr_log = getenv("IOSUSER_THR_LOG") != nullptr;
     if (thr_log) {
@@ -703,7 +704,15 @@ void Kernel::thread_exit(Thread& th) {
     coop::drop_hold(&th);   // a thread that exits while parked kept its socket / pipe alive (peer never saw EOF)
 #endif
 #if defined(__APPLE__) && !defined(IOS_USER_COOPERATIVE)
-    if (th.host_mach_thread && current() == &th) { mach_port_deallocate(mach_task_self(), th.host_mach_thread); th.host_mach_thread = 0; }
+    if (th.host_mach_thread && current() == &th) {
+        // [taskcpu]: retired workqueue threads must not vanish from CPU accounting.
+        int bi[10] = {}; unsigned cnt = 10;
+        if (th.task && thread_info(th.host_mach_thread, 3 /* THREAD_BASIC_INFO */, bi, &cnt) == 0)
+            th.task->exited_cpu_us.fetch_add((uint64_t)(uint32_t)bi[0] * 1000000ull + (uint32_t)bi[1] +
+                                             (uint64_t)(uint32_t)bi[2] * 1000000ull + (uint32_t)bi[3],
+                                             std::memory_order_relaxed);
+        mach_port_deallocate(mach_task_self(), th.host_mach_thread); th.host_mach_thread = 0;
+    }
 #endif
     th.done = true;
     Task& t = *th.task;
@@ -1830,6 +1839,24 @@ void Kernel::dump_threads() {
         else if (th->sys_fp64) print_frames64(t, th->sys_fp64, th->sys_lr64);
         else print_frames(t, th->sys_r7);
     }
+    // [taskcpu]: top 10 tasks by live+exited host CPU (incl. zombies): where the
+    // wall/cpu total went (run #280: 1075s cpu, SpringBoard main only 18s).
+    struct TaskCpu { double cpu; Task* t; };
+    std::vector<TaskCpu> tcpu;
+    for (auto& tp : tasks) {
+        double cpu = tp->exited_cpu_us.load(std::memory_order_relaxed) / 1e6;
+        for (auto& e : tops) if (e.t == tp.get() && e.cpu > 0) cpu += e.cpu;
+        tcpu.push_back({cpu, tp.get()});
+    }
+    std::sort(tcpu.begin(), tcpu.end(), [](const TaskCpu& a, const TaskCpu& b) { return a.cpu > b.cpu; });
+    fprintf(stderr, "[taskcpu]");
+    for (size_t i = 0; i < tcpu.size() && i < 10; i++) {
+        Task& t = *tcpu[i].t;
+        const char* base = strrchr(t.exe.c_str(), '/');
+        fprintf(stderr, " pid=%d:%s=%.2fs(thr=%zu/%llu)", t.pid, base ? base + 1 : t.exe.c_str(), tcpu[i].cpu,
+                t.threads.size(), (unsigned long long)t.threads_created.load(std::memory_order_relaxed));
+    }
+    fprintf(stderr, "\n");
 }
 
 // One task's threads: syscall + entry args, receive port for mach_msg waits (only with Ipc::mu held), r7 chain.

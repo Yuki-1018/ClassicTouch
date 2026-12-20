@@ -129,6 +129,8 @@ struct Task {
     std::vector<bool> slots;                 // exclusive monitor slots in use
     ipc::Space space;
     std::vector<Thread*> threads;            // live threads (under Ipc::mu)
+    std::atomic<uint64_t> threads_created{0};  // dump_threads [taskcpu]: live/created
+    std::atomic<uint64_t> exited_cpu_us{0};    // host CPU of exited threads (us; [taskcpu] accounting)
     ipc::PortRef self;                       // task kobject port
     ipc::PortRef special[8];                 // task special ports (TASK_BOOTSTRAP_PORT = 4 ...)
     struct ExcHandler { ipc::PortRef port; uint32_t behavior = 1, flavor = 13; };

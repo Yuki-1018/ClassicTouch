@@ -316,9 +316,9 @@ PYEOF
     echo "$?" > build/diagnose/exit.txt; echo "ios-user exit=$(cat build/diagnose/exit.txt)"
     set -e
     echo "--- boot summary ---"
-    # Annotations are the only public channel (logs need auth) and are
-    # capped (~10 notices survive), so emit exactly ONE DIAG line with
-    # every verdict field. No other ::notice:: DIAG lines anywhere.
+    # Annotations are the only public channel (logs need auth), each capped
+    # ~4KB and ~10 notices survive: emit DIAG..DIAG4 chunked at 3400 chars
+    # (head verdict fields first) so dump fields are not cut mid-line.
     python3 - <<'PYEOF' || true
 import os, re
 log = open('build/diagnose/boot.log', errors='replace').read()
@@ -1773,36 +1773,49 @@ try:
  fields.append(("stall",("wall=%s,cpu=%s,pct=%s,tasks=%s,threads=%s"%(_m.group(1),_m.group(2),_m.group(3),_m.group(5),_m.group(6))) if _m else "none"))
 except Exception as _e:
  fields.append(("stall","err"))
+def _short(_l):
+ # basename the exe path after "pid N" / in topcpu so kqstate port/headid/sender fit
+ _l=re.sub(r"(pid \d+ )/[\w./-]+/([\w.-]+)",r"\1\2",_l.strip())
+ _l=re.sub(r"(pid=\d+ )/[\w./-]+/([\w.-]+)",r"\1\2",_l)
+ return _l[:240]
 try:
  _tc=[]
  for _i,_l in enumerate(lines):
   if "[topcpu]" in _l:
-   _tc.append(_l.strip()[:170])
-   if _i+1<len(lines) and "[frames64]" in lines[_i+1]: _tc.append(lines[_i+1].strip()[:170])
- fields.append(("topcpu"," | ".join(_tc)[:1200] or "none"))
+   _tc.append(_short(_l))
+   if _i+1<len(lines) and "[frames64]" in lines[_i+1]: _tc.append(lines[_i+1].strip()[:240])
+ fields.append(("topcpu"," | ".join(_tc)[:1400] or "none"))
 except Exception:
  fields.append(("topcpu","err"))
 try:
- _blk={}; _cur=None; _pid={}
+ _tk=[_l.strip()[:500] for _l in lines if "[taskcpu]" in _l]
+ fields.append(("taskcpu",_tk[-1].split("[taskcpu]",1)[-1].strip()[:500] if _tk else "none"))
+except Exception:
+ fields.append(("taskcpu","err"))
+try:
+ _blk={}; _cur=None; _pid={}; _skipfr=False
  for _l in lines:
   if _l.startswith("[dump] pid"):
    _cur=next((k for k in ("backboardd","mobileassetd","SpringBoard") if k in _l and k not in _blk),None)
+   _skipfr=False
    if _cur:
-    _blk[_cur]=[_l.strip()[:130]]
+    _blk[_cur]=[_short(_l)]
     _m=re.search(r"pid (\d+)",_l); _pid[_cur]=_m.group(1) if _m else ""
   elif _cur and (_l.startswith("[dump]") or _l.startswith("[frames64]") or "[wqstate]" in _l or "[kqstate]" in _l):
-   if _cur=="SpringBoard" and "workq_kernreturn 368" in _l: continue
-   _blk[_cur].append(_l.strip()[:130])
+   if "workq_kernreturn 368" in _l: _skipfr=True; continue
+   if _skipfr and _l.startswith("[frames64]"): _skipfr=False; continue
+   _skipfr=False
+   _blk[_cur].append(_short(_l))
  for _k in ("backboardd","mobileassetd","SpringBoard"):
   for _l in lines:
-   if _k in _l and ("[wqstate]" in _l or "[kqstate]" in _l) and _l.strip()[:130] not in _blk.get(_k,[]):
-    _blk.setdefault(_k,[]).append(_l.strip()[:130])
+   if _k in _l and ("[wqstate]" in _l or "[kqstate]" in _l) and _short(_l) not in _blk.get(_k,[]):
+    _blk.setdefault(_k,[]).append(_short(_l))
  def _ordblk(_b):
   return _b[:1]+[_x for _x in _b[1:] if "[wqstate]" in _x or "[kqstate]" in _x]+[_x for _x in _b[1:] if "[wqstate]" not in _x and "[kqstate]" not in _x]
- _ma=_ordblk(_blk.get("mobileassetd",[]))+[_l.strip()[:130] for _l in lines if _pid.get("mobileassetd") and ("[stderr "+_pid["mobileassetd"]+"]") in _l][-5:]
- fields.append(("bbdump"," | ".join(_ordblk(_blk.get("backboardd",[])))[:1000] or "none"))
- fields.append(("madump"," | ".join(_ma)[:700] or "none"))
- fields.append(("sbdump"," | ".join(_ordblk(_blk.get("SpringBoard",[])))[:900] or "none"))
+ _ma=_ordblk(_blk.get("mobileassetd",[]))+[_l.strip()[:200] for _l in lines if _pid.get("mobileassetd") and ("[stderr "+_pid["mobileassetd"]+"]") in _l][-5:]
+ fields.append(("bbdump"," | ".join(_ordblk(_blk.get("backboardd",[])))[:2800] or "none"))
+ fields.append(("madump"," | ".join(_ma)[:1200] or "none"))
+ fields.append(("sbdump"," | ".join(_ordblk(_blk.get("SpringBoard",[])))[:2800] or "none"))
 except Exception:
  fields.append(("bbdump","err")); fields.append(("madump","err")); fields.append(("sbdump","err"))
 try:
@@ -1961,11 +1974,22 @@ try:
  fields.append(("gfxctx","frames=%s vsync=%s swapn=%d bbmsg=%s "%(_fm.group(1) if _fm else "?",",".join(_vs[-3:]) or "none",_swn,",".join("%s:%d"%kv for kv in _bb.most_common(3)) or "none")+(" | ".join(_comp[-2:]) or "nocompose")+" || "+(" | ".join(_sbe[-2:]) or "nosberr")))
 except Exception:
  fields.append(("gfxctx","err"))
-_pri=["first_frame","csstore","csapps","sb_term","nonblack","stall","topcpu","bbdump","madump","sbdump","runctx","runthr","asctx","wqstate","host_exit","pngs","gfxn","setup","activation","bootlog_lines","gfxctx","swap","dumpkey","caerr","pngmini","msctx","surfctx","faultctx","figfile","unimplctx","sbctx","daemons"]
+_pri=["first_frame","csstore","csapps","sb_term","nonblack","stall","topcpu","taskcpu","bbdump","madump","sbdump","runctx","runthr","asctx","wqstate","host_exit","pngs","gfxn","setup","activation","bootlog_lines","gfxctx","swap","dumpkey","caerr","pngmini","msctx","surfctx","faultctx","figfile","unimplctx","sbctx","daemons"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("topdup","fails","iokit123","unimpl","mg","svcopen_u","sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]
-print("::notice::DIAG " + " ".join("%s=%s" % kv for kv in _head+_rest))
+_all=_head+_rest; _chunks=[[]]; _len=0
+for _kv in _all:
+ _piece="%s=%s" % _kv
+ if _len and _len+1+len(_piece)>3400 and len(_chunks)<4:
+  _chunks.append([]); _len=0
+ if len(_chunks)==4 and _len+1+len(_piece)>3400:
+  _piece=_piece[:max(0,3400-_len-1)]
+  if _piece: _chunks[-1].append(_piece)
+  break
+ _chunks[-1].append(_piece); _len+=1+len(_piece)
+for _i,_c in enumerate(_chunks):
+ print("::notice::DIAG%s " % ("" if _i==0 else _i+1) + " ".join(_c))
 PYEOF
     # Rendering proof: PNGs are not in the logs artifact (workflow paths),
     # so embed last.png base64 in boot.log tail for artifact download.

@@ -608,10 +608,23 @@ void wq_dump_state_locked(Task& t) {
     auto it = g_wq_batches.find(&t);
     if (it != g_wq_batches.end()) nb = it->second.size();
     for (auto& s : g_active_servicer) if (s.first == &t) ser++;
-    if (nb || ser || t.wq_threads || t.wq_idle)
-        fprintf(stderr, "[wqstate] pid %d %s wq_threads=%d wq_idle=%d items=%zu batches=%zu servicers=%d beats=%llu\n",
+    if (nb || ser || t.wq_threads || t.wq_idle) {
+        // Active servicer TIDs + workloop keys: which thread holds the workloop whose
+        // knote is en=0 with a growing queue (backboardd watchdog q=17624, run #280).
+        std::vector<std::pair<uint64_t, uint64_t>> st;
+        for (auto& e : g_thr_skey) if (e.second.first == &t) st.push_back({e.first, e.second.second});
+        std::sort(st.begin(), st.end());
+        std::string stids;
+        for (size_t i = 0; i < st.size() && i < 8; i++) {
+            char b[48];
+            snprintf(b, sizeof b, "%st%llu:0x%llx", i ? "," : "", (unsigned long long)st[i].first,
+                     (unsigned long long)st[i].second);
+            stids += b;
+        }
+        fprintf(stderr, "[wqstate] pid %d %s wq_threads=%d wq_idle=%d items=%zu batches=%zu servicers=%d beats=%llu stids=%s\n",
                 t.pid, t.exe.c_str(), t.wq_threads, t.wq_idle, t.wq_items.size(), nb, ser,
-                (unsigned long long)t.wq_kq_beats.load());
+                (unsigned long long)t.wq_kq_beats.load(), stids.empty() ? "none" : stids.c_str());
+    }
 }
 
 void wq_enqueue_workloop_kevents(Kernel& k, Task& t, uint64_t wlh_id, std::vector<Task::WqKevEvent> batch) {
