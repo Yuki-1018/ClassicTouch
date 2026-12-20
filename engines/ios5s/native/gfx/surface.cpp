@@ -681,6 +681,21 @@ void y420_shadow(uint32_t id) {
     }
 }
 
+
+static void pixStat(const char* kind, const uint32_t* px, size_t n, uint32_t id0) {
+    static std::atomic<uint64_t> calls{0}, best{0};
+    uint64_t nz = 0, tot = 0;
+    for (size_t i = 0; i < n; i += 64) { tot++; if (px[i] & 0xffffffu) nz++; }
+    uint64_t c = calls.fetch_add(1) + 1;
+    uint64_t b = best.load();
+    bool newBest = nz > b;
+    if (newBest) best.store(nz);
+    if (newBest || (c & (c - 1)) == 0)
+        fprintf(stderr, "[gfx] pixstat %s call=%llu sampled_nonblack=%llu/%llu best=%llu id0=%u\n", kind,
+                (unsigned long long)c, (unsigned long long)nz, (unsigned long long)tot,
+                (unsigned long long)best.load(), id0);
+}
+
 void Gfx::composeLayers(const Layer* cur, uint32_t bg, bool timed) {
     uint32_t paceMax = 0;   // [pace]: newest game frame among the composed layers
     static const Layer kNone[3] = {};
@@ -721,6 +736,7 @@ void Gfx::composeLayers(const Layer* cur, uint32_t bg, bool timed) {
             if (cfg.present) cfg.present(directPx, cfg.width, cfg.height);
         }
         if (timed) perf::swap_presented();
+        pixStat("direct", directPx, (size_t)cfg.width * cfg.height, cur[0].id);
         const uint64_t k = ++nDirect;
         if ((k & (k - 1)) == 0 && k >= 2) fprintf(stderr, "[gfx] direct present: %llu frames, composed %llu\n", (unsigned long long)k, (unsigned long long)nComposed.load());
         return;
@@ -902,6 +918,7 @@ void Gfx::composeLayers(const Layer* cur, uint32_t bg, bool timed) {
     // The 1.x scanout thread composes every refresh: an unchanged frame is not presented again (on the
     // iPhone host each present cost a main-queue copy and upload, 60 times a second while idle).
     if (!timed && cfg.v1 && out == screen) { composeSpare_.swap(out); return; }
+    pixStat("composed", out.data(), out.size(), cur[0].id);
     screen.swap(out);
     composeSpare_.swap(out);
     frames++;
