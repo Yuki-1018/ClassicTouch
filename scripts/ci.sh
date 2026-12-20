@@ -1728,8 +1728,13 @@ try:
  _ff=sorted(set(_l.strip()[:160] for _l in lines if any(x in _l for x in ("Wallpaper","wallpaper",".aif",".caf",".m4a","AVAudio")) and "Preferences/Logging" not in _l))
  fields.append(("figfile","n=%d "%len(_ff)+(" | ".join(_ff[:5]) or "none")))
  _bio=sorted(set(_l.strip()[:150] for _l in lines if "biometric" in _l.lower() and "Preferences/Logging" not in _l))
- _flt=[_l.strip()[:220] for _l in lines if "guest fault" in _l]
- fields.append(("faultctx","n=%d "%len(_flt)+(" | ".join(_flt[-3:]) or "none")))
+ _flt=[]
+ for _i,_l in enumerate(lines):
+  if "guest fault" in _l:
+   _flt.append(_l.strip()[:220])
+   for _j in range(_i+1,min(_i+4,len(lines))):
+    if "[regs64]" in lines[_j] or "[frames64]" in lines[_j]: _flt.append(lines[_j].strip()[:500])
+ fields.append(("faultctx","n=%d "%len(_flt)+(" | ".join(_flt[-6:])[:1600] or "none")))
  fields.append(("bioctx","n=%d "%len(_bio)+(" | ".join(_bio[:5]) or "none")))
  _rn=[_l.strip()[:170] for _l in lines if "[dump]" in _l and " running " in _l]
  fields.append(("runctx","n=%d "%len(_rn)+(" | ".join(_rn[:6]) or "none")))
@@ -1798,7 +1803,7 @@ try:
  for _l in lines:
   if _l.startswith("[dump] pid"):
    # mediaserverd/notifyd: keep the LATEST incarnation, others first
-   _cur=next((k for k in ("backboardd","mobileassetd","SpringBoard","notifyd","mediaserverd") if k in _l and (k in ("notifyd","mediaserverd") or k not in _blk)),None)
+   _cur=next((k for k in ("backboardd","mobileassetd","SpringBoard","notifyd","mediaserverd","Setup") if k in _l and (k in ("notifyd","mediaserverd","Setup") or k not in _blk)),None)
    _skipfr=False
    if _cur:
     _blk[_cur]=[_short(_l)]
@@ -1808,7 +1813,7 @@ try:
    if _skipfr and _l.startswith("[frames64]"): _skipfr=False; continue
    _skipfr=False
    _blk[_cur].append(_short(_l))
- for _k in ("backboardd","mobileassetd","SpringBoard","notifyd","mediaserverd"):
+ for _k in ("backboardd","mobileassetd","SpringBoard","notifyd","mediaserverd","Setup"):
   for _l in lines:
    if _k in _l and ("[wqstate]" in _l or "[kqstate]" in _l) and (not _pid.get(_k) or ("pid "+_pid[_k]+" ") in _l) and _short(_l) not in _blk.get(_k,[]):
     _blk.setdefault(_k,[]).append(_short(_l))
@@ -1839,7 +1844,7 @@ try:
 except Exception:
  fields.append(("bbdump","err")); fields.append(("madump","err")); fields.append(("sbdump","err")); fields.append(("sudump","err")); fields.append(("ntdump","err")); fields.append(("msdump","err"))
 try:
- _xs=[_l.strip()[:260] for _l in lines if "[xpc-spin]" in _l or "[xpc-spin-rep]" in _l or "[ulock-spin]" in _l]
+ _xs=[_l.strip()[:260] for _l in lines if "[xpc-spin]" in _l or "[xpc-spin-rep]" in _l or "[ulock-spin]" in _l or "[mach-spin]" in _l]
  fields.append(("xpcspin"," | ".join(_xs)[:1600] or "none"))
 except Exception:
  fields.append(("xpcspin","err"))

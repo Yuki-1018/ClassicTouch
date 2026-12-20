@@ -362,6 +362,17 @@ void Kernel::mach_trap(int num) {
         if (num == -32 && trace) fprintf(stderr, "[mach] overwrite msg 0x%x opt 0x%x r8 0x%x\n", r0, option, c.reg(8));
         if (ret == KERN_SUCCESS && (option & 2)) ret = ipc.receive(t, rcvbuf, option, c.reg(3), c.reg(4), c.reg(5), lk);
         if (trace && ret) fprintf(stderr, "[mach] t%llu mach_msg opt 0x%x -> 0x%x\n", (unsigned long long)thread().tid, option, ret);
+        { thread_local uint64_t tl_mach_cnt = 0;
+          if (++tl_mach_cnt == 200001 || tl_mach_cnt == 400001) {
+              static std::atomic<int> mach_spin_log{0};
+              if (mach_spin_log.fetch_add(1) < 16) {
+                  uint32_t hid = 0, hlocal = 0, hsz = 0;
+                  if (option & 2) { mem().read(rcvbuf + 4, &hsz, 4); mem().read(rcvbuf + 12, &hlocal, 4); mem().read(rcvbuf + 20, &hid, 4); }
+                  fprintf(stderr, "[mach-spin] pid %d %s t%llu n=%llu opt=0x%x rcv_name=0x%x timeout=%u ret=0x%x hid=%d hlocal=0x%x hsz=%u\n",
+                          t.pid, t.exe.c_str(), (unsigned long long)thread().tid, (unsigned long long)tl_mach_cnt,
+                          option, c.reg(4), c.reg(5), ret, (int32_t)hid, hlocal, hsz);
+              }
+          } }
 
         break;
     }
