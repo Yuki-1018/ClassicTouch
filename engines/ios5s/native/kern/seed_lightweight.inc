@@ -28,7 +28,8 @@ static void seed_ios12_lightweight(const std::string& overlay) {
             static const char* kPruned[] = {
                 "com.apple.AppleCredentialManagerDaemon",
                 "com.apple.BTServer.cloudpairing",
-                "com.apple.CommCenter",
+                // com.apple.CommCenter NOT pruned: SpringBoard CoreTelephony
+                // CTServerConnection lookup error-spins when disabled (run #283/#286).
                 "com.apple.CoreAuthentication.daemon",
                 "com.apple.CrashHousekeeping",
                 "com.apple.DumpPanic",

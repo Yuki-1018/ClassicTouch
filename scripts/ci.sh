@@ -1828,13 +1828,13 @@ try:
    if "[frames64]" in _x: _take=False
   return _head+_svc+_oth
  _ma=_ordblk(_blk.get("mobileassetd",[]))+[_l.strip()[:200] for _l in lines if _pid.get("mobileassetd") and ("[stderr "+_pid["mobileassetd"]+"]") in _l][-5:]
- fields.append(("bbdump"," | ".join(_ordblk(_blk.get("backboardd",[])))[:2800] or "none"))
+ fields.append(("bbdump"," | ".join(_ordblk(_blk.get("backboardd",[])))[:2000] or "none"))
  fields.append(("madump"," | ".join(_ma)[:1200] or "none"))
- fields.append(("sbdump"," | ".join(_ordblk(_blk.get("SpringBoard",[])))[:2800] or "none"))
+ fields.append(("sbdump"," | ".join(_ordblk(_blk.get("SpringBoard",[])))[:2000] or "none"))
  fields.append(("ntdump"," | ".join(_ordblk(_blk.get("notifyd",[])))[:1200] or "none"))
  _ms=_ordblk(_blk.get("mediaserverd",[]))
  _ms+=[_l.strip()[:200] for _l in lines if "[proc] pid 117" in _l][-6:]
- fields.append(("msdump"," | ".join(_ms)[:2000] or "none"))
+ fields.append(("msdump"," | ".join(_ms)[:1200] or "none"))
 except Exception:
  fields.append(("bbdump","err")); fields.append(("madump","err")); fields.append(("sbdump","err")); fields.append(("ntdump","err")); fields.append(("msdump","err"))
 try:
