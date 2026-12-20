@@ -311,7 +311,8 @@ PYEOF
     # backboardd ("shouldn't be hit testing an update subevent", strings
     # in backboardd binary). Replicate #329 with dense png to capture it.
     printf '%s
-' '180 button home 100' '195 png w1' '240 tap 320 568' '255 png w2' '300 swipe 320 1000 320 300 400' '320 png w3' '380 button home 100' '395 png w4' '440 tap 320 568' '455 png w5' '470 png w6' > build/diagnose/input.script
+    printf '%s
+' '120 button home 100' '135 png w1' '160 tap 320 568' '175 png w2' '200 swipe 320 1000 320 300 400' '220 png w3' '250 button home 100' '265 png w4' '290 tap 320 568' '305 png w5' '340 swipe 320 1000 320 300 400' '360 png w6' '400 button home 100' '420 tap 320 568' '440 png w7' > build/diagnose/input.script
     IOSUSER_JIT64_CACHE_MB=64 IOSUSER_DUMP_THREADS=1 IOSUSER_IOKIT_PID=123 IOSUSER_ECHO_STDERR=1 IOSUSER_ECHO_ASL=1 "$IOS_USER" \
         --profile "ios$DIAG_IOS:n51ap" \
         --root "$ROOT/build/diagnose-pkg/rootfs" \
