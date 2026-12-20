@@ -751,6 +751,38 @@ int32_t Ipc::send(Task& t, uint32_t addr, uint32_t option, uint32_t send_size, u
                     t.pid, m->dest.port->trace_spin_from_pid, m->id, send_size, strs.c_str(), words.c_str());
         }
     }
+    {   // Diagnostic: UI scene/render traffic. Setup creates no IOSurface and
+        // backboardd never swaps past the logo (run #321), yet Setup looked up
+        // com.apple.CARenderServer. Log first (and 100/1000/10000th) Mach
+        // messages among Setup/SpringBoard/backboardd, excluding XPC lookups,
+        // to see whether CAContext/scene transactions ever reach backboardd.
+        auto ui = [](const std::string& e) {
+            return e.find("Setup.app") != std::string::npos ||
+                   e.find("SpringBoard") != std::string::npos ||
+                   e.find("backboardd") != std::string::npos;
+        };
+        Task* recv = (m->dest.port && m->dest.port->receiver) ? m->dest.port->receiver : nullptr;
+        if (ui(t.exe) && recv && ui(recv->exe) && recv->pid != t.pid && m->id != 268435456) {
+            static std::mutex uiMu;
+            static std::map<std::string, uint64_t> uiSeen;
+            std::string key = std::to_string(t.pid) + ">" + std::to_string(recv->pid) + ":" + std::to_string(m->id);
+            uint64_t n;
+            { std::lock_guard<std::mutex> g(uiMu); n = ++uiSeen[key]; }
+            if ((n == 1 || n == 100 || n == 1000 || n == 10000)) {
+                static std::atomic<int> uiLog{0};
+                if (uiLog.fetch_add(1) < 600) {
+                    auto base = [](const std::string& e) {
+                        size_t slash = e.rfind('/');
+                        return slash == std::string::npos ? e : e.substr(slash + 1);
+                    };
+                    fprintf(stderr, "[uimsg] %d %s -> %d %s id=%d sz=%u descs=%zu label=%s n=%llu\n",
+                            t.pid, base(t.exe).c_str(), recv->pid, base(recv->exe).c_str(),
+                            m->id, send_size, m->descs.size(),
+                            m->dest.port->label.c_str(), (unsigned long long)n);
+                }
+            }
+        }
+    }
     (void)option; (void)timeout;  // queues are unbounded: sends never block
     deliver(std::move(m));
     return KERN_SUCCESS;

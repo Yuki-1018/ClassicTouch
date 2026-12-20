@@ -1864,6 +1864,12 @@ try:
 except Exception:
  fields.append(("xpcspin","err"))
 try:
+ _ui=[_l.strip()[:150] for _l in lines if "[uimsg]" in _l]
+ _ui=sorted(_ui,key=lambda _l:0 if " Setup " in _l or " Setup ->" in _l else 1)
+ fields.append(("uimsg"," | ".join(_ui)[:1400] or "none"))
+except Exception:
+ fields.append(("uimsg","err"))
+try:
  _pc=[_short(_l) for _l in lines if "[proc]" in _l and re.search(r"CommCenter|tccd|passd|fmfd|AccessibilityUIServer|mediaserverd",_l)]
  fields.append(("procchk"," | ".join(_pc[-10:])[:800] or "none"))
 except Exception:
@@ -2055,7 +2061,7 @@ try:
  fields.append(("gfxctx","frames=%s vsync=%s swaplog=%d swapcount>=%d bbmsg=%s "%(_fm.group(1) if _fm else "?",",".join(_vs[-4:]) or "none",_swn,max(_swc) if _swc else 0,",".join("%s:%d"%kv for kv in _bb.most_common(3)) or "none")+(" | ".join(_comp[-2:]) or "nocompose")+" || "+(" | ".join(_su) or "nosetuperr")))
 except Exception:
  fields.append(("gfxctx","err"))
-_pri=["first_frame","csstore","csapps","sb_term","nonblack","stall","clcd_sel","gfxctx","surfctx","xpcint","swap","topcpu","taskcpu","xpcspin","procchk","bbdump","sbdump","sudump","faultctx","wlspin","pidmap","ntdump","ndring","msdump","runctx","runthr","asctx","wqstate","host_exit","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","caerr","pngmini","msctx","figfile","unimplctx","sbctx","daemons"]
+_pri=["first_frame","csstore","csapps","sb_term","nonblack","stall","clcd_sel","gfxctx","surfctx","xpcint","swap","topcpu","taskcpu","xpcspin","uimsg","procchk","bbdump","sbdump","sudump","faultctx","wlspin","pidmap","ntdump","ndring","msdump","runctx","runthr","asctx","wqstate","host_exit","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","caerr","pngmini","msctx","figfile","unimplctx","sbctx","daemons"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("topdup","fails","iokit123","unimpl","mg","svcopen_u","sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]
