@@ -23,6 +23,7 @@ namespace kern {
 int kq_submit_id_changes(Kernel& k, uint64_t wlh_id, uint32_t ch_addr, uint32_t nchanges);
 void kq_clear_mach_inflight_id(Task& t, uint64_t wlh_id, uint32_t name);
 void kq_rearm_mach_id(Task& t, uint64_t wlh_id, uint32_t name, uint64_t udata);
+void kq_rearm_dispatch_disabled(Task& t, uint64_t wlh_id);
 void wq_kick_ready_locked(Kernel& k, Task& t);
 bool kq_mach_knote_alive(Task& t, uint64_t wlh_id, uint32_t name, uint64_t udata);
 void nd_ring_log(Task& t, const char* fmt, ...);
@@ -448,6 +449,10 @@ Ret sys_workq_kernreturn(Kernel& k, const uint32_t* a) {
             lk.unlock();
             kq_submit_id_changes(k, cur_wlh, a[1], a[2]);
             lk.lock();
+        }
+        if ((int)a[0] == kThreadWorkloopReturn || (int)a[0] == kThreadKeventReturn) {
+            auto wit = g_thr_wlh.find(me.tid);
+            kq_rearm_dispatch_disabled(t, wit != g_thr_wlh.end() ? wit->second : 0);
         }
         release_servicer_locked(k, me.tid);
         me.sigmask = kWqSigMask;   // reset to the default workqueue thread mask

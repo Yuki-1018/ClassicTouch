@@ -72,7 +72,7 @@ struct GKevent {
 constexpr uint32_t kMachRcvMsg = 0x2, kMachRcvLarge = 0x4, kMachRcvLargeIdentity = 0x8, kMachRcvTimeout = 0x100;
 constexpr uint32_t kMachRcvOptMask = kMachRcvMsg | kMachRcvLarge | kMachRcvLargeIdentity | 0xff000000u;   // + trailer type/elements
 
-struct MachKnote { uint32_t name; uint16_t flags; uint32_t fflags; uint64_t udata; bool enabled = true; uint64_t ext0 = 0, ext1 = 0; bool direct = false; uint32_t qos = 0; bool in_flight = false; bool dead = false; };
+struct MachKnote { uint32_t name; uint16_t flags; uint32_t fflags; uint64_t udata; bool enabled = true; uint64_t ext0 = 0, ext1 = 0; bool direct = false; uint32_t qos = 0; bool in_flight = false; bool dead = false; bool dispatch_disabled = false; };
 // EVFILT_SIGNAL / EVFILT_PROC: guest signals and pids are not host ones, so these are kept here
 // and fired by the kernel's signal and exit paths. EVFILT_VM (libdispatch DISPATCH_SOURCE_TYPE_VM, UIKit's
 // memory warning) too: guest memory pressure is the host app's, fired by kq_post_vm_pressure.
@@ -806,6 +806,7 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                             kn->ext1 = c.ext1;
                             kn->flags = c.flags & (EV_ONESHOT | EV_CLEAR | EV_DISPATCH | 0x0100u);
                         }
+                        if (c.flags & (EV_DISABLE | EV_ENABLE | EV_ADD | EV_DELETE)) kn->dispatch_disabled = false;
                         if (c.flags & EV_DISABLE) kn->enabled = false;
                         if (c.flags & (EV_ENABLE | EV_ADD)) {
                             kn->enabled = !(c.flags & EV_DISABLE); kn->in_flight = false;
@@ -1237,7 +1238,7 @@ void wq_kq_loop(Kernel* k, Task* t, int wq_kqfd, int w) {
                     ev.ext[1] = kn.ext1;
                     ev.direct_mach = kn.direct;
                     ev.mach_rname = rname;
-                    if (kn.flags & (EV_ONESHOT | EV_DISPATCH)) kn.enabled = false;
+                    if (kn.flags & (EV_ONESHOT | EV_DISPATCH)) { kn.enabled = false; if ((kn.flags & EV_DISPATCH) && !(kn.flags & EV_ONESHOT)) kn.dispatch_disabled = true; }
                     else if (kn.direct) kn.in_flight = true;
                     nd_ring_log(*t, "pick fd=%d wlh=0x%llx name=0x%x fl=0x%x q=%zu id=%d sz=%zu",
                                 kqfd, (unsigned long long)wlh_id, kn.name, kn.flags,
@@ -1702,6 +1703,32 @@ void kq_rearm_mach_id(Task& t, uint64_t wlh_id, uint32_t name, uint64_t udata) {
         nd_en = (int)kn.enabled;
     }
     nd_done();
+}
+
+// A workloop servicer returning without re-enabling an EV_DISPATCH mach knote
+// the kernel disabled at pick time (ret nch=0, no chg: notifyd deaf, runs
+// #282/#284/#287) leaves the port deaf forever: no servicer is spawned for a
+// disabled knote. The guest never asked to disable it (a guest EV_DISABLE /
+// EV_ENABLE / EV_ADD / EV_DELETE clears dispatch_disabled), so restore it on
+// workloop return and wake the watcher.
+void kq_rearm_dispatch_disabled(Task& t, uint64_t wlh_id) {
+    std::lock_guard<std::mutex> g(g_mu);
+    int kqfd = t.wq_kq_hfd;
+    if (wlh_id) {
+        auto it = g_id_kqs.find({&t, wlh_id});
+        if (it == g_id_kqs.end()) return;
+        kqfd = it->second;
+    }
+    auto kit = g_kqs.find(kqfd);
+    if (kit == g_kqs.end()) return;
+    for (auto& kn : kit->second.mach) {
+        if (kn.dead || kn.enabled || !kn.dispatch_disabled) continue;
+        kn.dispatch_disabled = false;
+        kn.in_flight = false;
+        kn.enabled = true;
+        nd_ring_log(t, "rearm-ret wlh=0x%llx name=0x%x", (unsigned long long)wlh_id, kn.name);
+        trigger(kqfd, kReadyIdent);
+    }
 }
 
 // dump_threads aid (Ipc::mu held): mach knotes that are stuck (queued but disabled /
