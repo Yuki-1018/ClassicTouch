@@ -1805,7 +1805,7 @@ try:
   if "[topcpu]" in _l:
    _tc.append(_short(_l))
    if _i+1<len(lines) and "[frames64]" in lines[_i+1]: _tc.append(lines[_i+1].strip()[:240])
- fields.append(("topcpu"," | ".join(_tc)[:1400] or "none"))
+ fields.append(("topcpu"," | ".join(_tc)[:900] or "none"))
 except Exception:
  fields.append(("topcpu","err"))
 try:
@@ -1851,7 +1851,7 @@ try:
  fields.append(("bbdump"," | ".join(_ordblk(_blk.get("backboardd",[])))[:2000] or "none"))
  fields.append(("madump"," | ".join(_ma)[:1200] or "none"))
  fields.append(("sbdump"," | ".join(_ordblk(_blk.get("SpringBoard",[])))[:2000] or "none"))
- fields.append(("sudump"," | ".join(_ordblk(_blk.get("Setup",[])))[:1600] or "none"))
+ fields.append(("sudump"," | ".join(_ordblk(_blk.get("Setup",[])))[:2400] or "none"))
  fields.append(("ntdump"," | ".join(_ordblk(_blk.get("notifyd",[])))[:1200] or "none"))
  _ms=_ordblk(_blk.get("mediaserverd",[]))
  _ms+=[_l.strip()[:200] for _l in lines if "[proc] pid 117" in _l][-6:]
@@ -1860,7 +1860,7 @@ except Exception:
  fields.append(("bbdump","err")); fields.append(("madump","err")); fields.append(("sbdump","err")); fields.append(("sudump","err")); fields.append(("ntdump","err")); fields.append(("msdump","err"))
 try:
  _xs=sorted([_l.strip()[:260] for _l in lines if "[mach-spin]" in _l or "[ulock-spin]" in _l or "[sys-spin]" in _l],key=lambda _l:0 if "SpringBoard" in _l else 1)+[_l.strip()[:90] for _l in lines if "[xpc-lookup]" in _l and not _l.split()[1] in ("123","124")][:60]+[_l.strip()[:90] for _l in lines if "[xpc-lookup]" in _l and any(k in _l for k in ("CARender","backboard","springboard","display","frontboard","FrontBoard"))][:20]+[_l.strip()[:200] for _l in lines if "[madvise]" in _l and "n=1 " not in _l][-8:]+[_l.strip()[:260] for _l in lines if "[xpc-spin]" in _l or "[xpc-spin-rep]" in _l]
- fields.append(("xpcspin"," | ".join(_xs)[:1600] or "none"))
+ fields.append(("xpcspin"," | ".join(_xs)[:800] or "none"))
 except Exception:
  fields.append(("xpcspin","err"))
 try:
@@ -1869,13 +1869,13 @@ try:
   _m=re.search(r" n=(\d+)",_l)
   return (0 if " Setup ->" in _l else 1,-(int(_m.group(1)) if _m else 0))
  _ui=sorted(_ui,key=_uik)
- fields.append(("uimsg"," | ".join(_ui)[:2200] or "none"))
+ fields.append(("uimsg"," | ".join(_ui)[:1200] or "none"))
 except Exception:
  fields.append(("uimsg","err"))
 try:
  _cl=[_l.strip()[:170] for _l in lines if "AppleCLCD sel 22 " in _l or "AppleCLCD sel 33 " in _l]+[_l.strip()[:170] for _l in lines if "AppleCLCD sel" in _l]
  _be=[_l.strip()[:170] for _l in lines if "[stderr" in _l and ("backboardd[" in _l or "Setup[" in _l)]
- fields.append(("clcdwho"," | ".join(_cl[:14]+_be[-6:])[:2200] or "none"))
+ fields.append(("clcdwho"," | ".join(_be[-8:]+_cl[:6])[:1400] or "none"))
 except Exception:
  fields.append(("clcdwho","err"))
 try:
@@ -2070,7 +2070,7 @@ try:
  fields.append(("gfxctx","frames=%s vsync=%s swaplog=%d swapcount>=%d bbmsg=%s "%(_fm.group(1) if _fm else "?",",".join(_vs[-4:]) or "none",_swn,max(_swc) if _swc else 0,",".join("%s:%d"%kv for kv in _bb.most_common(3)) or "none")+(" | ".join(_comp[-2:]) or "nocompose")+" || "+(" | ".join(_su) or "nosetuperr")))
 except Exception:
  fields.append(("gfxctx","err"))
-_pri=["first_frame","csstore","csapps","sb_term","nonblack","stall","clcd_sel","gfxctx","surfctx","xpcint","swap","topcpu","taskcpu","xpcspin","uimsg","clcdwho","procchk","bbdump","sbdump","sudump","faultctx","wlspin","pidmap","ntdump","ndring","msdump","runctx","runthr","asctx","wqstate","host_exit","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","caerr","pngmini","msctx","figfile","unimplctx","sbctx","daemons"]
+_pri=["first_frame","csstore","csapps","sb_term","nonblack","stall","clcd_sel","gfxctx","surfctx","swap","sudump","sbdump","faultctx","clcdwho","uimsg","topcpu","taskcpu","bbdump","xpcspin","procchk","xpcint","wlspin","pidmap","ntdump","ndring","msdump","runctx","runthr","asctx","wqstate","host_exit","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","caerr","pngmini","msctx","figfile","unimplctx","sbctx","daemons"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("topdup","fails","iokit123","unimpl","mg","svcopen_u","sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]
