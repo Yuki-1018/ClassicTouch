@@ -36,6 +36,20 @@ Ret sys_exit(Kernel& k, const uint32_t* a) {
     return Ret::ok(0);
 }
 Ret sys_zero(Kernel&, const uint32_t*) { return Ret::ok(0); }  // getuid/geteuid/... = root, misc no-op successes
+Ret sys_madvise(Kernel& k, const uint32_t* a) {
+    // Diagnostic sample (CommCenter spun 294k madvise in run #306): who calls it, with what
+    // advice/length, from where. Behaviour unchanged (advisory success) until the caller is known.
+    static std::mutex mu;
+    static std::unordered_map<uint64_t, uint64_t> counts;
+    uint64_t key = ((uint64_t)(uint32_t)k.task().pid << 32) | a[2];
+    uint64_t n;
+    { std::lock_guard<std::mutex> g(mu); n = ++counts[key]; }
+    if (n == 1 || n == 1000 || n == 10000 || n == 100000)
+        fprintf(stderr, "[madvise] pid %d %s n=%llu addr=0x%x len=0x%x advice=%u lr=0x%llx mapped=%d\n",
+                k.task().pid, k.task().exe.c_str(), (unsigned long long)n, a[0], a[1], a[2],
+                (unsigned long long)k.thread().sys_lr64, k.mem().is_mapped(a[0]) ? 1 : 0);
+    return Ret::ok(0);
+}
 Ret sys_gettimeofday(Kernel& k, const uint32_t* a) {
     struct timeval tv;
     gettimeofday(&tv, nullptr);
@@ -491,7 +505,7 @@ void register_bsd_misc(SyscallTable& t) {
     t.bsd[65] = sys_zero;   // msync
     t.bsd[73] = sys_munmap;
     t.bsd[74] = sys_mprotect;
-    t.bsd[75] = sys_zero;   // madvise
+    t.bsd[75] = sys_madvise;
     t.bsd[142] = sys_gethostuuid;
     t.bsd[116] = sys_gettimeofday;
     t.bsd[169] = sys_csops;
