@@ -1018,6 +1018,12 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                         } else err = ENOENT;
                     }
                 }
+                nd_ring_log(k.task(), "wlchg t%llu sub=%d fd=%d wlh=0x%llx id=0x%llx fl=0x%x ffl=0x%x stale=%d err=%d wake=%d cancel=%d cur=0x%llx ext1=0x%llx ext2=0x%llx",
+                            (unsigned long long)k.thread().tid, (int)submit, kqfd,
+                            (unsigned long long)wlh_id, (unsigned long long)c.ident, c.flags, c.fflags,
+                            (int)stale, err, (int)wake_wl, (int)cancel_wl,
+                            (unsigned long long)cur_state, (unsigned long long)c.ext1,
+                            (unsigned long long)c.ext2);
                 if (cancel_wl && wlh_id) wq_cancel_workloop_events(k, k.task(), wlh_id);
                 if (wake_wl) wake_one(kqfd);
             }

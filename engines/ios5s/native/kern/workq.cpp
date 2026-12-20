@@ -232,8 +232,17 @@ bool enter_kevents(Kernel& k, Task& t, cpu::Cpu& c, const Thread& th, uint32_t e
         // libdispatch checks dq_state atomically and leaves cleanly if idle.
         ready.push_back(ev);
     }
-    nd_ring_log(t, "entret t%llu wlh=0x%llx nready=%zu reuse=%d",
-                (unsigned long long)th.tid, (unsigned long long)wlh_id, ready.size(), (int)reuse);
+    {
+        uint64_t dqs = 0;
+        if (wlh_id >= 0x100400000ull && wlh_id < 0x180000000ull)
+            t.mem->read((uint32_t)(wlh_id + 0x38), &dqs, 8);
+        nd_ring_log(t, "entret t%llu wlh=0x%llx nready=%zu reuse=%d f0=%d id0=0x%llx ud0=0x%llx dqs=0x%llx",
+                    (unsigned long long)th.tid, (unsigned long long)wlh_id, ready.size(), (int)reuse,
+                    ready.empty() ? 0 : (int)ready[0].filter,
+                    (unsigned long long)(ready.empty() ? 0 : ready[0].ident),
+                    (unsigned long long)(ready.empty() ? 0 : ready[0].udata),
+                    (unsigned long long)dqs);
+    }
     if (ready.empty()) return false;
 
     uint32_t kev_bytes = (uint32_t)(ready.size() * 72);
@@ -438,6 +447,11 @@ Ret sys_workq_kernreturn(Kernel& k, const uint32_t* a) {
             uint64_t dq_addr = 0, dq_val = 0;
             if (a[1] && (int)a[2] > 0 && k.mem().read(a[1] + 48, &dq_addr, 8) && dq_addr)
                 k.mem().read((uint32_t)dq_addr, &dq_val, 8);
+            if (!dq_addr && nd_it != g_thr_wlh.end() && nd_it->second >= 0x100400000ull &&
+                nd_it->second < 0x180000000ull) {
+                dq_addr = nd_it->second + 0x38;
+                k.mem().read((uint32_t)dq_addr, &dq_val, 8);
+            }
             nd_ring_log(t, "ret t%llu op=0x%x cur_wlh=0x%llx ch=0x%x nch=%u dq=0x%llx@0x%llx",
                         (unsigned long long)me.tid, a[0],
                         (unsigned long long)(nd_it != g_thr_wlh.end() ? nd_it->second : 0),
