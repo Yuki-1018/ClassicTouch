@@ -850,7 +850,10 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                         it->second->deleted = true;
                         it->second->cv.notify_all();
                         g_wl_sync.erase(it);
-                    } else {
+                    } else if (!(c.fflags & kNOTE_WL_END_OWNERSHIP)) {
+                        // Unregistered SYNC_WAKE delete: libdispatch creates a
+                        // pre-woken knote on ENOENT. END_OWNERSHIP cleanup
+                        // (fflags 0x28) must return 0 or libdispatch brks.
                         err = ENOENT;
                     }
                 } else if (stale && !(c.fflags & kNOTE_WL_END_OWNERSHIP) &&
@@ -884,6 +887,11 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                     std::unique_lock<std::mutex> slk(g_wl_sync_mu);
                     auto it = g_wl_sync.find(key);
                     if (it != g_wl_sync.end() && it->second->woken) {
+                        // Consume the wakeup: leaving woken latched lets a
+                        // later SYNC_WAIT for this ident return immediately
+                        // while another thread owns the workloop.
+                        it->second->woken = false;
+                        if (it->second->waiting == 0) g_wl_sync.erase(it);
                     } else {
                         uint64_t cur = cur_state;
                         bool moved = stale || stale_now(cur);
@@ -915,6 +923,13 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                                 }
                             }
                             kn->waiting--;
+                            if (!err && kn->woken) {
+                                kn->woken = false;
+                                if (kn->waiting == 0) {
+                                    auto eit = g_wl_sync.find(key);
+                                    if (eit != g_wl_sync.end() && eit->second == kn) g_wl_sync.erase(eit);
+                                }
+                            }
                             if (err == ESTALE && kn->waiting == 0 && !kn->woken) {
                                 auto eit = g_wl_sync.find(key);
                                 if (eit != g_wl_sync.end() && eit->second == kn) g_wl_sync.erase(eit);

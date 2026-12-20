@@ -1779,9 +1779,32 @@ try:
   if "[topcpu]" in _l:
    _tc.append(_l.strip()[:170])
    if _i+1<len(lines) and "[frames64]" in lines[_i+1]: _tc.append(lines[_i+1].strip()[:170])
- fields.append(("topcpu"," | ".join(_tc)[:1600] or "none"))
+ fields.append(("topcpu"," | ".join(_tc)[:1200] or "none"))
 except Exception:
  fields.append(("topcpu","err"))
+try:
+ _blk={}; _cur=None; _pid={}
+ for _l in lines:
+  if _l.startswith("[dump] pid"):
+   _cur=next((k for k in ("backboardd","mobileassetd","SpringBoard") if k in _l and k not in _blk),None)
+   if _cur:
+    _blk[_cur]=[_l.strip()[:130]]
+    _m=re.search(r"pid (\d+)",_l); _pid[_cur]=_m.group(1) if _m else ""
+  elif _cur and (_l.startswith("[dump]") or _l.startswith("[frames64]") or "[wqstate]" in _l or "[kqstate]" in _l):
+   if _cur=="SpringBoard" and "workq_kernreturn 368" in _l: continue
+   _blk[_cur].append(_l.strip()[:130])
+ for _k in ("backboardd","mobileassetd","SpringBoard"):
+  for _l in lines:
+   if _k in _l and ("[wqstate]" in _l or "[kqstate]" in _l) and _l.strip()[:130] not in _blk.get(_k,[]):
+    _blk.setdefault(_k,[]).append(_l.strip()[:130])
+ def _ordblk(_b):
+  return _b[:1]+[_x for _x in _b[1:] if "[wqstate]" in _x or "[kqstate]" in _x]+[_x for _x in _b[1:] if "[wqstate]" not in _x and "[kqstate]" not in _x]
+ _ma=_ordblk(_blk.get("mobileassetd",[]))+[_l.strip()[:130] for _l in lines if _pid.get("mobileassetd") and ("[stderr "+_pid["mobileassetd"]+"]") in _l][-5:]
+ fields.append(("bbdump"," | ".join(_ordblk(_blk.get("backboardd",[])))[:1000] or "none"))
+ fields.append(("madump"," | ".join(_ma)[:700] or "none"))
+ fields.append(("sbdump"," | ".join(_ordblk(_blk.get("SpringBoard",[])))[:900] or "none"))
+except Exception:
+ fields.append(("bbdump","err")); fields.append(("madump","err")); fields.append(("sbdump","err"))
 try:
  _rc=[]; _own=""
  for _i,_l in enumerate(lines):
@@ -1789,9 +1812,9 @@ try:
   elif "[dump]" in _l and " running pc~" in _l:
    _rc.append(_own+" "+_l.strip()[:130])
    if _i+1<len(lines) and "[frames64]" in lines[_i+1]: _rc.append(lines[_i+1].strip()[:130])
- fields.append(("runctx"," | ".join(_rc)[:1200] or "none"))
+ fields.append(("runthr"," | ".join(_rc)[:1200] or "none"))
 except Exception:
- fields.append(("runctx","err"))
+ fields.append(("runthr","err"))
 try:
  import glob as _gl4
  _w=[]; _ec=0; _cnt=[]; _filt="none"
@@ -1938,7 +1961,7 @@ try:
  fields.append(("gfxctx","frames=%s vsync=%s swapn=%d bbmsg=%s "%(_fm.group(1) if _fm else "?",",".join(_vs[-3:]) or "none",_swn,",".join("%s:%d"%kv for kv in _bb.most_common(3)) or "none")+(" | ".join(_comp[-2:]) or "nocompose")+" || "+(" | ".join(_sbe[-2:]) or "nosberr")))
 except Exception:
  fields.append(("gfxctx","err"))
-_pri=["first_frame","csstore","csapps","sb_term","nonblack","asctx","wqstate","stall","topcpu","runctx","host_exit","pngs","gfxn","setup","activation","bootlog_lines","gfxctx","swap","dumpkey","caerr","pngmini","msctx","surfctx","faultctx","figfile","unimplctx","sbctx","daemons"]
+_pri=["first_frame","csstore","csapps","sb_term","nonblack","stall","topcpu","bbdump","madump","sbdump","runctx","runthr","asctx","wqstate","host_exit","pngs","gfxn","setup","activation","bootlog_lines","gfxctx","swap","dumpkey","caerr","pngmini","msctx","surfctx","faultctx","figfile","unimplctx","sbctx","daemons"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("topdup","fails","iokit123","unimpl","mg","svcopen_u","sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]
