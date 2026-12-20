@@ -517,7 +517,16 @@ struct CoreSurfaceClient : UserClient {
                     *stOutSize = total;
                     return kIOReturnSuccess;
                 }
-                case 11: sel = 13; break;
+                case 11: {  // RemoveValue {u32 id,u32 pad,char utf8_key[]} (empty = all)
+                    if (stInSize < 9) return (int)0xe00002c2;
+                    std::string key((const char*)in + 8, strnlen((const char*)in + 8, stInSize - 8));
+                    std::lock_guard<std::mutex> lk(g->mu);
+                    auto s = g->find(get32(in));
+                    if (!s) return (int)0xe00002f0;
+                    if (key.empty()) s->values.clear(); else s->values.erase(key);
+                    s->valuesSeed++; g->writeState(*s);
+                    return kIOReturnSuccess;
+                }
                 case 12: sel = 7; break;
                 case 14: sel = 17; break;
                 case 15: sel = 18; break;

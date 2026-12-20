@@ -448,13 +448,20 @@ static Ret sys_sigaltstack(Kernel& k, const uint32_t* a) {
 
 // mincore(addr, len, vec): one byte per page, 1 = resident (every mapped page is).
 static Ret sys_mincore(Kernel& k, const uint32_t* a) {
-    if (a[0] & mem::kPageMask) return Ret::fail(EINVAL);
-    uint64_t end64 = (uint64_t)a[0] + a[1];
+    // Darwin mincore truncates addr to the page boundary (libsqlite3 FTS3
+    // calls mincore(unaligned, 8, &byte); EINVAL there is a BRK #1 fault).
+    // arm64 guest page is 16K: one vec byte per guest page, else a range
+    // crossing a 4K boundary overruns the caller 1-byte vec.
+    uint32_t pg = k.mem().is64 ? 0x4000u : mem::kPageSize;
+    uint64_t start64 = (uint64_t)a[0] & ~(uint64_t)(pg - 1);
+    uint64_t end64 = ((uint64_t)a[0] + a[1] + pg - 1) & ~(uint64_t)(pg - 1);
     if (end64 > 0x100000000ull) return Ret::fail(ENOMEM);
-    uint32_t start = a[0], end = (uint32_t)((end64 + mem::kPageMask) & ~mem::kPageMask);
     std::vector<uint8_t> v;
-    for (uint32_t p = start; p != end; p += mem::kPageSize) {
-        if (!k.mem().is_mapped(p)) return Ret::fail(ENOMEM);
+    for (uint64_t p = start64; p < end64; p += pg) {
+        bool mapped = false;
+        for (uint32_t q = 0; q < pg; q += mem::kPageSize)
+            if (k.mem().is_mapped((uint32_t)(p + q))) { mapped = true; break; }
+        if (!mapped) return Ret::fail(ENOMEM);
         v.push_back(1);
     }
     if (!v.empty() && !k.mem().write(a[2], v.data(), (uint32_t)v.size())) return Ret::fail(EFAULT);

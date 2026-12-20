@@ -1812,7 +1812,7 @@ try:
 except Exception as _e:
  fields.append(("daemons","err"))
 try:
- _ord=("SpringBoard","accountsd","backboardd","mediaserverd","installd","containermanagerd","notifyd","lsd")
+ _ord=("assertiond","SpringBoard","containermanagerd","accountsd","backboardd","mediaserverd","installd","notifyd","lsd")
  _blocks={}; _cur=None
  for _l in lines:
   if _l.startswith("[dump] pid"):
@@ -1821,7 +1821,7 @@ try:
    elif _cur: _cur=None
   elif _cur and (_l.startswith("[dump]") or _l.startswith("[frames64]")):
    if _cur in ("SpringBoard","backboardd") and "rcv pset" in _l: continue
-   _cap=24 if _cur=="SpringBoard" else 12 if _cur in ("backboardd","accountsd","mediaserverd") else 3
+   _cap=16 if _cur=="SpringBoard" else 12 if _cur in ("assertiond","containermanagerd") else 8 if _cur in ("backboardd","accountsd","mediaserverd") else 3
    if len(_blocks[_cur])<_cap: _blocks[_cur].append(_l.strip()[:150])
  _dk=[_x for k in _ord for _x in _blocks.get(k,[])]
  fields.append(("dumpkey"," | ".join(_dk)[:1900] or "none"))
@@ -1862,6 +1862,14 @@ try:
 except Exception:
  fields.append(("wqstate","err"))
 try:
+ _as=[_l.strip()[:160] for _l in lines if "assertiond" in _l or "AssertionServices" in _l or "BKSProcessAssertion" in _l]
+ _u165=sum(1 for _l in lines if "UNIMPLEMENTED" in _l and " 165" in _l)
+ _rmv=sum(1 for _l in lines if "RemoveValue" in _l)
+ _cm=[_l.strip()[:160] for _l in lines if "[kqstate]" in _l and "containermanagerd" in _l]
+ fields.append(("asctx","assertn=%d unimpl165=%d rmv=%d cmgrkq=%s "%(len(_as),_u165,_rmv,";".join(_cm[-2:]) or "none")+(" | ".join(_as[-4:]) or "none")))
+except Exception:
+ fields.append(("asctx","err"))
+try:
  # Downscaled frame as base64 in the annotation: artifacts need auth, this does not.
  import subprocess as _sp, base64 as _b64
  _pm="none"
@@ -1875,7 +1883,7 @@ try:
     if _tp in (b"IHDR",b"PLTE",b"tRNS",b"IDAT",b"IEND"): _o+=_d[_p:_p+12+_ln]
     _p+=12+_ln
    _e=_b64.b64encode(_o).decode()
-   if len(_e)<=1600: _pm=_e; break
+   if len(_e)<=900: _pm=_e; break
    _pm="big"+str(len(_e))
  fields.append(("pngmini",_pm))
 except Exception as _e:
@@ -1899,7 +1907,7 @@ try:
  fields.append(("gfxctx","frames=%s vsync=%s swapn=%d bbmsg=%s "%(_fm.group(1) if _fm else "?",",".join(_vs[-3:]) or "none",_swn,",".join("%s:%d"%kv for kv in _bb.most_common(3)) or "none")+(" | ".join(_comp[-2:]) or "nocompose")+" || "+(" | ".join(_sbe[-2:]) or "nosberr")))
 except Exception:
  fields.append(("gfxctx","err"))
-_pri=["first_frame","csstore","csapps","sb_term","nonblack","pngmini","wqstate","stall","host_exit","pngs","gfxn","setup","activation","bootlog_lines","gfxctx","dumpkey","msctx","surfctx","faultctx","figfile","unimplctx","sbctx","daemons","swap"]
+_pri=["first_frame","csstore","csapps","sb_term","nonblack","asctx","wqstate","stall","host_exit","pngs","gfxn","setup","activation","bootlog_lines","gfxctx","dumpkey","pngmini","msctx","surfctx","faultctx","figfile","unimplctx","sbctx","daemons","swap"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("topdup","fails","iokit123","unimpl","mg","svcopen_u","sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]
