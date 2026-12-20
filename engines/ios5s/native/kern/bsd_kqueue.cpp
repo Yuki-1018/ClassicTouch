@@ -31,6 +31,7 @@
 namespace kern {
 void wq_enqueue_workloop_kevents(Kernel& k, Task& t, uint64_t wlh_id, std::vector<Task::WqKevEvent> batch);
 void wq_cancel_workloop_events(Kernel& k, Task& t, uint64_t wlh_id);
+void wq_cancel_workloop_events_locked(Task& t, uint64_t wlh_id);
 void wq_cancel_kevent(Kernel& k, Task& t, uint64_t wlh_id, int16_t filter, uint64_t ident, uint64_t udata, bool match_udata);
 void wq_cancel_kevent_locked(Task& t, uint64_t wlh_id, int16_t filter, uint64_t ident, uint64_t udata, bool match_udata, bool any_wlh);
 // notifyd last-32 workloop/knote ring (run #282: en=0 orphan, [kq-enable] cap hid the final step)
@@ -964,11 +965,23 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                 }
             } else if (!err) {
                 bool wake_wl = false, cancel_wl = false;
+                // Serialize the whole thread-request decision under ipc.mu -> g_mu
+                // (the established lock order; wq_kq_loop and on_enqueue take the
+                // same order). The debounce check above read dq_state unlocked:
+                // a leaving servicer could decide EV_DELETE is not stale, then a
+                // concurrent registration (wake=1) landed, then the delete erased
+                // that fresh request and cancelled its batch -- orphaning an
+                // ENQUEUED unowned workloop (notifyd en=0, runs #297/#298).
+                // Re-read dq_state and recompute stale inside the lock so
+                // register / delete / pick / cancel are atomic w.r.t. each other.
+                std::lock_guard<std::mutex> ilk(k.ipc.mu);
+                std::lock_guard<std::mutex> g(g_mu);
+                if (c.ext1 != 0 && k.mem().read((uint32_t)c.ext1, &cur_state, 8))
+                    stale = c.ext2 != 0 && (cur_state & c.ext2) != (c.ext3 & c.ext2);
                 if (stale) {
                     if ((c.flags & EV_DELETE) && (cur_state & 1ull) &&
                         ((uint32_t)cur_state & ~3u) == 0) {
                         // Leaving workloop saw stale state AND work is still enqueued (DQ_ENQUEUED, any role) with no lock owner: re-arm.
-                        std::lock_guard<std::mutex> g(g_mu);
                         auto kit = g_kqs.find(kqfd);
                         if (kit != g_kqs.end()) {
                             auto& v = kit->second.soft;
@@ -991,7 +1004,6 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                     // (EV_DISPATCH mach knote stuck en=0, servicers=0).
                     if (!(c.fflags & kNOTE_WL_IGNORE_ESTALE)) err = ESTALE;
                 } else {
-                    std::lock_guard<std::mutex> g(g_mu);
                     auto kit = g_kqs.find(kqfd);
                     if (kit == g_kqs.end()) return -1;
                     auto& v = kit->second.soft;
@@ -1024,7 +1036,7 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                             (int)stale, err, (int)wake_wl, (int)cancel_wl,
                             (unsigned long long)cur_state, (unsigned long long)c.ext1,
                             (unsigned long long)c.ext2);
-                if (cancel_wl && wlh_id) wq_cancel_workloop_events(k, k.task(), wlh_id);
+                if (cancel_wl && wlh_id) wq_cancel_workloop_events_locked(k.task(), wlh_id);
                 if (wake_wl) wake_one(kqfd);
             }
             if ((c.fflags & kNOTE_WL_SYNC_WAIT) && !(c.flags & EV_DELETE)) {
@@ -1269,7 +1281,7 @@ void wq_kq_loop(Kernel* k, Task* t, int wq_kqfd, int w) {
                         if (kn.filter != kEVFILT_WORKLOOP || !(kn.fflags & kNOTE_WL_THREAD_REQUEST)) continue;
                         uint64_t dqs = 0;
                         if (kn.ident < 0x100400000ull || kn.ident >= 0x180000000ull ||
-                            !t->mem->read((uint32_t)(kn.ident + 0x38), &dqs, 8) ||
+                            !t->mem || !t->mem->read((uint32_t)(kn.ident + 0x38), &dqs, 8) ||
                             !(dqs & 1ull) || ((uint32_t)dqs & ~3u) != 0) continue;
                         kn.pending = true;
                         kn.pend_fflags = kn.fflags;
@@ -1765,7 +1777,7 @@ void kq_log_dispatch_disabled(Task& t, uint64_t wlh_id) {
     // libdispatch (which would drop the merged message).
     uint64_t dqs = 0;
     if (wlh_id < 0x100400000ull || wlh_id >= 0x180000000ull ||
-        !t.mem->read((uint32_t)(wlh_id + 0x38), &dqs, 8) ||
+        !t.mem || !t.mem->read((uint32_t)(wlh_id + 0x38), &dqs, 8) ||
         !(dqs & 1ull) || ((uint32_t)dqs & ~3u) != 0) return;
     auto& v = kit->second.soft;
     auto it = std::find_if(v.begin(), v.end(), [&](const SoftKnote& n) {

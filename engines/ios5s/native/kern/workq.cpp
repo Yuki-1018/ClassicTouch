@@ -586,9 +586,8 @@ void wq_cancel_kevent(Kernel& k, Task& t, uint64_t wlh_id, int16_t filter, uint6
     wq_cancel_kevent_locked(t, wlh_id, filter, ident, udata, match_udata, false);
 }
 
-void wq_cancel_workloop_events(Kernel& k, Task& t, uint64_t wlh_id) {
+void wq_cancel_workloop_events_locked(Task& t, uint64_t wlh_id) {
     if (!wlh_id) return;
-    std::lock_guard<std::mutex> lk(k.ipc.mu);
     auto it = g_wq_batches.find(&t);
     if (it == g_wq_batches.end()) return;
     auto& bq = it->second;
@@ -601,6 +600,11 @@ void wq_cancel_workloop_events(Kernel& k, Task& t, uint64_t wlh_id) {
         }
         ++bi;
     }
+}
+
+void wq_cancel_workloop_events(Kernel& k, Task& t, uint64_t wlh_id) {
+    std::lock_guard<std::mutex> lk(k.ipc.mu);
+    wq_cancel_workloop_events_locked(t, wlh_id);
 }
 
 // A ready batch must always have a servicer: wake an idle thread, or spawn one when none
