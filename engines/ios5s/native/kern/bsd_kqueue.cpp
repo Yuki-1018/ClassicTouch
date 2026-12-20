@@ -825,6 +825,7 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
             int32_t err = 0;
             // XNU EVFILT_WORKLOOP debounce check: ext[1]=addr, ext[2]=mask, ext[3]=expected value.
             bool stale = false;
+            bool wl_sync_woken = false;
             uint64_t cur_state = 0;
             if (c.ext1 != 0) {
                 if (!k.mem().read((uint32_t)c.ext1, &cur_state, 8)) {
@@ -887,6 +888,7 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                     std::unique_lock<std::mutex> slk(g_wl_sync_mu);
                     auto it = g_wl_sync.find(key);
                     if (it != g_wl_sync.end() && it->second->woken) {
+                        wl_sync_woken = true;
                         // Consume the wakeup: leaving woken latched lets a
                         // later SYNC_WAIT for this ident return immediately
                         // while another thread owns the workloop.
@@ -896,6 +898,7 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                         uint64_t cur = cur_state;
                         bool moved = stale || stale_now(cur);
                         if (moved && !(c.fflags & kNOTE_WL_IGNORE_ESTALE)) {
+                            stale = true;
                             cur_state = cur;
                             err = ESTALE;
                         } else {
@@ -909,6 +912,7 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                                 uint64_t fresh = 0;
                                 if (!kn->woken && !kn->deleted &&
                                     !(c.fflags & kNOTE_WL_IGNORE_ESTALE) && stale_now(fresh)) {
+                                    stale = true;
                                     cur_state = fresh;
                                     err = ESTALE;
                                     break;
@@ -924,6 +928,7 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                             }
                             kn->waiting--;
                             if (!err && kn->woken) {
+                                wl_sync_woken = true;
                                 kn->woken = false;
                                 if (kn->waiting == 0) {
                                     auto eit = g_wl_sync.find(key);
@@ -993,6 +998,25 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                 }
                 if (cancel_wl && wlh_id) wq_cancel_workloop_events(k, k.task(), wlh_id);
                 if (wake_wl) wake_one(kqfd);
+            }
+            if ((c.fflags & kNOTE_WL_SYNC_WAIT) && !(c.flags & EV_DELETE)) {
+                // Diagnostic: a thread spinning in SYNC_WAIT (ESTALE/EINTR
+                // retry or immediate return) logs its exact inputs/result
+                // on calls 500-502, capped globally.
+                thread_local uint64_t tl_sync_cnt = 0;
+                uint64_t n = ++tl_sync_cnt;
+                if (n >= 500 && n <= 502) {
+                    static std::atomic<int> wlspin_log{0};
+                    if (wlspin_log.fetch_add(1) < 16) {
+                        uint64_t cur = cur_state;
+                        if (c.ext1) k.mem().read((uint32_t)c.ext1, &cur, 8);
+                        fprintf(stderr, "[wlsync-spin] pid %d %s t%llu wlh=0x%llx ident=0x%llx fl=0x%x ffl=0x%x ext1=0x%llx ext2=0x%llx ext3=0x%llx cur=0x%llx stale=%d woken=%d err=%d\n",
+                                k.task().pid, k.task().exe.c_str(), (unsigned long long)k.thread().tid,
+                                (unsigned long long)wlh_id, (unsigned long long)c.ident, c.flags, c.fflags,
+                                (unsigned long long)c.ext1, (unsigned long long)c.ext2, (unsigned long long)c.ext3,
+                                (unsigned long long)cur, (int)stale, (int)wl_sync_woken, err);
+                    }
+                }
             }
             if ((err || (c.flags & EV_RECEIPT)) && (!err_events || err)) {
                 GKevent ev = make_err(c, err);

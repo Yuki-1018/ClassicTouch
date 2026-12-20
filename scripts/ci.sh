@@ -1777,6 +1777,7 @@ def _short(_l):
  # basename the exe path after "pid N" / in topcpu so kqstate port/headid/sender fit
  _l=re.sub(r"(pid \d+ )/[\w./-]+/([\w.-]+)",r"\1\2",_l.strip())
  _l=re.sub(r"(pid=\d+ )/[\w./-]+/([\w.-]+)",r"\1\2",_l)
+ _l=re.sub(r"(rcv pset\(\d+\):(?:\s+\S+\s+q=\d+){1,3}).*",r"\1 ...",_l)
  return _l[:240]
 try:
  _tc=[]
@@ -1796,7 +1797,8 @@ try:
  _blk={}; _cur=None; _pid={}; _skipfr=False
  for _l in lines:
   if _l.startswith("[dump] pid"):
-   _cur=next((k for k in ("backboardd","mobileassetd","SpringBoard") if k in _l and k not in _blk),None)
+   # mediaserverd/notifyd: keep the LATEST incarnation, others first
+   _cur=next((k for k in ("backboardd","mobileassetd","SpringBoard","notifyd","mediaserverd") if k in _l and (k in ("notifyd","mediaserverd") or k not in _blk)),None)
    _skipfr=False
    if _cur:
     _blk[_cur]=[_short(_l)]
@@ -1806,18 +1808,53 @@ try:
    if _skipfr and _l.startswith("[frames64]"): _skipfr=False; continue
    _skipfr=False
    _blk[_cur].append(_short(_l))
- for _k in ("backboardd","mobileassetd","SpringBoard"):
+ for _k in ("backboardd","mobileassetd","SpringBoard","notifyd","mediaserverd"):
   for _l in lines:
-   if _k in _l and ("[wqstate]" in _l or "[kqstate]" in _l) and _short(_l) not in _blk.get(_k,[]):
+   if _k in _l and ("[wqstate]" in _l or "[kqstate]" in _l) and (not _pid.get(_k) or ("pid "+_pid[_k]+" ") in _l) and _short(_l) not in _blk.get(_k,[]):
     _blk.setdefault(_k,[]).append(_short(_l))
  def _ordblk(_b):
-  return _b[:1]+[_x for _x in _b[1:] if "[wqstate]" in _x or "[kqstate]" in _x]+[_x for _x in _b[1:] if "[wqstate]" not in _x and "[kqstate]" not in _x]
+  # head, wq/kq state, then servicer (stids=) threads + their frames, then rest
+  _st=set()
+  for _x in _b:
+   _m=re.search(r"stids=([^ ]+)",_x)
+   if _m: _st.update(re.findall(r"t(\d+):",_m.group(1)))
+  _head=_b[:1]+[_x for _x in _b[1:] if "[wqstate]" in _x or "[kqstate]" in _x]
+  _rest=[_x for _x in _b[1:] if "[wqstate]" not in _x and "[kqstate]" not in _x]
+  _svc=[]; _oth=[]; _take=False
+  for _x in _rest:
+   _m=re.search(r"\[dump\]\s+t(\d+)\b",_x)
+   if _m: _take=_m.group(1) in _st
+   (_svc if _take else _oth).append(_x)
+   if "[frames64]" in _x: _take=False
+  return _head+_svc+_oth
  _ma=_ordblk(_blk.get("mobileassetd",[]))+[_l.strip()[:200] for _l in lines if _pid.get("mobileassetd") and ("[stderr "+_pid["mobileassetd"]+"]") in _l][-5:]
  fields.append(("bbdump"," | ".join(_ordblk(_blk.get("backboardd",[])))[:2800] or "none"))
  fields.append(("madump"," | ".join(_ma)[:1200] or "none"))
  fields.append(("sbdump"," | ".join(_ordblk(_blk.get("SpringBoard",[])))[:2800] or "none"))
+ fields.append(("ntdump"," | ".join(_ordblk(_blk.get("notifyd",[])))[:1200] or "none"))
+ _ms=_ordblk(_blk.get("mediaserverd",[]))
+ _ms+=[_l.strip()[:200] for _l in lines if "[proc] pid 117" in _l or "[xpc-spin]" in _l][-6:]
+ fields.append(("msdump"," | ".join(_ms)[:2000] or "none"))
 except Exception:
- fields.append(("bbdump","err")); fields.append(("madump","err")); fields.append(("sbdump","err"))
+ fields.append(("bbdump","err")); fields.append(("madump","err")); fields.append(("sbdump","err")); fields.append(("ntdump","err")); fields.append(("msdump","err"))
+try:
+ _wl=[_short(_l) for _l in lines if "[wlsync-spin]" in _l]
+ fields.append(("wlspin"," | ".join(_wl)[:1000] or "none"))
+except Exception:
+ fields.append(("wlspin","err"))
+try:
+ _pm={}
+ for _l in lines:
+  _m=re.search(r"\[dump\] pid (\d+) (\S+)",_l) or re.search(r"\[proc\] pid (\d+) \((\S+)\)",_l)
+  if _m: _pm[_m.group(1)]=_m.group(2).rstrip("/").split("/")[-1]
+ _snd=[]
+ for _l in lines:
+  if "[kqstate]" in _l:
+   _q=re.search(r"\bq=(\d+)",_l); _s=re.search(r"sender=(\d+)",_l)
+   if _q and int(_q.group(1))>0 and _s and _s.group(1) not in _snd: _snd.append(_s.group(1))
+ fields.append(("pidmap",",".join("%s=%s"%(s,_pm.get(s,"?")) for s in _snd)[:400] or "none"))
+except Exception:
+ fields.append(("pidmap","err"))
 try:
  _rc=[]; _own=""
  for _i,_l in enumerate(lines):
@@ -1974,7 +2011,7 @@ try:
  fields.append(("gfxctx","frames=%s vsync=%s swapn=%d bbmsg=%s "%(_fm.group(1) if _fm else "?",",".join(_vs[-3:]) or "none",_swn,",".join("%s:%d"%kv for kv in _bb.most_common(3)) or "none")+(" | ".join(_comp[-2:]) or "nocompose")+" || "+(" | ".join(_sbe[-2:]) or "nosberr")))
 except Exception:
  fields.append(("gfxctx","err"))
-_pri=["first_frame","csstore","csapps","sb_term","nonblack","stall","topcpu","taskcpu","bbdump","madump","sbdump","runctx","runthr","asctx","wqstate","host_exit","pngs","gfxn","setup","activation","bootlog_lines","gfxctx","swap","dumpkey","caerr","pngmini","msctx","surfctx","faultctx","figfile","unimplctx","sbctx","daemons"]
+_pri=["first_frame","csstore","csapps","sb_term","nonblack","stall","topcpu","taskcpu","bbdump","sbdump","wlspin","pidmap","ntdump","msdump","runctx","runthr","asctx","wqstate","host_exit","pngs","gfxn","setup","activation","bootlog_lines","gfxctx","swap","dumpkey","caerr","pngmini","msctx","surfctx","faultctx","figfile","unimplctx","sbctx","daemons"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("topdup","fails","iokit123","unimpl","mg","svcopen_u","sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]

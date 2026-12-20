@@ -646,6 +646,42 @@ int32_t Ipc::send(Task& t, uint32_t addr, uint32_t option, uint32_t send_size, u
                     ds.c_str());
         }
     }
+    {   // Diagnostic: a thread hammering launchd (pid 1) with XPC lookups
+        // logs the printable strings of the payload once past 5000 sends,
+        // so the exact service name being looked up is visible.
+        int recv_pid = (m->dest.port && m->dest.port->receiver) ? m->dest.port->receiver->pid : -1;
+        if (recv_pid == 1) {
+            thread_local uint64_t tl_xpc_cnt = 0;
+            thread_local uint64_t tl_xpc_tid = 0;
+            uint64_t tid = Kernel::current() ? Kernel::current()->tid : 0;
+            if (tid != tl_xpc_tid) { tl_xpc_tid = tid; tl_xpc_cnt = 0; }
+            uint64_t n = ++tl_xpc_cnt;
+            if (n == 5001 || n % 500000 == 0) {
+                static std::atomic<int> xpcspin_log{0};
+                if (xpcspin_log.fetch_add(1) < 8) {
+                    std::string strs;
+                    auto scan = [&](const uint8_t* b, size_t len) {
+                        size_t lim = std::min<size_t>(len, 512), i = 0;
+                        while (i < lim) {
+                            if (b[i] >= 0x20 && b[i] < 0x7f) {
+                                size_t j = i;
+                                while (j < lim && b[j] >= 0x20 && b[j] < 0x7f) j++;
+                                if (j - i >= 4 && strs.size() < 300) {
+                                    if (!strs.empty()) strs += ",";
+                                    strs.append((const char*)b + i, j - i);
+                                }
+                                i = j;
+                            } else i++;
+                        }
+                    };
+                    scan(m->data.data(), m->data.size());
+                    for (auto& d : m->descs) if (d.type == 1 || d.type == 3) scan(d.ool.data(), d.ool.size());
+                    fprintf(stderr, "[xpc-spin] pid %d %s t%llu -> pid %d id=%d sz=%u strs=%s\n",
+                            t.pid, t.exe.c_str(), (unsigned long long)tid, recv_pid, m->id, send_size, strs.c_str());
+                }
+            }
+        }
+    }
     (void)option; (void)timeout;  // queues are unbounded: sends never block
     deliver(std::move(m));
     return KERN_SUCCESS;
