@@ -472,6 +472,12 @@ void register_bsd_misc(SyscallTable& t) {
     t.bsd[47] = [](Kernel& k, const uint32_t*) { return Ret::ok(k.task().gid); };    // getgid
     t.bsd[53] = sys_sigaltstack;
     t.bsd[78] = sys_mincore;
+    // iOS 12 libsystem calls mincore as 165 with (addr, len, 0, vec, vec_len)
+    // (run #266: 979x ENOSYS, addr/len/vec pattern); adapt to sys_mincore args.
+    t.bsd[165] = [](Kernel& k, const uint32_t* a) {
+        uint32_t b[3] = {a[0], a[1], a[3]};
+        return sys_mincore(k, b);
+    };
     t.bsd[203] = sys_zero;   // mlock
     t.bsd[204] = sys_zero;   // munlock
     t.bsd[324] = sys_zero;   // mlockall

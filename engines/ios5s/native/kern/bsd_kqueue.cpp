@@ -752,11 +752,12 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                     // EV_DISPATCH knote stays disabled forever and its port goes deaf
                     // (backboardd watchdog q=2698, notifyd q=35).
                     MachKnote* kn = (it != v.end()) ? &*it : nullptr;
+                    int kn_fd = kqfd;
                     if (!kn && !(c.flags & EV_ADD)) {
                         for (auto& [ofd, okq] : g_kqs) {
                             if (ofd == kqfd || okq.owner != &k.task()) continue;
                             for (auto& n : okq.mach)
-                                if (n.name == c.ident && (!udata_spec || n.udata == c.udata)) { kn = &n; break; }
+                                if (n.name == c.ident && (!udata_spec || n.udata == c.udata)) { kn = &n; kn_fd = ofd; break; }
                             if (kn) break;
                         }
                         if (kn) {
@@ -789,7 +790,12 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                             kn->flags = c.flags & (EV_ONESHOT | EV_CLEAR | EV_DISPATCH | 0x0100u);
                         }
                         if (c.flags & EV_DISABLE) kn->enabled = false;
-                        if (c.flags & (EV_ENABLE | EV_ADD)) { kn->enabled = !(c.flags & EV_DISABLE); kn->in_flight = false; }
+                        if (c.flags & (EV_ENABLE | EV_ADD)) {
+                            kn->enabled = !(c.flags & EV_DISABLE); kn->in_flight = false;
+                            // Cross-kqueue enable must wake the knote's own kqueue,
+                            // else queued messages sit with en=1 and no servicer.
+                            if (kn->enabled && kn_fd != kqfd) trigger(kn_fd, kReadyIdent);
+                        }
                     }
                 }
             }
