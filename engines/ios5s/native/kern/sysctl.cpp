@@ -514,7 +514,9 @@ Node& build_tree() {
     lint(hw, 4, "byteorder", [] { return (int64_t)1234; });
     lint(hw, 5, "physmem", phys_bytes, F_RD | F_LOCKED | F_MASKED, "IU");
     lint(hw, 6, "usermem", user_bytes, F_RD | F_LOCKED | F_MASKED);
-    lint(hw, 7, "pagesize_compat", [] { return (int64_t)4096; }, F_RD | F_LOCKED | F_MASKED);
+    { Node& n = lint(hw, 7, "pagesize", [] { return (int64_t)4096; }, F_RD | F_LOCKED | F_MASKED);
+      n.get = [](Ctx& c, Out& o) { pack_i32(o, c.k.mem().is64 ? 16384 : 4096); return 0; }; }   // HW_PAGESIZE: libsystem_c getpagesize() reads mib {6,7}
+    lint(hw, 200, "pagesize_compat", [] { return (int64_t)4096; }, F_RD | F_LOCKED | F_MASKED);
     lint(hw, 13, "vectorunit", [] { return (int64_t)1; }, F_RD | F_LOCKED | F_MASKED);                  // NEON
     lint(hw, 14, "busfrequency_compat", [] { return (int64_t)100000000; }, F_RD | F_LOCKED | F_MASKED);
     lint(hw, 15, "cpufrequency_compat", cpu_hz, F_RD | F_LOCKED | F_MASKED);
@@ -551,8 +553,6 @@ Node& build_tree() {
     lint(hw, 106, "logicalcpu_max", [] { return (int64_t)profile::ncpu(); });
     lint(hw, 107, "physicalcpu_max", [] { return (int64_t)profile::ncpu(); });
     lint(hw, 108, "activecpu", [] { return (int64_t)profile::ncpu(); });
-    { Node& n = lquad(hw, 109, "pagesize", [] { return (int64_t)4096; }, true);
-      n.get = [](Ctx& c, Out& o) { pack_i64(o, c.k.mem().is64 ? 16384 : 4096); return 0; }; }
     lquad(hw, 110, "busfrequency", [] { return (int64_t)100000000; });
     lquad(hw, 111, "busfrequency_min", [] { return (int64_t)100000000; });
     lquad(hw, 112, "busfrequency_max", [] { return (int64_t)100000000; });
