@@ -1699,7 +1699,22 @@ void Kernel::on_svc(uint32_t imm) {
         stat_timer.t0 = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     }
     Thread& cur = thread();
-    cur.sys_count.fetch_add(1, std::memory_order_relaxed);
+    uint64_t sys_n = cur.sys_count.fetch_add(1, std::memory_order_relaxed) + 1;
+    { thread_local std::map<int, uint64_t> tl_sys_hist;
+      int hk = r12 ? r12 : (int32_t)c.reg(0);
+      tl_sys_hist[hk]++;
+      if (sys_n == 200001 || sys_n == 400001) {
+          static std::atomic<int> sys_spin_log{0};
+          if (sys_spin_log.fetch_add(1) < 16) {
+              std::vector<std::pair<uint64_t,int>> v;
+              for (auto& kv : tl_sys_hist) v.push_back({kv.second, kv.first});
+              std::sort(v.begin(), v.end(), [](auto& x, auto& y){ return x.first > y.first; });
+              fprintf(stderr, "[sys-spin] pid %d %s t%llu n=%llu top:", task().pid, task().exe.c_str(),
+                      (unsigned long long)cur.tid, (unsigned long long)sys_n);
+              for (size_t i = 0; i < v.size() && i < 6; i++) fprintf(stderr, " %d=%llu", v[i].second, (unsigned long long)v[i].first);
+              fprintf(stderr, "\n");
+          }
+      } }
 #ifndef IOS_USER_COOPERATIVE
     // R5b: one relaxed load; the thread applies its task's host QoS class here (kern/qos.h).
     if (__builtin_expect(cur.qos_epoch != qos::g_epoch.load(std::memory_order_relaxed), 0)) qos::check(cur);
