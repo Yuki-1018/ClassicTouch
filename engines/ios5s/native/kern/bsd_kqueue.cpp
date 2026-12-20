@@ -1258,7 +1258,24 @@ void wq_kq_loop(Kernel* k, Task* t, int wq_kqfd, int w) {
                     if (batch.size() >= 16) t->wq_kq_scan_off = (scan0 + ki + 1) % (nkn ? nkn : 1);
                 }
                 for (auto& kn : kq.soft) {
-                    if (!kn.enabled || !kn.pending || batch.size() >= 16) continue;
+                    if (!kn.enabled || batch.size() >= 16) continue;
+                    if (!kn.pending) {
+                        // EVFILT_WORKLOOP is level-triggered in XNU: the knote
+                        // stays ready while dq_state is ENQUEUED with no lock
+                        // owner. Our pending flag is edge-triggered, so a
+                        // consumed request whose servicer merged a mach message
+                        // and returned nch=0 (relying on this thread request)
+                        // orphaned the workloop (notifyd en=0, servicers=0).
+                        if (kn.filter != kEVFILT_WORKLOOP || !(kn.fflags & kNOTE_WL_THREAD_REQUEST)) continue;
+                        uint64_t dqs = 0;
+                        if (kn.ident < 0x100400000ull || kn.ident >= 0x180000000ull ||
+                            !t->mem->read((uint32_t)(kn.ident + 0x38), &dqs, 8) ||
+                            !(dqs & 1ull) || ((uint32_t)dqs & ~3u) != 0) continue;
+                        kn.pending = true;
+                        kn.pend_fflags = kn.fflags;
+                        nd_ring_log(*t, "wlready fd=%d wlh=0x%llx dqs=0x%llx", kqfd,
+                                    (unsigned long long)kn.ident, (unsigned long long)dqs);
+                    }
                     Task::WqKevEvent ev{};
                     ev.ident = kn.ident;
                     ev.filter = kn.filter;
