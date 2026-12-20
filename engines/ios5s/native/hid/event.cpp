@@ -49,7 +49,10 @@ constexpr Layout kV8{0x1c, 0x10, 0x18, 0x5c, 0x24, true, true};
 // with field 0xb001d == 0 and asserts ("shouldnt be hit testing an update subevent") otherwise.
 // At the iOS 8 size 0x5c that field reads past the event into stale queue bytes (nonzero), so
 // every tap crashed backboardd. Zero-filled here: a fresh touch is not an update subevent.
-constexpr Layout kV12{0x1c, 0x10, 0x18, 0x68, 0x24, true, true};
+// Keyboard is 0x20 too (IOKit _IOHIDEventCreateKeyboardEvent 0x1811404ac: size 0x20, type 3,
+// usagePage/usage/down at +0x10/+0x12/+0x14, byte +0x1c = 1). At 0x18 that byte read stale
+// queue bytes, so home/power wake events were malformed like the digitizer was.
+constexpr Layout kV12{0x1c, 0x10, 0x20, 0x68, 0x24, true, true};
 
 // iOS 5 (9A334 IOKit _IOHIDEventCreateWithData 0x34c92504): the iOS 4 header (0x18, count at +0x14, at least
 // 0x18 bytes), events at header + running offset with the iOS 6 depth byte but no trailing 8 bytes: base 0x18
@@ -197,6 +200,7 @@ std::vector<uint8_t> encodeKeyboard(uint64_t ts, uint16_t usagePage, uint16_t us
     put16(p + L.base + 0x0, usagePage);
     put16(p + L.base + 0x2, usage);
     put32(p + L.base + 0x4, down ? 1 : 0);
+    if (L.keyboard >= 0x20) p[L.base + 0xc] = 1;  // iOS 12 keyboard creator sets +0x1c = 1
     return out;
 }
 

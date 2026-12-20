@@ -1328,6 +1328,12 @@ void Registry::load_device_tree(const std::string& path) {
         // them makes IOMobileFramebuffer/backboardd treat a virtual/external
         // display as present and take StubClient paths (Gemini audit; run184
         // showed the other stubs are load-bearing, these two are not).
+        // Backlight driver service: CoreBrightness BLControl findBacklight and
+        // CoreLocation match IOPropertyMatch {backlight-control=true} (run35 boot.log
+        // get_matching_service -> 0; run337 UserEventAgent IOServiceAddInterestNotification
+        // for backlight service failed). DeviceTree has the backlight,lm3534 node; the
+        // driver publishes this property. Without it no brightness/display-state path.
+        add_stub("AppleARMBacklight")->set("backlight-control", Value::boolean(true));
         add_stub("ApplePearlSEPDriver");
         add_stub("ApplePPM");
         for (const char* t : {"IOModemSerialStream", "IORS232SerialStream"}) {
