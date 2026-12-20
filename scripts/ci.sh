@@ -2064,7 +2064,7 @@ try:
  for _l in reversed(lines):
   _fm=_re5.search(r"(\d+) frames \(",_l)
   if _fm: break
- _vs=[_l.strip()[:110] for _l in lines if "client armed" in _l or "[vsync] notify port" in _l or "[vsync] sel72" in _l]
+ _vs=[_l.strip()[:110] for _l in lines if "client armed" in _l or "[vsync] notify port" in _l or "[vsync] sel72" in _l or "chosen/chip-id" in _l]
  _swc=[int(_m.group(1)) for _l in lines for _m in [__import__("re").search(r"swapcount=(\d+)",_l)] if _m]
  _su=[_l.strip()[:150] for _l in lines if "[stderr" in _l and ("Setup[" in _l or "SpringBoard[" in _l)][-4:]
  fields.append(("gfxctx","frames=%s vsync=%s swaplog=%d swapcount>=%d bbmsg=%s "%(_fm.group(1) if _fm else "?",",".join(_vs[-4:]) or "none",_swn,max(_swc) if _swc else 0,",".join("%s:%d"%kv for kv in _bb.most_common(3)) or "none")+(" | ".join(_comp[-2:]) or "nocompose")+" || "+(" | ".join(_su) or "nosetuperr")))

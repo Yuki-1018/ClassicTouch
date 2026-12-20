@@ -1217,6 +1217,19 @@ void Registry::load_device_tree(const std::string& path) {
         // answered by the ios10plus typed fallback (OSNumber 0), a type
         // mismatch vs the DT data form MG parses. iBoot fills it like
         // display-scale; publish data u32 0 (portrait) when absent.
+        // iBoot fills chosen/chip-id from syscfg (zero in the decrypted DeviceTree.bin).
+        // libMobileGestalt ChipID comes from it, and QuartzCore _CADeviceUseVBL
+        // (12.5.7 cache 0x1853fa858) is true only for ChipID in the A7-A10 table
+        // {0x8960,0x7000,0x7001,0x8000,0x8003,0x8001,0x8002,0x8004,0x8010};
+        // with 0 CA took the timer path, never called EnableVSyncNotifications
+        // (sel72) and never composed past the boot logo (run #326 vsync=none).
+        if (uint32_t cid = profile::dev().chip_id) {
+            const Value* ci = c->props.get("chip-id");
+            if (!ci || (ci->str.size() >= 4 && !memcmp(ci->str.data(), "\0\0\0\0", 4))) {
+                c->set("chip-id", Value::d(std::string((const char*)&cid, 4)));
+                fprintf(stderr, "[iokit] chosen/chip-id filled=0x%x (was %s)\n", cid, ci ? "zero" : "absent");
+            }
+        }
         if (profile::ios10plus() && !c->props.get("display-rotation")) {
             uint32_t rot = 0;
             c->set("display-rotation", Value::d(std::string((const char*)&rot, 4)));
