@@ -985,16 +985,6 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                             wake_wl = true;
                         }
                     } else if (c.flags & EV_DELETE) {
-                        // ESTALE delete: drop pending state; cancel queued
-                        // batch only for THREAD_REQUEST (unconditional
-                        // cancel kills batches libdispatch still needs).
-                        std::lock_guard<std::mutex> g(g_mu);
-                        auto kit = g_kqs.find(kqfd);
-                        if (kit != g_kqs.end()) {
-                            auto& v = kit->second.soft;
-                            auto it = std::find_if(v.begin(), v.end(), [&](const SoftKnote& n) { return n.filter == c.filter && n.ident == c.ident; });
-                            if (it != v.end()) { it->pending = false; it->pend_fflags = 0; }
-                        }
                         if (c.fflags & kNOTE_WL_THREAD_REQUEST) cancel_wl = true;
                     }
                     if (!(c.fflags & kNOTE_WL_IGNORE_ESTALE)) err = ESTALE;
