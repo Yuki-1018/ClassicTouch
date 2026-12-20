@@ -310,7 +310,7 @@ PYEOF
         --root "$ROOT/build/diagnose-pkg/rootfs" \
         --devicetree "$ROOT/build/diagnose-pkg/DeviceTree.bin" \
         --overlay "$ROOT/build/diagnose/overlay" \
-        --headless --gl on --seconds "${DIAGNOSE_SECONDS:-720}" \
+        --headless --gl on --seconds "${DIAGNOSE_SECONDS:-480}" \
         --png-dir "$ROOT/build/diagnose/png" --png-every 30 \
         /sbin/launchd > build/diagnose/boot.log 2>&1
     echo "$?" > build/diagnose/exit.txt; echo "ios-user exit=$(cat build/diagnose/exit.txt)"
@@ -1844,7 +1844,7 @@ try:
 except Exception:
  fields.append(("bbdump","err")); fields.append(("madump","err")); fields.append(("sbdump","err")); fields.append(("sudump","err")); fields.append(("ntdump","err")); fields.append(("msdump","err"))
 try:
- _xs=[_l.strip()[:260] for _l in lines if "[mach-spin]" in _l or "[ulock-spin]" in _l or "[sys-spin]" in _l]+[_l.strip()[:260] for _l in lines if "[xpc-spin]" in _l or "[xpc-spin-rep]" in _l]
+ _xs=sorted([_l.strip()[:260] for _l in lines if "[mach-spin]" in _l or "[ulock-spin]" in _l or "[sys-spin]" in _l],key=lambda _l:0 if "SpringBoard" in _l else 1)+[_l.strip()[:260] for _l in lines if "[xpc-spin]" in _l or "[xpc-spin-rep]" in _l]
  fields.append(("xpcspin"," | ".join(_xs)[:1600] or "none"))
 except Exception:
  fields.append(("xpcspin","err"))
