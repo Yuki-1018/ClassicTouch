@@ -1866,7 +1866,8 @@ try:
  _u165=sum(1 for _l in lines if "UNIMPLEMENTED" in _l and " 165" in _l)
  _rmv=sum(1 for _l in lines if "RemoveValue" in _l)
  _cm=[_l.strip()[:160] for _l in lines if "[kqstate]" in _l and "containermanagerd" in _l]
- fields.append(("asctx","assertn=%d unimpl165=%d rmv=%d cmgrkq=%s "%(len(_as),_u165,_rmv,";".join(_cm[-2:]) or "none")+(" | ".join(_as[-4:]) or "none")))
+ _wl=[_l.strip()[:200] for _l in lines if "[wl-sync]" in _l]
+ fields.append(("asctx","assertn=%d unimpl165=%d rmv=%d cmgrkq=%s wlsync=%s "%(len(_as),_u165,_rmv,";".join(_cm[-1:]) or "none",";".join(_wl[-3:]) or "none")+(" | ".join(_as[-2:]) or "none")))
 except Exception:
  fields.append(("asctx","err"))
 try:
