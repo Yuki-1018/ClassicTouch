@@ -226,10 +226,20 @@ bool enter_kevents(Kernel& k, Task& t, cpu::Cpu& c, const Thread& th, uint32_t e
                 ev.ext[1] = t.mem->r32(dst + 4);
             }
         }
-        // EVFILT_WORKLOOP (-17) is never dropped here: wq_kq_loop already
-        // cleared kn.pending, so dropping loses the wakeup for good when the
-        // role is ROLE_BASE_WLH or a lock owner is transiently present.
-        // libdispatch checks dq_state atomically and leaves cleanly if idle.
+        if (ev.filter == -17 && wlh_id >= 0x100400000ull && wlh_id < 0x180000000ull) {
+            // Gate (revived): only deliver a thread request when dq_state is
+            // ROLE_INNER | ENQUEUED with no lock owner. Spurious -17 delivery
+            // to a BASE_WLH / owned / unenqueued workloop makes libdispatch
+            // churn servicers; the level-triggered re-fire in wq_kq_loop and
+            // the orphan rescue use the same gate, so a dropped request is
+            // re-presented while the workloop stays enqueued+unowned.
+            uint64_t dqs = 0;
+            if (!t.mem || !t.mem->read((uint32_t)(wlh_id + 0x38), &dqs, 8) ||
+                (dqs & 0x0000006000000001ull) != 0x0000002000000001ull ||
+                ((uint32_t)dqs & ~3u) != 0) {
+                continue;
+            }
+        }
         ready.push_back(ev);
     }
     {

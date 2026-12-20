@@ -1282,7 +1282,8 @@ void wq_kq_loop(Kernel* k, Task* t, int wq_kqfd, int w) {
                         uint64_t dqs = 0;
                         if (kn.ident < 0x100400000ull || kn.ident >= 0x180000000ull ||
                             !t->mem || !t->mem->read((uint32_t)(kn.ident + 0x38), &dqs, 8) ||
-                            !(dqs & 1ull) || ((uint32_t)dqs & ~3u) != 0) continue;
+                            (dqs & 0x0000006000000001ull) != 0x0000002000000001ull ||
+                            ((uint32_t)dqs & ~3u) != 0) continue;
                         kn.pending = true;
                         kn.pend_fflags = kn.fflags;
                         nd_ring_log(*t, "wlready fd=%d wlh=0x%llx dqs=0x%llx", kqfd,
@@ -1778,7 +1779,8 @@ void kq_log_dispatch_disabled(Task& t, uint64_t wlh_id) {
     uint64_t dqs = 0;
     if (wlh_id < 0x100400000ull || wlh_id >= 0x180000000ull ||
         !t.mem || !t.mem->read((uint32_t)(wlh_id + 0x38), &dqs, 8) ||
-        !(dqs & 1ull) || ((uint32_t)dqs & ~3u) != 0) return;
+        (dqs & 0x0000006000000001ull) != 0x0000002000000001ull ||
+        ((uint32_t)dqs & ~3u) != 0) return;
     auto& v = kit->second.soft;
     auto it = std::find_if(v.begin(), v.end(), [&](const SoftKnote& n) {
         return n.filter == kEVFILT_WORKLOOP && n.ident == wlh_id;
