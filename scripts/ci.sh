@@ -308,7 +308,7 @@ PYEOF
     # Wake/input script: with vsync armed (run #327) CA swaps an empty layer
     # (ids=0/0/0) and the frame stays black, as if the display is asleep /
     # CoverSheet is locked with no user present. Press Home, tap, swipe up.
-    printf '%s\n' '180 button home 100' '200 png wake1' '240 tap 320 568' '260 png wake2' '300 swipe 320 1000 320 300 400' '330 png wake3' '380 button home 100' '410 png wake4' > build/diagnose/input.script
+    printf '%s\n' '180 button home 100' '200 png wake1' '260 png wake2' '330 png wake3' '410 png wake4' > build/diagnose/input.script
     IOSUSER_JIT64_CACHE_MB=64 IOSUSER_DUMP_THREADS=1 IOSUSER_IOKIT_PID=123 IOSUSER_ECHO_STDERR=1 IOSUSER_ECHO_ASL=1 "$IOS_USER" \
         --profile "ios$DIAG_IOS:n51ap" \
         --root "$ROOT/build/diagnose-pkg/rootfs" \
@@ -2038,7 +2038,7 @@ try:
  # Downscaled frame as base64 in the annotation: artifacts need auth, this does not.
  import subprocess as _sp, base64 as _b64
  _pm="none"
- for _sz in ("120","96","64"):
+ for _sz in ("160","120","96","64","48"):
   _r=_sp.run(["sips","-Z",_sz,"build/diagnose/png/last.png","--out","/tmp/mini.png"],capture_output=True)
   if _r.returncode==0 and os.path.exists("/tmp/mini.png"):
    _d=open("/tmp/mini.png","rb").read(); _o=_d[:8]; _p=8
@@ -2048,7 +2048,7 @@ try:
     if _tp in (b"IHDR",b"PLTE",b"tRNS",b"IDAT",b"IEND"): _o+=_d[_p:_p+12+_ln]
     _p+=12+_ln
    _e=_b64.b64encode(_o).decode()
-   if len(_e)<=900: _pm=_e; break
+   if len(_e)<=3000: _pm=_e; break
    _pm="big"+str(len(_e))
  fields.append(("pngmini",_pm))
 except Exception as _e:
