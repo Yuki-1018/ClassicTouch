@@ -806,14 +806,15 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                             kn->ext1 = c.ext1;
                             kn->flags = c.flags & (EV_ONESHOT | EV_CLEAR | EV_DISPATCH | 0x0100u);
                         }
+                        bool was_dispatch_disabled = kn->dispatch_disabled;
                         if (c.flags & (EV_DISABLE | EV_ENABLE | EV_ADD | EV_DELETE)) kn->dispatch_disabled = false;
                         if (c.flags & EV_DISABLE) kn->enabled = false;
                         if (c.flags & (EV_ENABLE | EV_ADD)) {
                             kn->enabled = !(c.flags & EV_DISABLE); kn->in_flight = false;
-                            // Enable must wake the knote's kqueue watcher (same
-                            // or cross kqueue), else queued messages sit with
-                            // en=1 and no servicer is spawned.
-                            if (kn->enabled) trigger(kn_fd, kReadyIdent);
+                            // Wake watcher only when re-enabling a knote the
+                            // kernel dispatch-disabled, or cross-kqueue:
+                            // unconditional trigger storms the watcher.
+                            if (kn->enabled && (was_dispatch_disabled || kn_fd != kqfd)) trigger(kn_fd, kReadyIdent);
                         }
                         nd_en = kn ? (int)kn->enabled : -1; nd_kfd = kn_fd;
                     }
@@ -984,17 +985,17 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                             wake_wl = true;
                         }
                     } else if (c.flags & EV_DELETE) {
-                        // ESTALE delete: drop the soft knote and cancel any
-                        // queued workloop batch for this wlh, or a stale
-                        // thread-request batch is delivered later.
+                        // ESTALE delete: drop pending state; cancel queued
+                        // batch only for THREAD_REQUEST (unconditional
+                        // cancel kills batches libdispatch still needs).
                         std::lock_guard<std::mutex> g(g_mu);
                         auto kit = g_kqs.find(kqfd);
                         if (kit != g_kqs.end()) {
                             auto& v = kit->second.soft;
                             auto it = std::find_if(v.begin(), v.end(), [&](const SoftKnote& n) { return n.filter == c.filter && n.ident == c.ident; });
-                            if (it != v.end()) v.erase(it);
+                            if (it != v.end()) { it->pending = false; it->pend_fflags = 0; }
                         }
-                        cancel_wl = true;
+                        if (c.fflags & kNOTE_WL_THREAD_REQUEST) cancel_wl = true;
                     }
                     if (!(c.fflags & kNOTE_WL_IGNORE_ESTALE)) err = ESTALE;
                 } else {
