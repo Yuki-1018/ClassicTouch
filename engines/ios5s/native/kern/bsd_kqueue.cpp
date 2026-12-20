@@ -100,7 +100,9 @@ struct WlSyncState {
 std::mutex g_wl_sync_mu;
 // Key is (task, workloop): SYNC_WAIT ident is the waiter, SYNC_WAKE ident is the
 // owner, so including ident made wakeups never match their waiter.
-std::map<std::tuple<Task*, uint64_t>, std::shared_ptr<WlSyncState>> g_wl_sync;
+// pid in the key: a freed Task address reused by a new task must not
+// inherit a stale pending token or queue.
+std::map<std::tuple<Task*, int, uint64_t>, std::shared_ptr<WlSyncState>> g_wl_sync;
 struct SoftKnote {
     int16_t filter; uint64_t ident; uint16_t flags; uint32_t fflags; uint64_t udata; bool enabled = true;
     uint32_t pend_fflags = 0; int64_t data = 0; bool pending = false; uint32_t qos = 0;
@@ -850,12 +852,15 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                         c.flags, c.fflags, (unsigned long long)c.ext1, (unsigned long long)cur_state,
                         (unsigned long long)c.ext3, (unsigned long long)c.ext2, (int)stale);
             }
-            if (!err && (c.fflags & kNOTE_WL_SYNC_WAKE)) {
+            // END_OWNERSHIP alone (no SYNC_WAKE bit) is also an ownership
+            // release: sync waiters queued on this workloop must be woken
+            // or the dispatch_sync chain breaks after the first waiter.
+            if (!err && (c.fflags & (kNOTE_WL_SYNC_WAKE | kNOTE_WL_END_OWNERSHIP))) {
                 if (stale && !(c.flags & EV_DELETE) && !(c.fflags & kNOTE_WL_END_OWNERSHIP) &&
                     !(c.fflags & kNOTE_WL_IGNORE_ESTALE)) {
                     err = ESTALE;
                 } else {
-                    auto key = std::make_tuple(&k.task(), wlh_id);
+                    auto key = std::make_tuple(&k.task(), k.task().pid, wlh_id);
                     std::lock_guard<std::mutex> slk(g_wl_sync_mu);
                     auto& st = g_wl_sync[key];
                     if (!st) st = std::make_shared<WlSyncState>();
@@ -863,12 +868,15 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                         auto w = st->queue.front(); st->queue.pop_front();
                         w->woken = true;
                         w->cv.notify_one();
-                    } else {
+                    } else if (c.fflags & kNOTE_WL_SYNC_WAKE) {
+                        // Only an explicit SYNC_WAKE leaves a pending token;
+                        // a plain END_OWNERSHIP leave must not let a later
+                        // ext1=0 waiter skip waiting for a new owner.
                         st->pending_wake = true;
                     }
                 }
             } else if (!err && (c.fflags & kNOTE_WL_SYNC_WAIT)) {
-                auto key = std::make_tuple(&k.task(), wlh_id);
+                auto key = std::make_tuple(&k.task(), k.task().pid, wlh_id);
                 if (c.flags & EV_DELETE) {
                     std::lock_guard<std::mutex> slk(g_wl_sync_mu);
                     auto sit = g_wl_sync.find(key);
