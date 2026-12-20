@@ -471,8 +471,7 @@ int32_t Ipc::send(Task& t, uint32_t addr, uint32_t option, uint32_t send_size, u
             std::lock_guard<std::mutex> g(seenMu);
             std::string key = std::to_string(t.pid) + " " + name;
             if (seen.insert(key).second)
-                fprintf(stderr, "[xpc-lookup] pid %d %s name=%s remote=0x%x size=%u\n",
-                        t.pid, t.exe.c_str(), name.c_str(), remote, send_size);
+                fprintf(stderr, "[xpc-lookup] %d %s\n", t.pid, name.c_str());
         }
     }
     // xnu-2782 ipc_kmsg_copyin_header: msgh_reserved became msgh_voucher_port, its disposition in bits 16-20
