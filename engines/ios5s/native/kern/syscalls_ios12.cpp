@@ -79,6 +79,20 @@ Ret sys_ulock_wait(Kernel& k, const uint32_t* a) {
         w.thread_port = (pit != k.task().space.rev.end()) ? pit->second : (uint32_t)k.thread().tid;
     }
 
+    // Spin diagnostic: a thread re-entering ulock_wait thousands of times is
+    // either returning immediately (cur != val) or being woken spuriously.
+    thread_local uint64_t tl_ulock_cnt = 0;
+    if (++tl_ulock_cnt == 5001) {
+        static std::atomic<int> ulock_spin_log{0};
+        if (ulock_spin_log.fetch_add(1) < 16) {
+            uint64_t cur0 = 0; k.mem().read(addr, &cur0, 8);
+            fprintf(stderr, "[ulock-spin] pid %d %s t%llu op=0x%x addr=0x%x val=0x%llx cur=0x%llx to=%u lr=0x%llx
+",
+                    k.task().pid, k.task().exe.c_str(), (unsigned long long)k.thread().tid, op, addr,
+                    (unsigned long long)val, (unsigned long long)cur0, timeout_us,
+                    (unsigned long long)(k.cpu().is64() ? k.cpu().xreg(30) : k.cpu().reg(14)));
+        }
+    }
     std::unique_lock<std::mutex> lk(g_ulock_mu);
     uint64_t cur = 0;
     if (wide64) {

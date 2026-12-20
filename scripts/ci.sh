@@ -1838,7 +1838,7 @@ try:
 except Exception:
  fields.append(("bbdump","err")); fields.append(("madump","err")); fields.append(("sbdump","err")); fields.append(("ntdump","err")); fields.append(("msdump","err"))
 try:
- _xs=[_l.strip()[:260] for _l in lines if "[xpc-spin]" in _l or "[xpc-spin-rep]" in _l]
+ _xs=[_l.strip()[:260] for _l in lines if "[xpc-spin]" in _l or "[xpc-spin-rep]" in _l or "[ulock-spin]" in _l]
  fields.append(("xpcspin"," | ".join(_xs)[:1600] or "none"))
 except Exception:
  fields.append(("xpcspin","err"))
