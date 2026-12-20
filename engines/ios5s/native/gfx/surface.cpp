@@ -581,6 +581,12 @@ void Gfx::composeAndPresent(const uint8_t* sw, size_t n) {
     const uint32_t srcOff = v12 ? 0x50 : v7 ? 44 + d8 : 0x10;
     const uint32_t dstOff = v12 ? 0x98 : v7 ? 204 + d8 : sw6 ? 136 : 0x40;
     const uint32_t bgOff = v12 ? 0xd0 : v7 ? 276 + d8 : sw6 ? 192 : 0x78;
+    { static std::atomic<int> swSumLog{0}; int _sn=swSumLog.fetch_add(1);
+      if (_sn < 8)
+        fprintf(stderr, "[gfx] swap#%d n=%zu mask=0x%x ids=%u/%u/%u L0=(%d,%d %dx%d)->(%d,%d %dx%d) bg=0x%x\n", _sn, n, mask,
+                get32(sw + idOff), get32(sw + idOff + 4), get32(sw + idOff + 8),
+                (int)get32(sw + srcOff), (int)get32(sw + srcOff + 4), (int)get32(sw + srcOff + 8), (int)get32(sw + srcOff + 12),
+                (int)get32(sw + dstOff), (int)get32(sw + dstOff + 4), (int)get32(sw + dstOff + 8), (int)get32(sw + dstOff + 12), get32(sw + bgOff)); }
     if (cfg.trace)
         fprintf(stderr, "[gfx] swap mask 0x%x ids %u %u %u L0 src %d,%d %dx%d dst %d,%d %dx%d bg 0x%x\n", mask, get32(sw + idOff), get32(sw + idOff + 4),
                 get32(sw + idOff + 8), (int)get32(sw + srcOff), (int)get32(sw + srcOff + 4), (int)get32(sw + srcOff + 8), (int)get32(sw + srcOff + 12),

@@ -13,6 +13,18 @@ This program is distributed in the hope that it will be useful, but WITHOUT ANY 
 
 ClassicTouch is built upon, incorporates code from, and references the following open-source projects:
 
+### Purplish
+- **Repository**: [https://github.com/olliemunday/Purplish](https://github.com/olliemunday/Purplish)
+- **Authors**: Ollie Munday and contributors
+- **License**: GNU General Public License Version 3 (GPL-3.0)
+- **Description**: The iPhone 5s engine (`engines/ios5s/`, `libios5s.dylib`) is derived from Purplish's usermode Darwin/XNU emulation. That derived code remains subject to GPL-3.0; the GPL-2.0 statement above does not override Purplish's terms for it. Distribution of a combined work containing the Purplish-derived engine must comply with GPL-3.0 for that part (whole-work license reconciliation is tracked separately and must be resolved before distribution).
+
+### Dynarmic
+- **Repository**: [https://github.com/azahar-emu/dynarmic](https://github.com/azahar-emu/dynarmic)
+- **Authors**: MerryMage and contributors (Azahar fork)
+- **License**: BSD Zero Clause License (0BSD)
+- **Description**: ARM A32/A64 dynamic recompiler used by the iPhone 5s engine.
+
 ### LightTouch
 - **Repository**: [https://github.com/blake-lucas/LightTouch](https://github.com/blake-lucas/LightTouch)
 - **Authors**: Blake Lucas and contributors
