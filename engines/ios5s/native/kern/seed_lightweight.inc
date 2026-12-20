@@ -53,7 +53,9 @@ static void seed_ios12_lightweight(const std::string& overlay) {
                 "com.apple.atc.atwakeup",
                 "com.apple.awdd",
                 "com.apple.bird",
-                "com.apple.bluetoothd",
+                // com.apple.bluetoothd NOT pruned: mediaserverd HAL plugin lookup of
+                // com.apple.BTAudioHALPlugin.xpc (MachService of bluetoothd) error-spins
+                // 1.3M launchd lookups when the daemon is disabled (run #284 xpc-spin).
                 "com.apple.cloudd",
                 "com.apple.coreduetd",
                 "com.apple.dataaccess.dataaccessd",
