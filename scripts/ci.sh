@@ -305,20 +305,20 @@ PYEOF
     mkdir -p build/diagnose/overlay/System/Library/Frameworks/OpenGLES.framework
     cp build/diagnose/OpenGLES build/diagnose/overlay/System/Library/Frameworks/OpenGLES.framework/OpenGLES
     set +e
-    # Wake/input script: vsync armed (run #327) but composed frame black
-    # (display asleep / CoverSheet locked). Run #329 pixstat showed a full
-    # nonblack direct frame (11250/11360) yet last.png was near-black and
-    # tap/swipe crashed backboardd (BKDigitizer hit-test assertion, also
-    # #332 sb_term=3). So: power/home wake + dense png first, one late tap.
+    # Wake/input: run #329 sequence (home/tap/swipe/home/tap) is the only
+    # one that produced a full nonblack direct frame (pixstat 11250/11360);
+    # power/home-only (#330/#331/#333) stayed logo/black, tap crashes
+    # backboardd ("shouldn't be hit testing an update subevent", strings
+    # in backboardd binary). Replicate #329 with dense png to capture it.
     printf '%s
-' '120 button power 100' '135 png p1' '150 button home 100' '165 png h1' '190 png h2' '220 button power 100' '235 png p2' '260 button home 100' '275 png h3' '310 png h4' '350 button home 100' '365 png h5' '400 png h6' '430 tap 320 568' '445 png t1' '465 png t2' > build/diagnose/input.script
+' '180 button home 100' '195 png w1' '240 tap 320 568' '255 png w2' '300 swipe 320 1000 320 300 400' '320 png w3' '380 button home 100' '395 png w4' '440 tap 320 568' '455 png w5' '470 png w6' > build/diagnose/input.script
     IOSUSER_JIT64_CACHE_MB=64 IOSUSER_DUMP_THREADS=1 IOSUSER_IOKIT_PID=123 IOSUSER_ECHO_STDERR=1 IOSUSER_ECHO_ASL=1 "$IOS_USER" \
         --profile "ios$DIAG_IOS:n51ap" \
         --root "$ROOT/build/diagnose-pkg/rootfs" \
         --devicetree "$ROOT/build/diagnose-pkg/DeviceTree.bin" \
         --overlay "$ROOT/build/diagnose/overlay" \
         --headless --gl on --seconds "${DIAGNOSE_SECONDS:-480}" \
-        --png-dir "$ROOT/build/diagnose/png" --png-every 30 --script "$ROOT/build/diagnose/input.script" \
+        --png-dir "$ROOT/build/diagnose/png" --png-every 10 --script "$ROOT/build/diagnose/input.script" \
         /sbin/launchd > build/diagnose/boot.log 2>&1
     echo "$?" > build/diagnose/exit.txt; echo "ios-user exit=$(cat build/diagnose/exit.txt)"
     set -e
@@ -1690,7 +1690,9 @@ try:
   except Exception:
    return -1
  _pngs=sorted(os.listdir("build/diagnose/png")) if os.path.isdir("build/diagnose/png") else []
- _scored=[(_png_nb("build/diagnose/png/"+_f),_f) for _f in _pngs if _f.endswith(".png")]
+ _cand=[_f for _f in _pngs if _f.endswith(".png") and not _f.startswith("frame-")]
+ _cand+=sorted([_f for _f in _pngs if _f.startswith("frame-")],key=lambda _f:os.path.getsize("build/diagnose/png/"+_f))[-12:]
+ _scored=[(_png_nb("build/diagnose/png/"+_f),_f) for _f in _cand]
  _scored=[_s for _s in _scored if _s[0]>=0]
  _best=max(_scored) if _scored else (-1,"none")
  fields.append(("pngbest","%s:%d"%(_best[1],_best[0])))
@@ -2099,7 +2101,7 @@ try:
  _swn=sum(1 for _l in lines if "swap block" in _l or "swap mask" in _l)
  _comp=[_l.strip()[:130] for _l in lines if "composed:" in _l or "direct present" in _l or "[gfx] layer" in _l or "pixstat" in _l or "swapcount=" in _l]
  _pix=[_l.strip()[:130] for _l in lines if "pixstat" in _l]
- if _pix: _comp.append(max(_pix,key=lambda _l:int(_re5.search(r"best=(\d+)",_l).group(1)) if _re5.search(r"best=(\d+)",_l) else 0))
+ if _pix: _comp.append(max(_pix,key=lambda _l:int(re.search(r"best=(\d+)",_l).group(1)) if re.search(r"best=(\d+)",_l) else 0))
  _sbe=[_l.strip()[:150] for _l in lines if "[stderr" in _l and "SpringBoard" in _l]
  _cc=sum(1 for _l in lines if "CommCenter" in _l)
  from collections import Counter as _C2
@@ -2118,7 +2120,13 @@ try:
  fields.append(("gfxctx","frames=%s vsync=%s swaplog=%d swapcount>=%d bbmsg=%s "%(_fm.group(1) if _fm else "?",",".join(_vs[-4:]) or "none",_swn,max(_swc) if _swc else 0,",".join("%s:%d"%kv for kv in _bb.most_common(3)) or "none")+(" | ".join(_comp[-3:]) or "nocompose")+" || "+(" | ".join(_su) or "nosetuperr")))
 except Exception:
  fields.append(("gfxctx","err"))
-_pri=["first_frame","csstore","csapps","sb_term","nonblack","pngbest","pngall","stall","clcd_sel","gfxctx","pngmini","surfctx","swap","sudump","sbdump","faultctx","clcdwho","uimsg","topcpu","taskcpu","bbdump","xpcspin","procchk","xpcint","wlspin","pidmap","ntdump","ndring","msdump","runctx","runthr","asctx","wqstate","host_exit","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","caerr","pngmini","msctx","figfile","unimplctx","sbctx","daemons"]
+try:
+ _lk=[_l.strip()[:150] for _l in lines if "[stderr" in _l and re.search(r"backlight|CoverSheet|display power|screen off|isLocked|lock state|wake",_l,re.I)]
+ _asrt=[_l.strip()[:260] for _l in lines if "hit testing" in _l or "Assertion failure" in _l]
+ fields.append(("lockctx"," | ".join(_lk[-3:]+_asrt[-1:]) or "none"))
+except Exception:
+ fields.append(("lockctx","err"))
+_pri=["first_frame","csstore","csapps","sb_term","nonblack","pngbest","pngall","lockctx","stall","clcd_sel","gfxctx","pngmini","surfctx","swap","sudump","sbdump","faultctx","clcdwho","uimsg","topcpu","taskcpu","bbdump","xpcspin","procchk","xpcint","wlspin","pidmap","ntdump","ndring","msdump","runctx","runthr","asctx","wqstate","host_exit","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","caerr","pngmini","msctx","figfile","unimplctx","sbctx","daemons"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("topdup","fails","iokit123","unimpl","mg","svcopen_u","sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]
