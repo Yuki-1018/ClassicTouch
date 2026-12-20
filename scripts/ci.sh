@@ -305,13 +305,17 @@ PYEOF
     mkdir -p build/diagnose/overlay/System/Library/Frameworks/OpenGLES.framework
     cp build/diagnose/OpenGLES build/diagnose/overlay/System/Library/Frameworks/OpenGLES.framework/OpenGLES
     set +e
+    # Wake/input script: with vsync armed (run #327) CA swaps an empty layer
+    # (ids=0/0/0) and the frame stays black, as if the display is asleep /
+    # CoverSheet is locked with no user present. Press Home, tap, swipe up.
+    printf '%s\n' '180 button home 100' '200 png wake1' '240 tap 320 568' '260 png wake2' '300 swipe 320 1000 320 300 400' '330 png wake3' '380 button home 100' '410 png wake4' > build/diagnose/input.script
     IOSUSER_JIT64_CACHE_MB=64 IOSUSER_DUMP_THREADS=1 IOSUSER_IOKIT_PID=123 IOSUSER_ECHO_STDERR=1 IOSUSER_ECHO_ASL=1 "$IOS_USER" \
         --profile "ios$DIAG_IOS:n51ap" \
         --root "$ROOT/build/diagnose-pkg/rootfs" \
         --devicetree "$ROOT/build/diagnose-pkg/DeviceTree.bin" \
         --overlay "$ROOT/build/diagnose/overlay" \
         --headless --gl on --seconds "${DIAGNOSE_SECONDS:-480}" \
-        --png-dir "$ROOT/build/diagnose/png" --png-every 30 \
+        --png-dir "$ROOT/build/diagnose/png" --png-every 30 --script "$ROOT/build/diagnose/input.script" \
         /sbin/launchd > build/diagnose/boot.log 2>&1
     echo "$?" > build/diagnose/exit.txt; echo "ios-user exit=$(cat build/diagnose/exit.txt)"
     set -e
@@ -2051,7 +2055,7 @@ except Exception as _e:
  fields.append(("pngmini","err"))
 try:
  _swn=sum(1 for _l in lines if "swap block" in _l or "swap mask" in _l)
- _comp=[_l.strip()[:130] for _l in lines if "composed:" in _l or "direct present" in _l or "[gfx] layer" in _l or "pixstat" in _l or "swapcount=" in _l]
+ _comp=[_l.strip()[:130] for _l in lines if "composed:" in _l or "direct present" in _l or "[gfx] layer" in _l or "pixstat" in _l or "swapcount=" in _l or "[glue]" in _l]
  _sbe=[_l.strip()[:150] for _l in lines if "[stderr" in _l and "SpringBoard" in _l]
  _cc=sum(1 for _l in lines if "CommCenter" in _l)
  from collections import Counter as _C2
