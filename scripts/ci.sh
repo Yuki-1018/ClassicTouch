@@ -1850,7 +1850,7 @@ except Exception:
 try:
  _nd=[_l.strip()[:200] for _l in lines if "[ndring]" in _l]
  _ndbad=any("notifyd" in _l and "[kqstate]" in _l and re.search(r"\bq=[1-9]",_l) for _l in lines)
- fields.append(("ndring",(" | ".join(_nd)[-2400:] if _ndbad else " | ".join(_nd[-2:])[:250]) or "none"))
+ fields.append(("ndring",(" | ".join(_nd[-48:])[-3000:] if _ndbad else " | ".join(_nd[-2:])[:250]) or "none"))
 except Exception:
  fields.append(("ndring","err"))
 try:

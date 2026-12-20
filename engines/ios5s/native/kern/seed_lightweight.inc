@@ -70,7 +70,7 @@ static void seed_ios12_lightweight(const std::string& overlay) {
                 "com.apple.healthd",
                 "com.apple.homed",
                 "com.apple.iaptransportd",
-                "com.apple.identityservicesd",
+                // com.apple.identityservicesd NOT pruned: IDS lookup clients spin when disabled.
                 "com.apple.imagent",
                 "com.apple.iomfb_bics_daemon",
                 "com.apple.itunesstored",
