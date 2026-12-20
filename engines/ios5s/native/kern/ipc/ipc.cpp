@@ -448,6 +448,24 @@ int32_t Ipc::send(Task& t, uint32_t addr, uint32_t option, uint32_t send_size, u
     }
     uint32_t bits = m->u32(0), remote = m->u32(8), local = m->u32(12);
     m->id = (int32_t)m->u32(20);
+    if (m->id == 268435456 && t.exe.find("Setup.app") != std::string::npos) {
+        // Diagnostic: Setup's main thread retries an XPC bootstrap send to launchd (run #313).
+        static std::atomic<uint64_t> n{0};
+        uint64_t c = ++n;
+        if (c == 1 || c % 5000 == 0) {
+            std::string strs;
+            for (size_t i = 24; i < m->data.size();) {
+                if (m->data[i] >= 0x20 && m->data[i] < 0x7f) {
+                    size_t j = i;
+                    while (j < m->data.size() && m->data[j] >= 0x20 && m->data[j] < 0x7f) j++;
+                    if (j - i >= 4) { strs += " ["; strs.append((const char*)m->data.data() + i, j - i); strs += "]"; }
+                    i = j;
+                } else i++;
+            }
+            fprintf(stderr, "[setup-xpc] n=%llu remote=0x%x size=%u option=0x%x timeout=%u%s\n",
+                    (unsigned long long)c, remote, send_size, option, timeout, strs.c_str());
+        }
+    }
     // xnu-2782 ipc_kmsg_copyin_header: msgh_reserved became msgh_voucher_port, its disposition in bits 16-20
     // (MOVE_SEND or COPY_SEND). Vouchers are not modeled (host_create_mach_voucher gives none): the voucher is
     // dropped, a moved send right consumed, and the message delivered without one (copyout zeroes the field).
