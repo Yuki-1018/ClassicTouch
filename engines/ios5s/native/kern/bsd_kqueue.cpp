@@ -965,9 +965,9 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
             } else if (!err) {
                 bool wake_wl = false, cancel_wl = false;
                 if (stale) {
-                    if ((c.flags & EV_DELETE) && (cur_state & 0x0000006000000001ull) == 0x0000002000000001ull &&
+                    if ((c.flags & EV_DELETE) && (cur_state & 1ull) &&
                         ((uint32_t)cur_state & ~3u) == 0) {
-                        // Leaving workloop saw stale state AND work is still enqueued with ROLE_INNER and no lock owner: re-arm.
+                        // Leaving workloop saw stale state AND work is still enqueued (DQ_ENQUEUED, any role) with no lock owner: re-arm.
                         std::lock_guard<std::mutex> g(g_mu);
                         auto kit = g_kqs.find(kqfd);
                         if (kit != g_kqs.end()) {
@@ -984,9 +984,11 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                             it->data = c.data;
                             wake_wl = true;
                         }
-                    } else if (c.flags & EV_DELETE) {
-                        if (c.fflags & kNOTE_WL_THREAD_REQUEST) cancel_wl = true;
                     }
+                    // Stale EV_DELETE: dq_state moved (new work / ownership). XNU
+                    // rejects the delete and leaves any pending EVFILT_WORKLOOP
+                    // request intact; cancelling it orphans the enqueued work
+                    // (EV_DISPATCH mach knote stuck en=0, servicers=0).
                     if (!(c.fflags & kNOTE_WL_IGNORE_ESTALE)) err = ESTALE;
                 } else {
                     std::lock_guard<std::mutex> g(g_mu);

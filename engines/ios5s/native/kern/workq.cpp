@@ -226,14 +226,10 @@ bool enter_kevents(Kernel& k, Task& t, cpu::Cpu& c, const Thread& th, uint32_t e
                 ev.ext[1] = t.mem->r32(dst + 4);
             }
         }
-        if (ev.filter == -17 && wlh_id >= 0x100400000ull && wlh_id < 0x180000000ull) {
-            // Drop stale EVFILT_WORKLOOP thread-request unless dq_state still has ROLE_INNER | ENQUEUED and no active lock owner.
-            uint64_t dqs = 0;
-            if (t.mem->read((uint32_t)(wlh_id + 0x38), &dqs, 8) &&
-                ((dqs & 0x0000006000000001ull) != 0x0000002000000001ull || ((uint32_t)dqs & ~3u) != 0)) {
-                continue;
-            }
-        }
+        // EVFILT_WORKLOOP (-17) is never dropped here: wq_kq_loop already
+        // cleared kn.pending, so dropping loses the wakeup for good when the
+        // role is ROLE_BASE_WLH or a lock owner is transiently present.
+        // libdispatch checks dq_state atomically and leaves cleanly if idle.
         ready.push_back(ev);
     }
     nd_ring_log(t, "entret t%llu wlh=0x%llx nready=%zu reuse=%d",
