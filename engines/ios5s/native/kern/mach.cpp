@@ -560,6 +560,11 @@ void Kernel::mach_trap(int num) {
         default: ret = (int32_t)0x10000003; break;  // -13/-20/-22/-23/-40/-76: as before 52f4165 (caller MIG-fallbacks); success no-op broke invariants
         }
         if (t.pid == 1 && trace) fprintf(stderr, "[krpc] %d trap %d (0x%x,0x%x,0x%x,0x%x,0x%x) lr=0x%x -> 0x%x\n", t.pid, num, r0, c.reg(1), c.reg(2), c.reg(3), c.reg(4), c.reg(14), (uint32_t)ret);
+        if (t.exe.find("fud") != std::string::npos && (num == -19 || num == -21 || num == -17 || num == -18))
+            fprintf(stderr, "[fudkrpc] trap %d args=(0x%x,0x%x,0x%x,0x%x,0x%x) lr=0x%llx ret=0x%x special4=%s#%llu special5=%s#%llu\n", num, r0, c.reg(1), c.reg(2), c.reg(3), c.reg(4),
+                    (unsigned long long)(c.is64() ? c.xreg(30) : c.reg(14)), (uint32_t)ret,
+                    t.special[4] ? t.special[4]->label.c_str() : "null", t.special[4] ? (unsigned long long)t.special[4]->serial : 0ULL,
+                    t.special[5] ? t.special[5]->label.c_str() : "null", t.special[5] ? (unsigned long long)t.special[5]->serial : 0ULL);
         break;
     }
     case -999:

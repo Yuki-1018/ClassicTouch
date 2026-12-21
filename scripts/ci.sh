@@ -312,7 +312,7 @@ PYEOF
     # in backboardd binary). Replicate #329 with dense png to capture it.
     # Setup language list appears late (~470s in #342); tap Japanese row y=672, capture next screen.
     printf '%s\n' '180 button home 100' '200 png w1' '240 tap 320 568' '260 png w2' '300 swipe 320 1000 320 300 400' '330 png w3' '380 button home 100' '395 button home 100' '410 png w4' '420 tap 320 672' '440 png w5' '490 button home 100' '505 button home 100' '520 png w6' '530 tap 320 672' '550 png w7' '640 button home 100' '655 button home 100' '670 png w8' '680 tap 320 672' '700 png w9' > build/diagnose/input.script
-    if [ "$DIAG_IOS" = "11.4.1" ]; then export IOSUSER_TRACE_EXE=fud; export DIAGNOSE_SECONDS="${DIAGNOSE_SECONDS:-180}"; fi
+    if [ "$DIAG_IOS" = "11.4.1" ]; then export IOSUSER_TRACE_EXE=fud; export IOSUSER_DUMP_SYSLOG=1; export DIAGNOSE_SECONDS="${DIAGNOSE_SECONDS:-180}"; fi
     IOSUSER_JIT64_CACHE_MB=64 IOSUSER_DUMP_THREADS=1 IOSUSER_IOKIT_PID=123 IOSUSER_ECHO_STDERR=1 IOSUSER_ECHO_ASL=1 IOSUSER_FAULT_MEM=1 "$IOS_USER" \
         --profile "ios$DIAG_IOS:n51ap" \
         --root "$ROOT/build/diagnose-pkg/rootfs" \
@@ -1365,7 +1365,7 @@ try:
         _fsym = []
         for l in log.splitlines():
             if '[frames64]' in l:
-                _fsym.append('>'.join(_sym(int(x,16)) for x in re.findall(r'0x[0-9a-f]+', l) if int(x,16) > 0x100000000))
+                _fsym.append('>'.join(_sym(int(x,16)-4) for x in re.findall(r'0x[0-9a-f]+', l) if int(x,16) > 0x100000000))
                 if len(_fsym)>=3: break
         ev.append('fudsym=' + (' || '.join(_fsym) or 'none'))
     except Exception as _e:
@@ -1760,7 +1760,7 @@ try:
  _a=[_l.strip()[:150] for _l in lines if "assertion failed" in _l.lower() or "unimplemented" in _l.lower()]
  fields.append(("assertctx"," | ".join(_a[:6]) or "none"))
  _ld=[_l.strip()[:220] for _l in lines if any(_k in _l for _k in ("assertion failed","guest reboot","shutdown","halt","power","exit status","exited"))]
- _fud=[re.sub(r"\s+","_",_l.strip())[:420] for _l in lines if any(_k in _l for _k in ("mach_msg send","[bootstrap]","posix_spawn","[fudsend","[ipc] destroy","[xpc-lookup]","[fudxpc]","invalid dest","invalid reply")) and "Preferences/Logging" not in _l]
+ _fud=[re.sub(r"\s+","_",_l.strip())[:420] for _l in lines if any(_k in _l for _k in ("mach_msg send","[bootstrap]","posix_spawn","[fudsend","[ipc] destroy","[xpc-lookup]","[fudxpc]","[syslog 113]","[fudkrpc]","[kq-wl]","[kq-id]","invalid dest","invalid reply")) and "Preferences/Logging" not in _l]
  _fud=_fud[-10:]
  try:
   _dc=sorted(os.listdir("build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld"))
