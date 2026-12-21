@@ -1130,7 +1130,7 @@ void Kernel::kernel_mig(Task& sender, std::unique_ptr<Message> mp, Task* target,
         PortRef p;
         if (which == 1) p = tt.self;                       // TASK_KERNEL_PORT
         else if (which == 2) p = host_port;                // TASK_HOST_PORT
-        else if (which < 8) p = tt.special[which];
+        else if (which < 16) p = tt.special[which];
         Reply r(m); r.port(send_right(p));
         rep = r.build();
         fprintf(stderr, "[special] pid %d get_special(%u) -> %s\n", tt.pid, which, p ? p->label.c_str() : "null");
@@ -1140,7 +1140,7 @@ void Kernel::kernel_mig(Task& sender, std::unique_ptr<Message> mp, Task* target,
         uint32_t which = q.arg(0);
         Desc* d = q.desc(0);
         fprintf(stderr, "[special] pid %d set_special(%u) = %s\n", tt.pid, which, d && d->right.port ? d->right.port->label.c_str() : "null");
-        if (which < 8 && which != 1 && d) {
+        if (which < 16 && which != 1 && d) {
             tt.special[which] = d->right.port;
             ipc.release(d->right);
         }

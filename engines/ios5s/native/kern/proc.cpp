@@ -503,7 +503,7 @@ void apply_port_actions(Kernel& k, Task& c, Task& p, uint32_t pap, uint32_t pa_s
         uint32_t behavior = k.mem().r32(pa + 12), flavor = k.mem().r32(pa + 16), which = k.mem().r32(pa + 20);
         ipc::Entry* e = p.space.find(name);
         ipc::PortRef port = (e && e->port) ? e->port : nullptr;
-        if (type == 0 && which < 8) {   // PSPA_SPECIAL: task_set_special_port
+        if (type == 0 && which < 16) {   // PSPA_SPECIAL: task_set_special_port
             c.special[which] = port;
         } else if (type == 1) {         // PSPA_EXCEPTION: task_set_exception_ports
             for (int x = 1; x < 14; x++)

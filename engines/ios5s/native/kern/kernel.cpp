@@ -211,7 +211,7 @@ Task* Kernel::create_task(mem::GuestMem* m, const std::string& exe, Task* parent
         t->umask = parent->umask;
         t->uid = parent->uid; t->euid = parent->euid; t->gid = parent->gid; t->egid = parent->egid;
         // XNU fork/spawn: only the special ports carry over (bootstrap, ...).
-        for (int i = 0; i < 8; i++) t->special[i] = parent->special[i];
+        for (int i = 0; i < 16; i++) t->special[i] = parent->special[i];
         for (int i = 0; i < 32; i++) t->sig[i] = parent->sig[i];
     } else {
         t->ppid = pid == 1 ? 0 : 1;
