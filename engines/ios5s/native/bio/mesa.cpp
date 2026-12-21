@@ -63,6 +63,8 @@ struct State {
     bool active = false;          // a Touch ID device runs (register_mesa)
     std::vector<Uuid> templates;
     bool enrolling = false, matching = false, known = true, on = false;
+    bool display_on = false;      // iOS 12 cmd 0x14
+    int32_t current_user = -1;    // iOS 12 cmd 0x31
     bool sensed = false;          // the current touch reached the sensor (FingerOn sent), so its lift sends FingerOff
     int progress = 0;             // 0..255 while enrolling
     int nodes = 0;                // accepted images of the enrollment so far (alignment nodes)
@@ -190,6 +192,73 @@ struct MesaClient : kern::iokit::UserClient {
         std::lock_guard<std::mutex> g(s.mu);
         if (host && host->send_interest) s.send = host->send_interest, s.owner = this;
         int r = kIOReturnSuccess;
+        if (bm) {
+            // iOS 12 command set (libBKDM1 performCommand callers). Callers check
+            // outSize == expected exactly, so *sout must be the real length; a
+            // zeroed-capacity success makes info fields (maxTemplatesPerUser,
+            // calibration-loaded) read as 0 and biometrickitd aborts in the
+            // FDR/syscfg calibration path (NSMallocException grow buffer).
+            switch (cmd) {
+                case 0x01: r = put32(1); break;  // comm protocol version
+                case 0x28: {  // biometrickitd info, 23 bytes
+                    uint8_t info[23] = {};
+                    uint32_t v = kMaxTemplates; memcpy(info + 0, &v, 4);
+                    v = 1; memcpy(info + 4, &v, 4);  // maxSupportedUsers
+                    // +12 catacomb save time: none yet (0); +20 dirty: 0
+                    info[21] = s.templates.empty() ? 0 : 1;  // already in SEP
+                    info[22] = 1;  // calibration loaded (virtual matcher needs none)
+                    r = put(info, sizeof(info));
+                    break;
+                }
+                case 0x02:  // reset sensor
+                case 0x0c:  // cancel
+                    s.enrolling = s.matching = false;
+                    *sout = 0;
+                    break;
+                case 0x30: {  // enabled for unlock
+                    uint8_t v = s.templates.empty() ? 0 : 1;
+                    r = put(&v, 1);
+                    break;
+                }
+                case 0x31:  // restore template list / set current user
+                    if (pn >= 4) memcpy(&s.current_user, pl, 4);
+                    *sout = 0;
+                    break;
+                case 0x42: {  // sync template list: records {i32 userID, uuid[16]}
+                    size_t need = s.templates.size() * 20;
+                    if (cap < need) { *sout = 0; r = kIOReturnNoSpace; break; }
+                    uint8_t* o = static_cast<uint8_t*>(sout_p);
+                    for (size_t i = 0; i < s.templates.size(); i++) {
+                        int32_t uid = 0; memcpy(o + i * 20, &uid, 4);
+                        memcpy(o + i * 20 + 4, s.templates[i].data(), 16);
+                    }
+                    *sout = need;
+                    break;
+                }
+                case 0x14: s.display_on = sub != 0; *sout = 0; break;
+                case 0x22: {  // module serial, 18 ASCII bytes
+                    static const char serial[18] = {'C','T','M','E','S','A','0','0','0','0','0','0','0','0','0','0','0','1'};
+                    r = put(serial, sizeof(serial));
+                    break;
+                }
+                case 0x2a: { uint8_t v = 0; r = put(&v, 1); break; }  // logging type
+                case 0x03:  // enroll (same as iOS 7)
+                    s.enrolling = true, s.matching = false, s.progress = 0, s.nodes = 0, s.current = -1;
+                    *sout = 0;
+                    break;
+                case 0x04:  // match (same as iOS 7)
+                    if (!s.enrolling) s.matching = true;
+                    *sout = 0;
+                    break;
+                default:
+                    *sout = 0;
+                    r = kIOReturnUnsupported;
+                    break;
+            }
+            fprintf(stderr, "[mesa] cmd 0x%02x ver %u val %u, %zu payload bytes, %zu/%zu out -> 0x%x (%zu templates)\n", cmd, ver, sub, pn, *sout, cap,
+                    (unsigned)r, s.templates.size());
+            return r;
+        }
         switch (cmd) {
             case 0x03:   // enroll
                 s.enrolling = true, s.matching = false, s.progress = 0, s.nodes = 0, s.current = -1;
