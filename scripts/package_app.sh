@@ -6,7 +6,6 @@ DIST="$ROOT/dist"
 APP_NAME="ClassicTouch"
 BUNDLE="$DIST/Payload/$APP_NAME.app"
 IPA="$DIST/$APP_NAME.ipa"
-TIPA="$DIST/$APP_NAME.tipa"
 DEB_DIR="$DIST/deb"
 
 echo "=== Packaging $APP_NAME for iOS ==="
