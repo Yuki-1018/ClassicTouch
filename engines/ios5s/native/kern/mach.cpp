@@ -1139,6 +1139,8 @@ void Kernel::kernel_mig(Task& sender, std::unique_ptr<Message> mp, Task* target,
     case 3410: {  // task_set_special_port(which, port)
         uint32_t which = q.arg(0);
         Desc* d = q.desc(0);
+        fprintf(stderr, "[special] pid %d set_special(%u) = %s
+", tt.pid, which, d && d->right.port ? d->right.port->label.c_str() : "null");
         if (which < 8 && which != 1 && d) {
             tt.special[which] = d->right.port;
             ipc.release(d->right);
