@@ -1728,7 +1728,7 @@ try:
  fields.append(("assertctx"," | ".join(_a[:6]) or "none"))
  _ld=[_l.strip()[:220] for _l in lines if any(_k in _l for _k in ("assertion failed","guest reboot","shutdown","halt","power","exit status","exited"))]
  _fud=[re.sub(r"\s+","_",_l.strip())[:130] for _l in lines if ("fud" in _l or "113_" in _l or "113/" in _l or "pid113" in _l or "[stderr 113]" in _l) and "Preferences/Logging" not in _l]
- _fud=[_x for _x in _fud if "workq" not in _x and "thread_selfid" not in _x][-16:]
+ _fud=[_x for _x in _fud if "t276" in _x or "path=" in _x][-16:]
  fields.append(("fudctx"," | ".join(_fud) or "none"))
  fields.append(("ldctx"," | ".join(_ld[-8:]) or "none"))
  _b=[_l.strip()[:110] for _l in lines if "backboardd" in _l or "SpringBoard" in _l]
