@@ -311,7 +311,7 @@ PYEOF
     # backboardd ("shouldn't be hit testing an update subevent", strings
     # in backboardd binary). Replicate #329 with dense png to capture it.
     # Setup language list appears late (~470s in #342); tap Japanese row y=672, capture next screen.
-    printf '%s\n' '180 button home 100' '200 png w1' '240 tap 320 568' '260 png w2' '300 swipe 320 1000 320 300 400' '330 png w3' '380 button home 100' '460 png w4' '485 tap 320 672' '510 png w5' '540 png w6' '575 png w7' > build/diagnose/input.script
+    printf '%s\n' '180 button home 100' '200 png w1' '240 tap 320 568' '260 png w2' '300 swipe 320 1000 320 300 400' '330 png w3' '380 button home 100' '405 tap 320 672' '430 png w4' '460 png w5' '490 button home 100' '520 png w6' '550 button home 100' '580 png w7' > build/diagnose/input.script
     IOSUSER_JIT64_CACHE_MB=64 IOSUSER_DUMP_THREADS=1 IOSUSER_IOKIT_PID=123 IOSUSER_ECHO_STDERR=1 IOSUSER_ECHO_ASL=1 "$IOS_USER" \
         --profile "ios$DIAG_IOS:n51ap" \
         --root "$ROOT/build/diagnose-pkg/rootfs" \
