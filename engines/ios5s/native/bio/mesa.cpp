@@ -160,12 +160,21 @@ struct MesaClient : kern::iokit::UserClient {
                        void* sout_p, size_t* sout) override {
         *nout = 0;
         const uint8_t* p = static_cast<const uint8_t*>(sin_p);
-        if (sel != 0 || sin < 8 || memcmp(p, "CMCM", 4) != 0) {
+        // iOS 12 (libBKDM1 performCommand:version:inValue:inData:inSize:outData:outSize:):
+        //   "BM", u16 cmd, u16 version (1), u16 inValue, payload.
+        // iOS 7.1.2: "CMCM", u8 cmd, u8 sub, 2 pad, payload. Command dispatch below is shared; cmd sequence is logged for verification.
+        bool bm = sel == 0 && sin >= 8 && p[0] == 'B' && p[1] == 'M';
+        if (!bm && (sel != 0 || sin < 8 || memcmp(p, "CMCM", 4) != 0)) {
             fprintf(stderr, "[mesa] externalMethod(selector %u, %u scalars, %zu struct bytes) -> unsupported\n", sel, nin, sin);
             *sout = 0;
             return kIOReturnUnsupported;
         }
-        uint8_t cmd = p[4], sub = p[5];
+        uint16_t cmd, sub, ver = 0;
+        if (bm) {
+            memcpy(&cmd, p + 2, 2); memcpy(&ver, p + 4, 2); memcpy(&sub, p + 6, 2);
+        } else {
+            cmd = p[4]; sub = p[5];
+        }
         const uint8_t* pl = p + 8;
         size_t pn = sin - 8;
         size_t cap = sout_p ? *sout : 0;
@@ -238,7 +247,7 @@ struct MesaClient : kern::iokit::UserClient {
                 *sout = cap;   // zeroed
                 break;
         }
-        fprintf(stderr, "[mesa] cmd 0x%02x sub %u, %zu payload bytes, %zu/%zu out -> 0x%x (%zu templates)\n", cmd, sub, pn, *sout, cap,
+        fprintf(stderr, "[mesa] cmd 0x%02x ver %u val %u, %zu payload bytes, %zu/%zu out -> 0x%x (%zu templates)\n", cmd, ver, sub, pn, *sout, cap,
                 (unsigned)r, s.templates.size());
         return r;
     }
