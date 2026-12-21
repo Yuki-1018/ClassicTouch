@@ -228,7 +228,7 @@ void Ipc::destroy_port(const PortRef& pr) {
         send_port_destroyed(std::move(notify), p);
         return;
     }
-    if (p->label == "special_reply") fprintf(stderr, "[ipc] destroy special_reply serial=%llu recvpid=%d recvexe=%s queue=%zu\n", (unsigned long long)p->serial, p->receiver ? p->receiver->pid : -1, p->receiver ? p->receiver->exe.c_str() : "-", p->queue.size());
+    if (p->label == "special_reply") { Thread* _ct = Kernel::current(); fprintf(stderr, "[ipc] destroy special_reply serial=%llu recvpid=%d recvexe=%s queue=%zu bypid=%d byexe=%s bytid=%llu\n", (unsigned long long)p->serial, p->receiver ? p->receiver->pid : -1, p->receiver ? p->receiver->exe.c_str() : "-", p->queue.size(), (_ct && _ct->task) ? _ct->task->pid : -1, (_ct && _ct->task) ? _ct->task->exe.c_str() : "-", _ct ? (unsigned long long)_ct->tid : 0ULL); }
     p->dead = true;
     p->receiver = nullptr;
     const std::vector<PortSet*> sets0 = p->sets;   // compared as wait keys only (never dereferenced)

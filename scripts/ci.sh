@@ -1735,6 +1735,16 @@ try:
   _dc=["err:"+repr(_e)[:60]]
  fields.append(("dycache",",".join(_dc)[:300]))
  try:
+  import glob as _g, plistlib as _pl
+  _fp=[]
+  for _f in _g.glob("build/diagnose-pkg/rootfs/System/Library/LaunchDaemons/*.plist"):
+   if "fud" in _f.lower() or "accessory" in _f.lower():
+    try: _fp.append(_f.split("/")[-1]+":"+repr(_pl.load(open(_f,"rb")))[:500])
+    except Exception as _e: _fp.append(_f+":err"+repr(_e)[:60])
+  fields.append(("fudplist"," | ".join(_fp)[:900] or "none"))
+ except Exception as _e:
+  fields.append(("fudplist","err:"+repr(_e)[:80]))
+ try:
   _bundles=sorted(os.listdir("build/diagnose-pkg/rootfs/System/Library/AccessoryUpdaterBundles"))
  except Exception as _e:
   _bundles=["err:"+repr(_e)[:60]]
@@ -2167,7 +2177,7 @@ try:
  fields.append(("lockctx"," | ".join(_lk[-3:]+_asrt[-1:]) or "none"))
 except Exception:
  fields.append(("lockctx","err"))
-_pri=["first_frame","csstore","csapps","sb_term","nonblack","pngbest","pngall","hidipc","hidctx","lockctx","stall","clcd_sel","gfxctx","pngmini","surfctx","swap","sudump","mesactx","sbdump","faultctx","fudctx","sysctx","memctx","boothead","clcdwho","uimsg","topcpu","taskcpu","bbdump","xpcspin","procchk","xpcint","wlspin","pidmap","ntdump","ndring","msdump","runctx","runthr","asctx","wqstate","host_exit","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","caerr","pngmini","msctx","figfile","unimplctx","sbctx","daemons"]
+_pri=["first_frame","csstore","csapps","sb_term","nonblack","pngbest","pngall","hidipc","hidctx","lockctx","stall","clcd_sel","gfxctx","pngmini","surfctx","swap","sudump","mesactx","sbdump","faultctx","fudctx","fudplist","dycache","sysctx","memctx","boothead","clcdwho","uimsg","topcpu","taskcpu","bbdump","xpcspin","procchk","xpcint","wlspin","pidmap","ntdump","ndring","msdump","runctx","runthr","asctx","wqstate","host_exit","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","caerr","pngmini","msctx","figfile","unimplctx","sbctx","daemons"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("topdup","fails","iokit123","unimpl","mg","svcopen_u","sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]
