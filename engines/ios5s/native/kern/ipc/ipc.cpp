@@ -228,6 +228,7 @@ void Ipc::destroy_port(const PortRef& pr) {
         send_port_destroyed(std::move(notify), p);
         return;
     }
+    if (p->label == "special_reply") fprintf(stderr, "[ipc] destroy special_reply serial=%llu recvpid=%d recvexe=%s queue=%zu\n", (unsigned long long)p->serial, p->receiver ? p->receiver->pid : -1, p->receiver ? p->receiver->exe.c_str() : "-", p->queue.size());
     p->dead = true;
     p->receiver = nullptr;
     const std::vector<PortSet*> sets0 = p->sets;   // compared as wait keys only (never dereferenced)
@@ -791,6 +792,17 @@ int32_t Ipc::send(Task& t, uint32_t addr, uint32_t option, uint32_t send_size, u
                 }
             }
         }
+    }
+    if (t.exe.find("fud") != std::string::npos) {
+        std::string strs;
+        for (size_t i = 24; i < m->data.size() && strs.size() < 160;) {
+            if (m->data[i] >= 0x20 && m->data[i] < 0x7f) { size_t j=i; while (j<m->data.size() && m->data[j]>=0x20 && m->data[j]<0x7f) j++; if (j-i>=4) { if(!strs.empty()) strs+=","; strs.append((const char*)m->data.data()+i, j-i); } i=j; } else i++;
+        }
+        fprintf(stderr, "[fudsend] pid %d -> label=%s kind=%s recvpid=%d recvexe=%s id=%d sz=%u replylabel=%s strs=%s\n", t.pid,
+            m->dest.port ? m->dest.port->label.c_str() : "-", (m->dest.port && m->dest.port->kobj) ? m->dest.port->kobj->kind() : "-",
+            (m->dest.port && m->dest.port->receiver) ? m->dest.port->receiver->pid : -1,
+            (m->dest.port && m->dest.port->receiver) ? m->dest.port->receiver->exe.c_str() : "-",
+            m->id, send_size, m->reply.port ? m->reply.port->label.c_str() : "-", strs.c_str());
     }
     (void)option; (void)timeout;  // queues are unbounded: sends never block
     deliver(std::move(m));
