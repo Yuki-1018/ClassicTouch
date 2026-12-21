@@ -312,7 +312,7 @@ PYEOF
     # in backboardd binary). Replicate #329 with dense png to capture it.
     # Setup language list appears late (~470s in #342); tap Japanese row y=672, capture next screen.
     printf '%s\n' '180 button home 100' '200 png w1' '240 tap 320 568' '260 png w2' '300 swipe 320 1000 320 300 400' '330 png w3' '380 button home 100' '395 button home 100' '410 png w4' '420 tap 320 672' '440 png w5' '490 button home 100' '505 button home 100' '520 png w6' '530 tap 320 672' '550 png w7' '640 button home 100' '655 button home 100' '670 png w8' '680 tap 320 672' '700 png w9' > build/diagnose/input.script
-    if [ "$DIAG_IOS" = "11.4.1" ]; then export IOSUSER_TRACE_EXE=fud; export DIAGNOSE_SECONDS="${DIAGNOSE_SECONDS:-300}"; fi
+    if [ "$DIAG_IOS" = "11.4.1" ]; then export IOSUSER_TRACE_EXE=fud; export DIAGNOSE_SECONDS="${DIAGNOSE_SECONDS:-180}"; fi
     IOSUSER_JIT64_CACHE_MB=64 IOSUSER_DUMP_THREADS=1 IOSUSER_IOKIT_PID=123 IOSUSER_ECHO_STDERR=1 IOSUSER_ECHO_ASL=1 IOSUSER_FAULT_MEM=1 "$IOS_USER" \
         --profile "ios$DIAG_IOS:n51ap" \
         --root "$ROOT/build/diagnose-pkg/rootfs" \
@@ -1727,8 +1727,8 @@ try:
  _a=[_l.strip()[:150] for _l in lines if "assertion failed" in _l.lower() or "unimplemented" in _l.lower()]
  fields.append(("assertctx"," | ".join(_a[:6]) or "none"))
  _ld=[_l.strip()[:220] for _l in lines if any(_k in _l for _k in ("assertion failed","guest reboot","shutdown","halt","power","exit status","exited"))]
- _fud=[re.sub(r"\s+","_",_l.strip())[:170] for _l in lines if ("fud" in _l or "[stderr 113]" in _l or "[asl 113]" in _l) and "Preferences/Logging" not in _l]
- _fud=_fud[:6]+_fud[-18:]
+ _fud=[re.sub(r"\s+","_",_l.strip())[:170] for _l in lines if ("fud" in _l or "113_" in _l or "pid113" in _l or "[stderr 113]" in _l) and "Preferences/Logging" not in _l]
+ _fud=_fud[:4]+_fud[-20:]
  fields.append(("fudctx"," | ".join(_fud) or "none"))
  fields.append(("ldctx"," | ".join(_ld[-8:]) or "none"))
  _b=[_l.strip()[:110] for _l in lines if "backboardd" in _l or "SpringBoard" in _l]
