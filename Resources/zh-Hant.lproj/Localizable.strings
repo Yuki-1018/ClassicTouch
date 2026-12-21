@@ -510,3 +510,6 @@
 "winrt_iso_no_eltorito_title" = "未偵測到 UEFI El Torito 開機記錄";
 "winrt_iso_no_eltorito_msg" = "此 ISO 不包含 ISO-9660 El Torito（\"CD001\"）開機記錄（可能是純 UDF 映像檔）。ARM32 UEFI 不含 UDF 驅動程式，開機將停留在僅顯示 BLK0 的 UEFI Shell。\n\n請改用支援 El Torito 的 ARM32 UEFI ISO（例如 Windows RT 8.1 Update 3 9600.17053 / 9600.17328）或可開機 FAT32 VHD/IMG。";
 
+
+"settings_log_trim" = "Trim Boot Log Automatically";
+"settings_log_trim_desc" = "Discard old boot log data past a size limit to avoid slowdowns";

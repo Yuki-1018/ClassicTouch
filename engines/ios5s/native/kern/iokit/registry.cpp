@@ -1601,7 +1601,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
     Req q(m);
     std::unique_ptr<Message> rep;
     auto simple = [&](int32_t kr) {
-        if (kr) fprintf(stderr, "[fail] iokit [%d] id %d %s on %s -> 0x%x\n", sender.pid, m.id, k_.mig_name(m.id),
+        if (kr && log_dedupe("iokitfail:" + std::to_string(m.id) + (target ? target->name : it ? "iterator" : conn ? conn->service->name : "main"))) fprintf(stderr, "[fail] iokit [%d] id %d %s on %s -> 0x%x\n", sender.pid, m.id, k_.mig_name(m.id),
                         target ? target->name.c_str() : it ? "iterator" : conn ? conn->service->name.c_str() : "main", (uint32_t)kr);
         rep = Reply::error(m, kr);
     };
@@ -1721,7 +1721,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         }
         ValueRef fb;
         if (!v && (fb = fallback_property(name, target))) v = fb.get();
-        if (k_.trace || !v || name == "display-scale") fprintf(stderr, "[iokit] get_property_recursively(%s, \"%s\") -> %s\n", target ? target->name.c_str() : "?", name.c_str(), v ? "ok" : "not found");
+        if (k_.trace || ((!v || name == "display-scale") && log_dedupe("gpr:" + (target ? target->name : std::string("?")) + ":" + name))) fprintf(stderr, "[iokit] get_property_recursively(%s, \"%s\") -> %s\n", target ? target->name.c_str() : "?", name.c_str(), v ? "ok" : "not found");
         if (!v) { simple(kIOReturnNotFound); break; }
         ool_value(*v);
         break;
@@ -1729,7 +1729,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
     case 2809: {  // io_registry_entry_from_path(path) -> entry
         std::string path = q.cstr(0);
         Entry* e = lookup_path(path);
-        fprintf(stderr, "[iokit] from_path(\"%s\") -> %s\n", path.c_str(), e ? e->name.c_str() : "not found");
+        if (k_.trace || log_dedupe("frompath:" + path)) fprintf(stderr, "[iokit] from_path(\"%s\") -> %s\n", path.c_str(), e ? e->name.c_str() : "not found");
         Reply r(m); r.port(send(port_of(e)));
         rep = r.build();
         break;

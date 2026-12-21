@@ -31,6 +31,8 @@ void jit_pcache_set_filter(bool (*)()) {}
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <deque>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -229,6 +231,11 @@ void verify_hook(int, const DynarmicPcacheBlock* b) {
 }
 
 // ---- record ----
+// Recording runs on every JIT-compiling thread. Writing synchronously under one
+// mutex serialised all translation behind fwrite (1.25M blocks / 382 MB in one
+// device boot, progress bar crawling late in boot). Hooks now only copy the
+// record into a bounded queue; one writer thread appends to the file. A full
+// queue drops records (those blocks just translate normally next boot).
 std::mutex r_mu;
 FILE* r_f = nullptr;
 uint64_t r_off = 0;
@@ -236,6 +243,52 @@ std::vector<Idx> r_idx;
 std::unordered_set<uint64_t> r_seen;
 std::atomic<bool> r_on{false};
 std::atomic<uint64_t> r_skipped{0};
+std::atomic<uint64_t> r_dropped{0};
+
+struct QItem { Rec r; std::vector<uint8_t> body; };
+std::deque<QItem> r_queue;
+uint64_t r_queue_bytes = 0;
+std::condition_variable r_cv;
+std::thread r_writer;
+bool r_writer_stop = false;   // drain, then exit
+bool r_writer_drop = false;   // exit without writing the rest
+
+void writer_main() {
+    for (;;) {
+        QItem it;
+        {
+            std::unique_lock<std::mutex> l(r_mu);
+            r_cv.wait(l, [] { return r_writer_stop || !r_queue.empty(); });
+            if (r_queue.empty()) return;  // stop requested and drained
+            if (r_writer_drop) { r_queue.clear(); r_queue_bytes = 0; return; }
+            it = std::move(r_queue.front());
+            r_queue.pop_front();
+            r_queue_bytes -= it.r.total;
+        }
+        if (!r_f) continue;
+        fwrite(&it.r, sizeof it.r, 1, r_f);
+        fwrite(it.body.data(), 1, it.body.size(), r_f);
+        r_idx.push_back({it.r.desc, r_off});
+        r_off += it.r.total;
+        static const uint64_t cap = [] { const char* e = getenv("IOSUSER_JIT_PCACHE_MAX_MB"); return (uint64_t)(e ? atol(e) : 768) << 20; }();
+        if (r_off > cap) r_on = false;
+    }
+}
+
+// Stop the writer (draining unless drop) and join it. Call with r_on already false.
+void writer_join(bool drop) {
+    if (!r_writer.joinable()) return;
+    {
+        std::lock_guard<std::mutex> l(r_mu);
+        r_writer_stop = true;
+        r_writer_drop = drop;
+    }
+    r_cv.notify_all();
+    r_writer.join();
+    std::lock_guard<std::mutex> l(r_mu);
+    r_queue.clear(); r_queue_bytes = 0;
+    r_writer_stop = false; r_writer_drop = false;
+}
 
 void record_hook(int, const DynarmicPcacheBlock* b) {
     if (!r_on.load(std::memory_order_relaxed)) return;
@@ -243,21 +296,21 @@ void record_hook(int, const DynarmicPcacheBlock* b) {
     const uint64_t key = b->desc * 0x9E3779B97F4A7C15ull ^ b->guest_hash ^ (b->end_desc << 1);
     const uint32_t code_pad = (b->code_size + 7) & ~7u;
     const uint32_t total = (uint32_t)(sizeof(Rec) + code_pad + b->n_relocs * sizeof(DynarmicPcacheReloc) + b->n_links * sizeof(DynarmicPcacheLink) + 7) & ~7u;
-    std::lock_guard<std::mutex> l(r_mu);
-    if (!r_f || !r_seen.insert(key).second) return;
-    Rec r{total, b->code_size, b->desc, b->end_desc, b->guest_hash, b->align, b->n_relocs, b->n_links, 0};
-    static const uint8_t zeros[8] = {};
-    fwrite(&r, sizeof r, 1, r_f);
-    fwrite(b->code, 1, b->code_size, r_f);
-    fwrite(zeros, 1, code_pad - b->code_size, r_f);
-    fwrite(b->relocs, sizeof(DynarmicPcacheReloc), b->n_relocs, r_f);
-    fwrite(b->links, sizeof(DynarmicPcacheLink), b->n_links, r_f);
-    const uint32_t used = (uint32_t)(sizeof(Rec) + code_pad + b->n_relocs * sizeof(DynarmicPcacheReloc) + b->n_links * sizeof(DynarmicPcacheLink));
-    fwrite(zeros, 1, total - used, r_f);
-    r_idx.push_back({b->desc, r_off});
-    r_off += total;
-    static const uint64_t cap = [] { const char* e = getenv("IOSUSER_JIT_PCACHE_MAX_MB"); return (uint64_t)(e ? atol(e) : 768) << 20; }();
-    if (r_off > cap) r_on = false;
+    QItem it;
+    it.r = Rec{total, b->code_size, b->desc, b->end_desc, b->guest_hash, b->align, b->n_relocs, b->n_links, 0};
+    it.body.assign(total - sizeof(Rec), 0);
+    uint8_t* w = it.body.data();
+    memcpy(w, b->code, b->code_size); w += code_pad;
+    memcpy(w, b->relocs, b->n_relocs * sizeof(DynarmicPcacheReloc)); w += b->n_relocs * sizeof(DynarmicPcacheReloc);
+    memcpy(w, b->links, b->n_links * sizeof(DynarmicPcacheLink));
+    {
+        std::lock_guard<std::mutex> l(r_mu);
+        if (!r_f || r_writer_stop || !r_seen.insert(key).second) return;
+        if (r_queue_bytes > (32ull << 20)) { r_dropped.fetch_add(1, std::memory_order_relaxed); return; }
+        r_queue_bytes += total;
+        r_queue.push_back(std::move(it));
+    }
+    r_cv.notify_one();
 }
 
 bool load(const std::string& path) {
@@ -357,6 +410,7 @@ void jit_pcache_init(const std::string& path) {
     r_skipped = 0;
     r_on = true;
     g_recording = true;
+    r_writer = std::thread(writer_main);
     dynarmic_pcache_record = record_hook;
     const char* e = getenv("IOSUSER_JIT_PCACHE_RECORD_S");
     const double secs = e ? atof(e) : 600;
@@ -387,7 +441,7 @@ void jit_pcache_finish() {
     }
     if (!g_recording) return;
     r_on = false;
-    std::lock_guard<std::mutex> l(r_mu);
+    writer_join(false);
     if (!r_f) return;
     std::stable_sort(r_idx.begin(), r_idx.end(), [](const Idx& a, const Idx& b) { return a.desc < b.desc; });
     Header h{};
@@ -405,8 +459,9 @@ void jit_pcache_finish() {
     r_f = nullptr;
     const std::string tmp = g_path + ".tmp";
     if (ok && rename(tmp.c_str(), g_path.c_str()) == 0) {
-        fprintf(stderr, "[pcache] wrote %s: %zu blocks, %.1f MB (%llu app blocks skipped)\n", g_path.c_str(), r_idx.size(),
-                (r_off + r_idx.size() * sizeof(Idx)) / 1048576.0, (unsigned long long)r_skipped.load());
+        fprintf(stderr, "[pcache] wrote %s: %zu blocks, %.1f MB (%llu app blocks skipped, %llu dropped)\n", g_path.c_str(), r_idx.size(),
+                (r_off + r_idx.size() * sizeof(Idx)) / 1048576.0, (unsigned long long)r_skipped.load(),
+                (unsigned long long)r_dropped.load());
     } else {
         fprintf(stderr, "[pcache] writing %s failed\n", g_path.c_str());
         unlink(tmp.c_str());
@@ -420,7 +475,7 @@ bool jit_pcache_recording() { return g_recording && r_on.load(); }
 void jit_pcache_discard() {
     if (!g_recording) return;
     r_on = false;
-    std::lock_guard<std::mutex> l(r_mu);
+    writer_join(true);
     if (r_f) {
         fclose(r_f);
         r_f = nullptr;

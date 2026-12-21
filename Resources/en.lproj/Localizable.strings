@@ -523,3 +523,6 @@
 "ubuntutouch_cfg_userdata" = "Userdata QCOW2 Disk";
 "ubuntutouch_downloading_overlays" = "Downloading Mesa & Mir Overlays";
 "ubuntutouch_building_rootfs" = "Building Ubuntu Touch Virt Rootfs";
+
+"settings_log_trim" = "Trim Boot Log Automatically";
+"settings_log_trim_desc" = "Discard old boot log data past a size limit to avoid slowdowns";

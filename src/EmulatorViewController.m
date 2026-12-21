@@ -27,6 +27,50 @@
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <sys/stat.h>
+#include <string.h>
+
+
+// Boot-log trimmer (Settings > Emulation, default ON): guest daemons can emit
+// tens of MB of repetitive diagnostics; an unbounded last_boot.log makes the
+// log file itself a boot bottleneck. Past 8 MB keep only the last 1 MB.
+static void *ClassicLogTrimThread(void *arg) {
+    (void)arg;
+    for (;;) {
+        sleep(2);
+        struct stat st;
+        if (fstat(STDERR_FILENO, &st) != 0 || st.st_size <= (off_t)(8 << 20)) continue;
+        flockfile(stderr);
+        fflush(stderr);
+        if (fstat(STDERR_FILENO, &st) == 0 && st.st_size > (off_t)(8 << 20)) {
+            const off_t keep = 1 << 20;
+            char *buf = (char *)malloc((size_t)keep);
+            ssize_t got = buf ? pread(STDERR_FILENO, buf, (size_t)keep, st.st_size - keep) : -1;
+            if (got > 0 && ftruncate(STDERR_FILENO, 0) == 0) {
+                // Start at a line boundary.
+                const char *nl = (const char *)memchr(buf, '\n', (size_t)got);
+                const char *start = nl ? nl + 1 : buf;
+                ssize_t len = got - (start - buf);
+                if (pwrite(STDERR_FILENO, start, (size_t)len, 0) == len)
+                    fseeko(stderr, len, SEEK_SET);
+                fprintf(stderr, "[log] trimmed boot log from %lld bytes (kept last %lld)\n",
+                        (long long)st.st_size, (long long)len);
+            }
+            free(buf);
+        }
+        funlockfile(stderr);
+    }
+    return NULL;
+}
+static void ClassicStartLogTrimmerIfEnabled(void) {
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    id obj = [[NSUserDefaults standardUserDefaults] objectForKey:@"ClassicTouch_LogTrimEnabled"];
+    if (obj != nil && ![obj boolValue]) return;  // default ON
+    dispatch_once(&once, ^{
+        pthread_t th;
+        if (pthread_create(&th, NULL, ClassicLogTrimThread, NULL) == 0) pthread_detach(th);
+    });
+}
 
 extern int lighttouch_android_ensure_cache(const char *cache_path, const char *system_path);
 #include <pthread.h>
@@ -5680,6 +5724,7 @@ cleanup:
     [@"1" writeToFile:flagPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
     freopen([logPath UTF8String], "w", stderr);
     setvbuf(stderr, NULL, _IOLBF, 4096);
+    ClassicStartLogTrimmerIfEnabled();
     fprintf(stderr, "[EmulatorVC] Booting %s (base=%s state=%s)\n",
             [self.machineName UTF8String] ?: "",
             [self.baseDirPath UTF8String] ?: "",

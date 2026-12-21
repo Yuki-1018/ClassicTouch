@@ -60,6 +60,7 @@ typedef NS_ENUM(NSInteger, CarrierRow) {
 typedef NS_ENUM(NSInteger, EmulationRow) {
     EmulationRowClipboard = 0,
     EmulationRowRotation,
+    EmulationRowLogTrim,
     EmulationRowCount
 };
 
@@ -286,7 +287,13 @@ static UIImage *SettingsBadgeIcon(NSString *symbolName, UIColor *bgColor) {
         }
         toggle.tag = indexPath.row;
         
-        if (indexPath.row == EmulationRowClipboard) {
+        if (indexPath.row == EmulationRowLogTrim) {
+            cell.textLabel.text = SettingsL(@"settings_log_trim");
+            cell.detailTextLabel.text = SettingsL(@"settings_log_trim_desc");
+            cell.imageView.image = SettingsBadgeIcon(@"doc.text.fill", [UIColor systemGrayColor]);
+            id obj = [[NSUserDefaults standardUserDefaults] objectForKey:@"ClassicTouch_LogTrimEnabled"];
+            toggle.on = (obj == nil) ? YES : [obj boolValue];
+        } else if (indexPath.row == EmulationRowClipboard) {
             cell.textLabel.text = SettingsL(@"settings_clipboard_sharing");
             cell.detailTextLabel.text = SettingsL(@"settings_clipboard_sharing_desc");
             cell.imageView.image = SettingsBadgeIcon(@"doc.on.clipboard.fill", [UIColor systemTealColor]);
@@ -414,6 +421,8 @@ static UIImage *SettingsBadgeIcon(NSString *symbolName, UIColor *bgColor) {
         [[NSUserDefaults standardUserDefaults] setBool:sender.isOn forKey:@"ClassicTouch_ClipboardSyncEnabled"];
     } else if (sender.tag == EmulationRowRotation) {
         [[NSUserDefaults standardUserDefaults] setBool:sender.isOn forKey:@"ClassicTouch_iPadLandscapeRotate"];
+    } else if (sender.tag == EmulationRowLogTrim) {
+        [[NSUserDefaults standardUserDefaults] setBool:sender.isOn forKey:@"ClassicTouch_LogTrimEnabled"];
     }
     [[NSUserDefaults standardUserDefaults] synchronize];
 }

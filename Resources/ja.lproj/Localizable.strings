@@ -523,3 +523,6 @@
 "ubuntutouch_cfg_userdata" = "ユーザーデータ QCOW2 ディスク";
 "ubuntutouch_downloading_overlays" = "Mesa・Mir オーバーレイをダウンロード中";
 "ubuntutouch_building_rootfs" = "Ubuntu Touch Virt Rootfs を構築中";
+
+"settings_log_trim" = "ログを自動で破棄";
+"settings_log_trim_desc" = "一定サイズを超えたら古いブートログを破棄して遅延を防ぐ";

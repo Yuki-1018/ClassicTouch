@@ -510,3 +510,6 @@
 "winrt_iso_no_eltorito_title" = "No UEFI El Torito Boot Record Found";
 "winrt_iso_no_eltorito_msg" = "This ISO does not contain an ISO-9660 El Torito (\"CD001\") boot record (it appears to be UDF-only or non-bootable). Because the ARM32 UEFI firmware has no UDF driver, booting from it will stop at the UEFI Shell with BLK0 only.\n\nPlease use an El Torito ARM32 UEFI ISO (such as Windows RT 8.1 Update 3 9600.17053 / 9600.17328) or a bootable FAT32 .vhd/.img USB disk image.";
 
+
+"settings_log_trim" = "Trim Boot Log Automatically";
+"settings_log_trim_desc" = "Discard old boot log data past a size limit to avoid slowdowns";

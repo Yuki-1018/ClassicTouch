@@ -510,3 +510,6 @@
 "winrt_iso_no_eltorito_title" = "UEFI El Torito 부트 레코드 없음";
 "winrt_iso_no_eltorito_msg" = "이 ISO에는 ISO-9660 El Torito(\"CD001\") 부트 레코드가 없습니다(UDF 전용이거나 비부팅 ISO일 수 있음). ARM32 UEFI에는 UDF 드라이버가 없어 UEFI 셸에서 BLK0만 표시됩니다.\n\nEl Torito ARM32 UEFI ISO(예: Windows RT 8.1 Update 3 9600.17053 / 9600.17328) 또는 부팅 가능한 FAT32 VHD/IMG를 사용하세요.";
 
+
+"settings_log_trim" = "Trim Boot Log Automatically";
+"settings_log_trim_desc" = "Discard old boot log data past a size limit to avoid slowdowns";
