@@ -1344,7 +1344,7 @@ try:
         _ents = []
         for _i in range(_enc):
             _do, _ns, _nc = struct.unpack_from('<QII', data, _lso + _eno + 16*_i)
-            _ents.append((va_of(_do), _ns, _nc))
+            _ents.append(((_do if _do > 0x100000000 else va_of(_do)), _ns, _nc))
         _ent_by_va = {a: (ns, nc) for a, ns, nc in _ents if a}
         def _sym(va):
             i = _bis.bisect_right(_starts, va) - 1
