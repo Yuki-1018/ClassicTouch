@@ -508,7 +508,7 @@ void apply_port_actions(Kernel& k, Task& c, Task& p, uint32_t pap, uint32_t pa_s
             for (int x = 1; x < 14; x++)
                 if (mask & (1u << x)) { c.exc[x].port = port; c.exc[x].behavior = behavior; c.exc[x].flavor = flavor; }
         }   // 2 PSPA_AU_SESSION, 3 PSPA_IMP_WATCHPORTS: not modeled
-        if (k.trace) fprintf(stderr, "[proc] spawn port action type %u which %u = 0x%x (%s)\n", type, which, name, port ? port->label.c_str() : "null");
+        fprintf(stderr, "[proc] spawn port action type %u which %u = 0x%x (%s)\n", type, which, name, port ? port->label.c_str() : "null");
     }
 }
 
