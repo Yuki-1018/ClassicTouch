@@ -47,7 +47,7 @@ Ret sys_bsdthread_register(Kernel& k, const uint32_t* a) {
         if (k.trace) fprintf(stderr, "[thr] bsdthread_register(threadstart 0x%x, wqthread 0x%x, pthsize %u) iOS 8\n", a[0], a[1], a[2]);
         // DISPATCHFUNC | FINEPRIO | BSDTHREADCTL | SETSELF | QOS_MAINTENANCE | QOS_DEFAULT (PTHREAD_FEATURE_SUPPORTED)
         // iOS 12 libdispatch uses PTHREAD_FEATURE_KEVENT (0x40) | PTHREAD_FEATURE_WORKLOOP (0x80).
-        uint32_t feats = profile::ios12plus() ? 0x400000dfu : 0x4000001fu;
+        uint32_t feats = profile::ios11plus() ? 0x400000dfu : 0x4000001fu;  // iOS 11 libdispatch also requires KEVENT|WORKLOOP (launchd brk #1 otherwise); iOS 12 value unchanged
         return Ret::ok(feats);
     }
     t.targconc = a[4];

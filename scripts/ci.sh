@@ -1748,7 +1748,7 @@ fields.append(("host_exit",_ex))
 _hi=[_i for _i,_l in enumerate(lines) if "[host] fatal" in _l]
 fields.append(("hostbt"," | ".join(_l.strip()[:220] for _l in lines[_hi[0]+1:_hi[0]+15]) if _hi else "none"))
 fields.append(("boottail"," | ".join(_l.strip()[:130] for _l in lines[-6:]) or "none"))
-fields.append(("sysctx"," | ".join(_l.strip()[:120] for _l in lines if ("[bsd]" in _l or "[mach]" in _l or "[trap]" in _l))[:3200] or "none"))
+fields.append(("sysctx"," | ".join(_l.strip()[:120] for _l in lines if ("[bsd]" in _l or "[mach]" in _l or "[trap]" in _l))[-3200:] or "none"))
 fields.append(("memctx"," | ".join(_l.strip()[:200] for _l in lines if _l.startswith("[mem]"))[:3000] or "none"))
 fields.append(("boothead"," | ".join(_l.strip()[:110] for _l in lines[:45]) if len(lines)<300 else "big"))
 try:
