@@ -1088,6 +1088,7 @@ int main(int argc, char** argv) {
 #endif
     k.on_reboot = [&, argv](int howto) {
         g_reboots++;
+        fprintf(stderr, "ios-user: guest reboot(0x%x) after %.1f s\n", howto, since_start());
         if (g_halt_next.exchange(false) && !(howto & 8)) {
             fprintf(stderr, "ios-user: shutdown asked by the host: reboot(0x%x) becomes RB_HALT\n", howto);
             howto |= 8;
