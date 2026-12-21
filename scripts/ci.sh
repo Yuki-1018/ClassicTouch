@@ -304,18 +304,6 @@ PYEOF
         "$ROOT/build/diagnose/OpenGLES"
     mkdir -p build/diagnose/overlay/System/Library/Frameworks/OpenGLES.framework
     cp build/diagnose/OpenGLES build/diagnose/overlay/System/Library/Frameworks/OpenGLES.framework/OpenGLES
-    # Diagnose only: seed purplebuddy prefs as setup-complete to verify Home
-    # rendering in parallel (tap delivery to Setup is still unverified).
-    mkdir -p build/diagnose/overlay/private/var/mobile/Library/Preferences
-    cat > build/diagnose/overlay/private/var/mobile/Library/Preferences/com.apple.purplebuddy.plist <<'PLIST'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>SetupDone</key><true/>
-<key>SetupFinishedAllSteps</key><true/>
-<key>SetupVersion</key><string>12.5.8</string>
-</dict></plist>
-PLIST
     set +e
     # Wake/input: run #329 sequence (home/tap/swipe/home/tap) is the only
     # one that produced a full nonblack direct frame (pixstat 11250/11360);
