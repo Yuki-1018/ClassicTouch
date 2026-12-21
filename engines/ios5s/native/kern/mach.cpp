@@ -353,6 +353,8 @@ void Kernel::mach_trap(int num) {
 #ifdef IOS_USER_COOPERATIVE
         if ((option & 1) && thread().restart.has(sched::RestartState::kSendDone)) option &= ~1u;   // S10: sent before the park
 #endif
+        if (trace && (option & 1)) { uint32_t _rem=0,_id=0,_sz=0; mem().read(r0+4,&_sz,4); mem().read(r0+8,&_rem,4); mem().read(r0+20,&_id,4); fprintf(stderr, "[mach] t%llu mach_msg send remote=0x%x id=%d size=%u
+", (unsigned long long)thread().tid, _rem, (int32_t)_id, _sz); }
         if (option & 1) ret = ipc.send(t, r0, option, c.reg(2), c.reg(5), &lk);
 #ifdef IOS_USER_COOPERATIVE
         if ((option & 1) && ret == KERN_SUCCESS) thread().restart.set(sched::RestartState::kSendDone);
