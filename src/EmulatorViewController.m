@@ -63,12 +63,11 @@ static void *ClassicLogTrimThread(void *arg) {
     return NULL;
 }
 static void ClassicStartLogTrimmerIfEnabled(void) {
-    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    static dispatch_once_t once;
     id obj = [[NSUserDefaults standardUserDefaults] objectForKey:@"ClassicTouch_LogTrimEnabled"];
     if (obj != nil && ![obj boolValue]) return;  // default ON
     dispatch_once(&once, ^{
-        pthread_t th;
-        if (pthread_create(&th, NULL, ClassicLogTrimThread, NULL) == 0) pthread_detach(th);
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ ClassicLogTrimThread(NULL); });
     });
 }
 
