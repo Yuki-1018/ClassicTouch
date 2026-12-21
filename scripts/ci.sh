@@ -1337,10 +1337,43 @@ try:
             _fr.append('>'.join(_img(int(x,16)) for x in re.findall(r'0x[0-9a-f]+',l) if int(x,16)>0x100000000))
             if len(_fr)>=6: break
     ev.append('frimg='+' || '.join(_fr))
+    # Symbolize the fud chain via dyld cache local symbols.
+    try:
+        _lso, = struct.unpack_from('<Q', data, 72)
+        _nlo, _nlc, _sto, _sts, _eno, _enc = struct.unpack_from('<6I', data, _lso)
+        _ents = []
+        for _i in range(_enc):
+            _do, _ns, _nc = struct.unpack_from('<QII', data, _lso + _eno + 16*_i)
+            _ents.append((va_of(_do), _ns, _nc))
+        _ent_by_va = {a: (ns, nc) for a, ns, nc in _ents if a}
+        def _sym(va):
+            i = _bis.bisect_right(_starts, va) - 1
+            if i < 0: return '%x:?' % va
+            a, pth = imgs[i]
+            ent = _ent_by_va.get(a)
+            if not ent: return '%s+%x' % (pth.rsplit('/',1)[-1], va-a)
+            ns, nc = ent
+            best = None
+            for k in range(ns, ns+nc):
+                strx, typ, sect, desc, val = struct.unpack_from('<IBBhQ', data, _lso + _nlo + 16*k)
+                if val and val <= va and (best is None or val > best[0]):
+                    best = (val, strx)
+            if not best: return '%s+%x' % (pth.rsplit('/',1)[-1], va-a)
+            so = _lso + _sto + best[1]
+            end = data.find(b'\0', so)
+            return '%s:%s+%x' % (pth.rsplit('/',1)[-1], data[so:end].decode('utf-8','replace')[:80], va-best[0])
+        _fsym = []
+        for l in log.splitlines():
+            if '[frames64]' in l and 'pid 113' in l:
+                _fsym.append('>'.join(_sym(int(x,16)) for x in re.findall(r'0x[0-9a-f]+', l) if int(x,16) > 0x100000000))
+                break
+        ev.append('fudsym=' + (' || '.join(_fsym) or 'none'))
+    except Exception as _e:
+        ev.append('fudsym=err:%r' % (_e,))
     del data
 except Exception as e:
     ev.append('ev_err=%r' % (e,))
-fields.append(('ev', ' '.join(x for x in ev if x.startswith(('frimg','align_init','align_reads','ev_err')))))
+fields.append(('ev', ' '.join(x for x in ev if x.startswith(('frimg','fudsym','align_init','align_reads','ev_err')))))
 missing = sorted(set(re.findall(r'get_matching_services? (?:<dict>.*?<string>([A-Za-z0-9_.-]+)</string>|([A-Za-z0-9_.-]+)) -> 0', log)[0:0] + [a or b for a,b in re.findall(r'get_matching_services? (?:<dict>.*?<string>([A-Za-z0-9_.-]+)</string>|([A-Za-z0-9_.-]+)) -> 0', log)]))
 lines = log.strip().splitlines()
 tail = [re.sub(r'\s+', '_', l.strip())[:160] for l in lines[-6:]]
