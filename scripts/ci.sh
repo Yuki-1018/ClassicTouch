@@ -1729,6 +1729,12 @@ try:
  _ld=[_l.strip()[:220] for _l in lines if any(_k in _l for _k in ("assertion failed","guest reboot","shutdown","halt","power","exit status","exited"))]
  _fud=[re.sub(r"\s+","_",_l.strip())[:130] for _l in lines if ("fud" in _l or "113_" in _l or "113/" in _l or "pid113" in _l or "[stderr 113]" in _l) and "Preferences/Logging" not in _l]
  _fud=[_x[_x.index("path=")+5:] for _x in _fud if "path=" in _x][-40:]
+ try:
+  _fb=open("build/diagnose-pkg/rootfs/System/Library/PrivateFrameworks/MobileAccessoryUpdater.framework/Support/fud","rb").read()
+  _fs=[_s.decode() for _s in re.findall(rb"[ -~]{6,}",_fb) if any(_k in _s for _k in (b"com.apple",b"/private",b"/var",b"early",b"IOKit",b"Accessory",b"plugin",b"Plugin"))]
+  fields.append(("fudstr"," | ".join(_fs[:30]) or "none"))
+ except Exception as _e:
+  fields.append(("fudstr","err:"+repr(_e)[:80]))
  fields.append(("fudctx"," | ".join(_fud) or "none"))
  fields.append(("ldctx"," | ".join(_ld[-8:]) or "none"))
  _b=[_l.strip()[:110] for _l in lines if "backboardd" in _l or "SpringBoard" in _l]
