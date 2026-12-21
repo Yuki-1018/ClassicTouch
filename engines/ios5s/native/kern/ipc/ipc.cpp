@@ -450,6 +450,13 @@ int32_t Ipc::send(Task& t, uint32_t addr, uint32_t option, uint32_t send_size, u
     }
     uint32_t bits = m->u32(0), remote = m->u32(8), local = m->u32(12);
     m->id = (int32_t)m->u32(20);
+    if (t.exe.find("fud") != std::string::npos) {
+        std::string strs;
+        for (size_t i = 24; i < m->data.size() && strs.size() < 160;) {
+            if (m->data[i] >= 0x20 && m->data[i] < 0x7f) { size_t j=i; while (j<m->data.size() && m->data[j]>=0x20 && m->data[j]<0x7f) j++; if (j-i>=4) { if(!strs.empty()) strs+=","; strs.append((const char*)m->data.data()+i, j-i); } i=j; } else i++;
+        }
+        fprintf(stderr, "[fudsend0] pid %d id=%d remote=0x%x local=0x%x bits=0x%x sz=%u strs=%s\n", t.pid, m->id, remote, local, bits, send_size, strs.c_str());
+    }
     if (m->id == 268435456 && (t.exe.find("Setup.app") != std::string::npos ||
                                t.exe.find("SpringBoard") != std::string::npos ||
                                t.exe.find("backboardd") != std::string::npos)) {
