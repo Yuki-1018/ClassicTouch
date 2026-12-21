@@ -38,6 +38,7 @@
 #include "kern/pty.h"
 #include "kern/guest_abi.h"
 #include "kern/vfsops.h"
+#include "kern/logdedupe.h"
 
 namespace kern {
 std::atomic<bool> g_data_mounted{false};
@@ -418,7 +419,7 @@ Ret sys_open(Kernel& k, const uint32_t* a) {
     }
     // No controlling terminal: xnu says ENXIO. The host's /dev/tty says EPERM in the iOS app sandbox.
     if (fd < 0 && errno == EPERM && g == "/dev/tty") errno = ENXIO;
-    if (k.trace || fd < 0) fprintf(stderr, "[vfs] %d open %s -> %s = %d%s\n", k.task().pid, g.c_str(), h.c_str(), fd, fd < 0 ? strerror(errno) : "");
+    if (k.trace || (fd < 0 && log_dedupe("vfs:" + g))) fprintf(stderr, "[vfs] %d open %s -> %s = %d%s\n", k.task().pid, g.c_str(), h.c_str(), fd, fd < 0 ? strerror(errno) : "");
     if (fd < 0) return Ret::fail(errno);
     auto f = std::make_shared<HostFile>(fd);
     f->gpath = k.vfs.canonical(g, k.task().cwd);

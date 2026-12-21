@@ -23,6 +23,7 @@
 #include "kern/kernel.h"
 #include "kern/iokit/user_client.h"
 #include "kern/timerq.h"
+#include "kern/logdedupe.h"
 #include "host/perf.h"
 #include "gfx/gfx.h"
 
@@ -1673,7 +1674,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         else if (Desc* d = q.desc(0)) text.assign(d->ool.begin(), d->ool.end());
         ValueRef md = parse_xml(text.c_str());
         std::vector<Entry*> found = md ? match(*md) : std::vector<Entry*>{};
-        fprintf(stderr, "[iokit] get_matching_services %s -> %zu\n", text.c_str(), found.size());
+        if (log_dedupe("gms:" + text)) fprintf(stderr, "[iokit] get_matching_services %s -> %zu\n", text.c_str(), found.size());
         Reply r(m); r.port(send(new_iter(std::move(found))));
         if (m.id == 2857) { r.ndr(); r.u32(0); }
         rep = r.build();
@@ -1686,7 +1687,8 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         else if (Desc* d = q.desc(0)) text.assign(d->ool.begin(), d->ool.end());
         ValueRef md = parse_xml(text.c_str());
         std::vector<Entry*> found = md ? match(*md) : std::vector<Entry*>{};
-        if (k_.trace || found.empty() || sender.exe.find("backboardd") != std::string::npos) fprintf(stderr, "[iokit] get_matching_service pid%d %s %s -> %zu\n", sender.pid, sender.exe.c_str(), text.c_str(), found.size());
+        if (k_.trace || ((found.empty() || sender.exe.find("backboardd") != std::string::npos) && log_dedupe("gm:" + sender.exe + text)))
+            fprintf(stderr, "[iokit] get_matching_service pid%d %s %s -> %zu\n", sender.pid, sender.exe.c_str(), text.c_str(), found.size());
         Reply r(m);
         if (found.empty()) r.port(Right{}); else r.port(send(port_of(found[0])));
         if (mid == 2874) { r.ndr(); r.u32(0); }
