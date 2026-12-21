@@ -1727,7 +1727,7 @@ try:
  _a=[_l.strip()[:150] for _l in lines if "assertion failed" in _l.lower() or "unimplemented" in _l.lower()]
  fields.append(("assertctx"," | ".join(_a[:6]) or "none"))
  _ld=[_l.strip()[:220] for _l in lines if any(_k in _l for _k in ("assertion failed","guest reboot","shutdown","halt","power","exit status","exited"))]
- _fud=[re.sub(r"\s+","_",_l.strip())[:120] for _l in lines if ("113" in _l or "fud" in _l) and any(_k in _l for _k in ("xpc","bootstrap","notify","iokit","mach_port","service")) and "Preferences/Logging" not in _l]
+ _fud=[re.sub(r"\s+","_",_l.strip())[:120] for _l in lines if ("113" in _l or "fud" in _l) and any(_k in _l for _k in ("kevent","kqueue","workq")) and "Preferences/Logging" not in _l]
  _fud=_fud[-14:]
  try:
   _bundles=sorted(os.listdir("build/diagnose-pkg/rootfs/System/Library/AccessoryUpdaterBundles"))
