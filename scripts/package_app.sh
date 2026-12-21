@@ -110,12 +110,11 @@ if [ "$(uname -s)" = Darwin ]; then LDID="${LDID:-$(command -v ldid || echo ldid
 find "$BUNDLE/Frameworks" -type f \( -name "*.dylib" -o -name "OpenGL" \) -exec "$LDID" -Cadhoc -S {} +
 "$LDID" -Cadhoc -S"$ROOT/entitlements.plist" "$BUNDLE/$APP_NAME"
 
-# Create .ipa and .tipa (TrollStore IPA)
+# Create .ipa only (tipa no longer needed)
 cd "$DIST"
 zip -qry "$IPA" Payload
-cp -f "$IPA" "$TIPA"
 
-echo "=== Created IPA & TIPA ==="
+echo "=== Created IPA ==="
 ls -lh "$IPA" "$TIPA"
 
 # Create Debian package (.deb) for Theos / Cydia / Sileo / Filza installation

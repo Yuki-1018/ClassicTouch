@@ -139,6 +139,7 @@ public:
             jit_->SetTaskSpace(task_owner_.get());
         } else {
             fprintf(stderr, "[jit64] task space alloc failed; keeping previous space\n");
+            if (!task_owner_) throw std::bad_alloc{};
         }
     }
     static size_t cur_slot() { return t_cur64 ? t_cur64->slot_ : 0; }
@@ -151,7 +152,12 @@ public:
         while (!stop_) {
             in_run_ = true;
             t_cur64 = this;
-            HaltReason hr = jit_->Run();
+            HaltReason hr;
+            try { hr = jit_->Run(); } catch (const std::bad_alloc&) {
+                in_run_ = false;
+                code_memory_wait(cmw_n_, cmw_since_, "running thread bad_alloc");
+                continue;
+            }
             in_run_ = false;
             if (stop_) break;
             if (Has(hr, HaltReason::UserDefined2) && sample_pid_ >= 0) { print_sample("run"); sample_pid_ = -1; }
