@@ -40,7 +40,7 @@
 #include "kern/vfsops.h"
 
 namespace kern {
-std::atomic<bool> g_ios12_data_mounted{false};
+std::atomic<bool> g_data_mounted{false};
 bool conninfo_ioctl(Kernel& k, int hfd, uint32_t req, uint32_t arg, Ret& r);   // kern/bsd_net.cpp
 std::string open_write_path(Kernel& k, const std::string& g, const std::string& cwd, int flags);
 namespace {
@@ -1954,10 +1954,11 @@ bool is_data_path(const std::string& g) {
 }
 Ret sys_getfsstat64(Kernel& k, const uint32_t* a) {
     // Root (the rootfs) and the data partition (the overlay). (buf, bufsize, flags)
-    // On iOS 12 boot under launchd (pid 1), hide /private/var until mount() mounts it so
-    // fsck_hfs -q /dev/rdisk0s2 does not fail with "volume /private/var is mounted with write access".
+    // On iOS 11+ boot under launchd (pid 1), hide /private/var until mount() mounts it so
+    // fsck_hfs -q /dev/rdisk0s2 does not fail (exit 8) with "volume /private/var is mounted
+    // with write access"; launchd halts (reboot RB_HALT) when fsck fails.
     uint32_t count = 2;
-    if (profile::ios12plus() && !g_ios12_data_mounted.load(std::memory_order_relaxed)) {
+    if (profile::ios11plus() && !g_data_mounted.load(std::memory_order_relaxed)) {
         std::lock_guard<std::mutex> lk(k.ipc.mu);
         if (k.find_task(1) != nullptr) count = 1;
     }

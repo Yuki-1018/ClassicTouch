@@ -22,7 +22,7 @@
 #include "kern/hostio.h"
 
 namespace kern {
-extern std::atomic<bool> g_ios12_data_mounted;
+extern std::atomic<bool> g_data_mounted;
 namespace {
 
 // --- reboot(howto) ---
@@ -305,7 +305,7 @@ Ret sys_mount(Kernel& k, const uint32_t* a) {
     std::string g = k.vfs.canonical(k.gpath(a[1]), "/");
     if (k.trace) fprintf(stderr, "[bsd] mount(%s, %s, 0x%x)\n", type.c_str(), g.c_str(), a[2]);
     if ((type == "hfs" || type == "apfs") && (g == "/" || g == "/private/var")) {
-        if (g == "/private/var") g_ios12_data_mounted.store(true, std::memory_order_relaxed);
+        if (g == "/private/var") g_data_mounted.store(true, std::memory_order_relaxed);
         return Ret::ok(0);
     }
     return Ret::fail(EPERM);
