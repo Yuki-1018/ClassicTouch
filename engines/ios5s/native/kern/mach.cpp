@@ -353,7 +353,11 @@ void Kernel::mach_trap(int num) {
 #ifdef IOS_USER_COOPERATIVE
         if ((option & 1) && thread().restart.has(sched::RestartState::kSendDone)) option &= ~1u;   // S10: sent before the park
 #endif
-        if (trace && (option & 1)) { uint32_t _rem=0,_id=0,_sz=0; mem().read(r0+4,&_sz,4); mem().read(r0+8,&_rem,4); mem().read(r0+20,&_id,4); fprintf(stderr, "[mach] t%llu mach_msg send remote=0x%x id=%d size=%u\n", (unsigned long long)thread().tid, _rem, (int32_t)_id, _sz); }
+        if (trace && (option & 1)) { uint32_t _bits=0,_rem=0,_loc=0,_id=0,_sz=0; mem().read(r0,&_bits,4); mem().read(r0+4,&_sz,4); mem().read(r0+8,&_rem,4); mem().read(r0+12,&_loc,4); mem().read(r0+20,&_id,4);
+            const char* _lab="?"; const char* _kind="-"; int _rpid=-1; const char* _rexe="-";
+            if (auto* _e=t.space.find(_rem); _e && _e->port) { _lab=_e->port->label.c_str(); if (_e->port->kobj) _kind=_e->port->kobj->kind(); if (_e->port->receiver) { _rpid=_e->port->receiver->pid; _rexe=_e->port->receiver->exe.c_str(); } }
+            char _asc[161]; uint32_t _n=c.reg(2); if (_n>160) _n=160; for (uint32_t _i=0;_i<_n;_i++){ uint8_t _b=0; mem().read(r0+_i,&_b,1); _asc[_i]=(_b>=32&&_b<127)?(char)_b:'.'; } _asc[_n]=0;
+            fprintf(stderr, "[mach] t%llu mach_msg send remote=0x%x id=%d size=%u sendsz=%u bits=0x%x local=0x%x label=%s kind=%s recvpid=%d recvexe=%s asc=%s\n", (unsigned long long)thread().tid, _rem, (int32_t)_id, _sz, c.reg(2), _bits, _loc, _lab, _kind, _rpid, _rexe, _asc); }
         if (option & 1) ret = ipc.send(t, r0, option, c.reg(2), c.reg(5), &lk);
 #ifdef IOS_USER_COOPERATIVE
         if ((option & 1) && ret == KERN_SUCCESS) thread().restart.set(sched::RestartState::kSendDone);
