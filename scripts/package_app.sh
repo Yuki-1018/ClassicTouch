@@ -114,7 +114,7 @@ cd "$DIST"
 zip -qry "$IPA" Payload
 
 echo "=== Created IPA ==="
-ls -lh "$IPA" "$TIPA"
+ls -lh "$IPA"
 
 # Create Debian package (.deb) for Theos / Cydia / Sileo / Filza installation
 mkdir -p "$DEB_DIR/Applications" "$DEB_DIR/DEBIAN"
