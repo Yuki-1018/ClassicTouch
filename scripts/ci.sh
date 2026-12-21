@@ -1732,7 +1732,7 @@ try:
  try:
   _fb=open("build/diagnose-pkg/rootfs/System/Library/PrivateFrameworks/MobileAccessoryUpdater.framework/Support/fud","rb").read()
   _fs=[_s.decode() for _s in re.findall(rb"[ -~]{6,}",_fb) if any(_k in _s for _k in (b"com.apple",b"/private",b"/var",b"early",b"IOKit",b"Accessory",b"plugin",b"Plugin"))]
-  fields.append(("fudstr"," | ".join(_fs[:30]) or "none"))
+  fields.append(("fudstr"," | ".join(_fs[30:70]) or "none"))
  except Exception as _e:
   fields.append(("fudstr","err:"+repr(_e)[:80]))
  fields.append(("fudctx"," | ".join(_fud) or "none"))
