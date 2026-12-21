@@ -311,7 +311,7 @@ PYEOF
     # backboardd ("shouldn't be hit testing an update subevent", strings
     # in backboardd binary). Replicate #329 with dense png to capture it.
     # Setup language list appears late (~470s in #342); tap Japanese row y=672, capture next screen.
-    printf '%s\n' '180 button home 100' '200 png w1' '240 tap 320 568' '260 png w2' '300 swipe 320 1000 320 300 400' '330 png w3' '380 button home 100' '405 tap 320 672' '430 png w4' '460 png w5' '490 button home 100' '520 png w6' '550 button home 100' '580 png w7' > build/diagnose/input.script
+    printf '%s\n' '180 button home 100' '200 png w1' '240 tap 320 568' '260 png w2' '300 swipe 320 1000 320 300 400' '330 png w3' '380 button home 100' '395 button home 100' '410 png w4' '420 tap 320 672' '440 png w5' '490 button home 100' '520 png w6' '550 button home 100' '580 png w7' > build/diagnose/input.script
     IOSUSER_JIT64_CACHE_MB=64 IOSUSER_DUMP_THREADS=1 IOSUSER_IOKIT_PID=123 IOSUSER_ECHO_STDERR=1 IOSUSER_ECHO_ASL=1 "$IOS_USER" \
         --profile "ios$DIAG_IOS:n51ap" \
         --root "$ROOT/build/diagnose-pkg/rootfs" \
@@ -1695,6 +1695,8 @@ try:
  _scored=[(_png_nb("build/diagnose/png/"+_f),_f) for _f in _cand]
  _scored=[_s for _s in _scored if _s[0]>=0]
  _best=max(_scored) if _scored else (-1,"none")
+ _w=[_s for _s in _scored if _s[1].startswith("w") and _s[0]>1000]
+ if _w: _best=sorted(_w,key=lambda _s:_s[1])[-1]
  fields.append(("pngbest","%s:%d"%(_best[1],_best[0])))
  fields.append(("pngall",",".join("%s:%d"%(_f,_c) for _c,_f in sorted(_scored)[-8:]) or "none"))
  _sels=_C(re.findall(r"\[gfx\] AppleCLCD sel (\d+)",log))
