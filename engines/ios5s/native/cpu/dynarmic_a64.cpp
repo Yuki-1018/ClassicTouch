@@ -47,6 +47,7 @@ inline bool in_win(uint64_t va) { return (va >> 32) == 1; }
 
 uint64_t g_sc64_lo = 0, g_sc64_hi = 0;
 uint64_t g_dl64_lo = 0, g_dl64_hi = 0;   // dyld's text: translated in the same cross-task space
+extern "C" size_t dynarmic_jit_reclaim(size_t want);
 class DynarmicA64;
 thread_local DynarmicA64* t_cur64 = nullptr;   // the Jit running on this host thread (shared-space callbacks)
 
@@ -130,8 +131,15 @@ public:
     }
     void bind_task_space(bool fresh) {
         if (!task64_on()) return;
-        task_owner_ = task_jit(mem_, base_cfg_, fresh);
-        jit_->SetTaskSpace(task_owner_.get());
+        // Device crash (2026-12-21): exec/clear_cache -> fresh task space -> pool
+        // exhausted -> std::bad_alloc escaped run_current and killed the app.
+        // Keep the old space if a new one cannot be allocated.
+        if (auto j = task_jit(mem_, base_cfg_, fresh)) {
+            task_owner_ = j;
+            jit_->SetTaskSpace(task_owner_.get());
+        } else {
+            fprintf(stderr, "[jit64] task space alloc failed; keeping previous space\n");
+        }
     }
     static size_t cur_slot() { return t_cur64 ? t_cur64->slot_ : 0; }
     ~DynarmicA64() override { monitor64().ClearProcessor(slot_); free_slot(slot_); }
@@ -558,9 +566,18 @@ std::shared_ptr<A64::Jit> DynarmicA64::task_jit(mem::GuestMem& m, const A64::Use
     c.tpidr_el0 = nullptr;
     c.tpidrro_el0 = nullptr;
     c.code_cache_size = 256u << 10;
-    auto j = std::make_shared<A64::Jit>(c);
-    tasks[&m] = j;
-    return j;
+    const auto t0 = std::chrono::steady_clock::now();
+    for (unsigned n = 0;; n++) {
+        try {
+            auto j = std::make_shared<A64::Jit>(c);
+            tasks[&m] = j;
+            return j;
+        } catch (const std::bad_alloc&) {
+            if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(10)) return nullptr;
+            dynarmic_jit_reclaim(16u << 20);
+            std::this_thread::sleep_for(std::chrono::milliseconds(std::min(20u, 1u + n)));
+        }
+    }
 }
 
 }  // namespace

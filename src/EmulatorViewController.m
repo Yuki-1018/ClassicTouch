@@ -229,6 +229,9 @@ typedef NS_ENUM(NSInteger, ClassicMenuPositionMode) {
     BOOL _boardSupportsAccel;
     BOOL _boardSupportsGyro;
     BOOL _homePressActive;
+    BOOL _powerPressActive;
+    BOOL _volUpPressActive;
+    BOOL _volDownPressActive;
     BOOL _homeLongPressSent;
     uint64_t _homePressGen;
     NSInteger _hostInterfaceOrientation;
@@ -2971,6 +2974,7 @@ static UIImage *ClassicHardwareSymbolImage(NSString *symbolName, UIImageSymbolCo
 #pragma mark - Button Actions
 
 - (void)homeButtonDown:(id)sender {
+    if (_homePressActive) return;
     [_haptic impactOccurred];
     _homePressActive = YES;
     _homeLongPressSent = NO;
@@ -3057,6 +3061,8 @@ static UIImage *ClassicHardwareSymbolImage(NSString *symbolName, UIImageSymbolCo
 }
 
 - (void)powerButtonDown:(id)sender {
+    if (_powerPressActive) return;
+    _powerPressActive = YES;
     [_haptic impactOccurred];
     if (_isIOS5sMode && _ios5sBridge) {
         [_ios5sBridge sendButton:1 /* Power */ down:YES];
@@ -3073,6 +3079,8 @@ static UIImage *ClassicHardwareSymbolImage(NSString *symbolName, UIImageSymbolCo
 }
 
 - (void)powerButtonUp:(id)sender {
+    if (!_powerPressActive) return;
+    _powerPressActive = NO;
     if (_isIOS5sMode && _ios5sBridge) {
         [_ios5sBridge sendButton:1 /* Power */ down:NO];
         return;
@@ -3088,6 +3096,8 @@ static UIImage *ClassicHardwareSymbolImage(NSString *symbolName, UIImageSymbolCo
 }
 
 - (void)volUpButtonDown:(id)sender {
+    if (_volUpPressActive) return;
+    _volUpPressActive = YES;
     [_haptic impactOccurred];
     if (_isIOS5sMode && _ios5sBridge) {
         [_ios5sBridge sendButton:2 /* VolUp */ down:YES];
@@ -3104,6 +3114,8 @@ static UIImage *ClassicHardwareSymbolImage(NSString *symbolName, UIImageSymbolCo
 }
 
 - (void)volUpButtonUp:(id)sender {
+    if (!_volUpPressActive) return;
+    _volUpPressActive = NO;
     if (_isIOS5sMode && _ios5sBridge) {
         [_ios5sBridge sendButton:2 /* VolUp */ down:NO];
         return;
@@ -3119,6 +3131,8 @@ static UIImage *ClassicHardwareSymbolImage(NSString *symbolName, UIImageSymbolCo
 }
 
 - (void)volDownButtonDown:(id)sender {
+    if (_volDownPressActive) return;
+    _volDownPressActive = YES;
     [_haptic impactOccurred];
     if (_isIOS5sMode && _ios5sBridge) {
         [_ios5sBridge sendButton:3 /* VolDown */ down:YES];
@@ -3135,6 +3149,8 @@ static UIImage *ClassicHardwareSymbolImage(NSString *symbolName, UIImageSymbolCo
 }
 
 - (void)volDownButtonUp:(id)sender {
+    if (!_volDownPressActive) return;
+    _volDownPressActive = NO;
     if (_isIOS5sMode && _ios5sBridge) {
         [_ios5sBridge sendButton:3 /* VolDown */ down:NO];
         return;
