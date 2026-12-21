@@ -418,7 +418,7 @@ bool map_jit_region(size_t size, void** rx, void** rw) {
 void gov_start();   // JIT memory governor (below), started once the pool is up
 
 // Shared pool: prepared once (iOS: before the debugger detaches), handed out in slices.
-// IOSUSER_JIT_POOL_MB: pool size (iOS default 192; macOS default off = one region per chunk).
+// IOSUSER_JIT_POOL_MB: pool size (iOS default 384; macOS default off = one region per chunk).
 // Any size works: every JIT chunk has helpers within B/BL range and far block links fall back to
 // the dispatcher, so a space's chunks need not be within B/BL range. Placement still keeps most
 // links direct: a new chunk goes to the free slice nearest the space's current chunk, and big
@@ -452,7 +452,7 @@ struct Pool {
         if (init) return;
         init = true;
 #if TARGET_OS_IPHONE
-        size_t mb = 192;
+        size_t mb = 384;  // 192 MB exhausted at ~208 tasks on device (2026-12-21)
 #else
         size_t mb = 0;
 #endif

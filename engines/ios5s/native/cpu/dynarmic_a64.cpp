@@ -153,7 +153,7 @@ public:
             in_run_ = true;
             t_cur64 = this;
             HaltReason hr;
-            try { hr = jit_->Run(); } catch (const std::bad_alloc&) {
+            try { hr = jit_->Run(); } catch (const std::exception&) {
                 in_run_ = false;
                 code_memory_wait(cmw_n_, cmw_since_, "running thread bad_alloc");
                 continue;
@@ -571,14 +571,14 @@ std::shared_ptr<A64::Jit> DynarmicA64::task_jit(mem::GuestMem& m, const A64::Use
     c.processor_id_fn = &DynarmicA64::cur_slot;
     c.tpidr_el0 = nullptr;
     c.tpidrro_el0 = nullptr;
-    c.code_cache_size = 256u << 10;
+    c.code_cache_size = 64u << 10;  // chunk: 256 KB chunks fragmented the 192 MB device pool (largest free 224 KB)
     const auto t0 = std::chrono::steady_clock::now();
     for (unsigned n = 0;; n++) {
         try {
             auto j = std::make_shared<A64::Jit>(c);
             tasks[&m] = j;
             return j;
-        } catch (const std::bad_alloc&) {
+        } catch (const std::exception&) {
             if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(10)) return nullptr;
             dynarmic_jit_reclaim(16u << 20);
             std::this_thread::sleep_for(std::chrono::milliseconds(std::min(20u, 1u + n)));
@@ -600,7 +600,7 @@ std::unique_ptr<Cpu> make_dynarmic_a64(mem::GuestMem& mem, bool trace, std::shar
     for (unsigned n = 0;; n++) {
         try {
             return std::make_unique<DynarmicA64>(mem, trace);
-        } catch (const std::bad_alloc&) {
+        } catch (const std::exception&) {
             if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(10)) {
                 fprintf(stderr, "[jit64] no code memory for a new thread\n");
                 return nullptr;
