@@ -43,7 +43,7 @@ static std::string props(int page, int usage, const char* product, bool display 
 void registerUserClients(std::shared_ptr<Hid> h, bool sensors, bool compass) {
     using kern::iokit::register_user_client;
     using kern::iokit::register_service;
-    register_service(kTouchscreenClass, {kTouchscreenClass, "IOHIDEventService"}, props(0x0d, 0x0c, "Multitouch", true));
+    register_service(kTouchscreenClass, {kTouchscreenClass, "IOHIDEventService"}, props(0x0d, 0x0c, "Multitouch", true, 0x0d, 0x04));
     register_service(kButtonsClass, {kButtonsClass, "IOHIDEventService"}, props(0x0c, 0x01, "Buttons"));
     // BRInterfaceLegacy (ButtonResolver) matches PrimaryUsagePage=0x0B/PrimaryUsage=0x01/
     // Built-In directly (DeviceUsagePairs do not satisfy it); without a matching service
