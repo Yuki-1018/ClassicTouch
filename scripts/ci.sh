@@ -1728,19 +1728,19 @@ try:
  fields.append(("assertctx"," | ".join(_a[:6]) or "none"))
  _ld=[_l.strip()[:220] for _l in lines if any(_k in _l for _k in ("assertion failed","guest reboot","shutdown","halt","power","exit status","exited"))]
  _fud=[re.sub(r"\s+","_",_l.strip())[:160] for _l in lines if ("113/" in _l or "pid113" in _l or "[stderr 113]" in _l or "[iokit]" in _l and "113" in _l) and "Preferences/Logging" not in _l and "mach_msg" not in _l and "trap -" not in _l]
- _fud=_fud[-45:]
+ _fud=_fud[-28:]
  try:
   _bundles=sorted(os.listdir("build/diagnose-pkg/rootfs/System/Library/AccessoryUpdaterBundles"))
  except Exception as _e:
   _bundles=["err:"+repr(_e)[:60]]
- fields.append(("fudbundles",",".join(_bundles)[:900]))
+ fields.append(("fudbundles",",".join(_bundles)[:300]))
+ fields.append(("fudctx"," | ".join(_fud) or "none"))
  try:
   _fb=open("build/diagnose-pkg/rootfs/System/Library/PrivateFrameworks/MobileAccessoryUpdater.framework/Support/fud","rb").read()
   _fs=[_s.decode() for _s in re.findall(rb"[ -~]{6,}",_fb) if any(_k in _s for _k in (b"com.apple",b"/private",b"/var",b"early",b"IOKit",b"Accessory",b"plugin",b"Plugin"))]
-  fields.append(("fudstr"," | ".join(_fs[30:70]) or "none"))
+  fields.append(("fudstr"," | ".join(_fs[70:110]) or "none"))
  except Exception as _e:
   fields.append(("fudstr","err:"+repr(_e)[:80]))
- fields.append(("fudctx"," | ".join(_fud) or "none"))
  fields.append(("ldctx"," | ".join(_ld[-8:]) or "none"))
  _b=[_l.strip()[:110] for _l in lines if "backboardd" in _l or "SpringBoard" in _l]
  fields.append(("bbtail"," | ".join(_b[-8:]) or "none"))
