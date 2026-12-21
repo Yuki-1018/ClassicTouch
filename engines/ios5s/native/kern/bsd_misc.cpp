@@ -206,7 +206,7 @@ Ret sys_csops(Kernel& k, const uint32_t* a) {
         switch (op) {
         case 0: {  // CS_OPS_STATUS: the flags word
             fl_out = t->csflags;
-            if (profile::ios12plus() && t->exe.rfind("/var/", 0) != 0 && t->exe.rfind("/private/var/", 0) != 0)
+            if (profile::ios11plus() && t->exe.rfind("/var/", 0) != 0 && t->exe.rfind("/private/var/", 0) != 0)
                 fl_out |= 0x04000000u;   // CS_PLATFORM_BINARY
             return k.mem().write(addr, &fl_out, 4) ? Ret::ok(0) : Ret::fail(EFAULT);
         }
