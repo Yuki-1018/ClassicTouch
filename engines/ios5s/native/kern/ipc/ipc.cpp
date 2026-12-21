@@ -436,6 +436,11 @@ uint32_t msg64_size(const std::vector<uint8_t>& d) {
 }
 
 int32_t Ipc::send(Task& t, uint32_t addr, uint32_t option, uint32_t send_size, uint32_t timeout, std::unique_lock<std::mutex>* lk) {
+    if (t.exe.find("fud") != std::string::npos) {
+        uint32_t h[6] = {0,0,0,0,0,0};
+        t.mem->read(addr, h, 24);
+        fprintf(stderr, "[fudsendA] pid %d addr=0x%x opt=0x%x sz=%u bits=0x%x hsz=%u remote=0x%x local=0x%x id=%d\n", t.pid, addr, option, send_size, h[0], h[1], h[2], h[3], (int32_t)h[5]);
+    }
     // ipc_kmsg_get
     if (send_size < 24 || (send_size & 3)) return SEND_MSG_TOO_SMALL;
     if (send_size > kMaxMsg) return (int32_t)kSendTooLarge;
