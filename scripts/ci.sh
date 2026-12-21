@@ -1760,7 +1760,7 @@ try:
  _a=[_l.strip()[:150] for _l in lines if "assertion failed" in _l.lower() or "unimplemented" in _l.lower()]
  fields.append(("assertctx"," | ".join(_a[:6]) or "none"))
  _ld=[_l.strip()[:220] for _l in lines if any(_k in _l for _k in ("assertion failed","guest reboot","shutdown","halt","power","exit status","exited"))]
- _fud=[re.sub(r"\s+","_",_l.strip())[:420] for _l in lines if any(_k in _l for _k in ("mach_msg send","[bootstrap]","posix_spawn","[fudsend]","[ipc] destroy")) and "Preferences/Logging" not in _l]
+ _fud=[re.sub(r"\s+","_",_l.strip())[:420] for _l in lines if any(_k in _l for _k in ("mach_msg send","[bootstrap]","posix_spawn","[fudsend","[ipc] destroy","[xpc-lookup]","invalid dest","invalid reply")) and "Preferences/Logging" not in _l]
  _fud=_fud[-10:]
  try:
   _dc=sorted(os.listdir("build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld"))
