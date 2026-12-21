@@ -1760,7 +1760,7 @@ try:
  _a=[_l.strip()[:150] for _l in lines if "assertion failed" in _l.lower() or "unimplemented" in _l.lower()]
  fields.append(("assertctx"," | ".join(_a[:6]) or "none"))
  _ld=[_l.strip()[:220] for _l in lines if any(_k in _l for _k in ("assertion failed","guest reboot","shutdown","halt","power","exit status","exited"))]
- _fud=[re.sub(r"\s+","_",_l.strip())[:420] for _l in lines if any(_k in _l for _k in ("mach_msg send","[bootstrap]","posix_spawn","[fudsend","[ipc] destroy","[xpc-lookup]","invalid dest","invalid reply")) and "Preferences/Logging" not in _l]
+ _fud=[re.sub(r"\s+","_",_l.strip())[:420] for _l in lines if any(_k in _l for _k in ("mach_msg send","[bootstrap]","posix_spawn","[fudsend","[ipc] destroy","[xpc-lookup]","[fudxpc]","invalid dest","invalid reply")) and "Preferences/Logging" not in _l]
  _fud=_fud[-10:]
  try:
   _dc=sorted(os.listdir("build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld"))
@@ -1785,6 +1785,8 @@ try:
  fields.append(("fudctx"," | ".join(_fud) or "none"))
  _fw=[re.sub(r"\s+","_",_l.strip())[:200] for _l in lines if "113/t" in _l and any(_k in _l for _k in ("kevent","iokit","notify","matching","timer","dispatch","xpc","bootstrap","IOService","get_matching","service_open"))]
  fields.append(("fudwait"," | ".join(_fw[-12:]) or "none"))
+ _ft=_C(re.findall(r"\[mach\] t\d+ trap (-\d+)",log))
+ fields.append(("fudtraps",",".join("%s:%d"%kv for kv in _ft.most_common(20)) or "none"))
  try:
   _fb=open("build/diagnose-pkg/rootfs/System/Library/PrivateFrameworks/MobileAccessoryUpdater.framework/Support/fud","rb").read()
   _fs=[_s.decode() for _s in re.findall(rb"[ -~]{6,}",_fb) if any(_k in _s for _k in (b"com.apple",b"/private",b"/var",b"early",b"IOKit",b"Accessory",b"plugin",b"Plugin"))]
@@ -1980,7 +1982,7 @@ try:
 except Exception:
  fields.append(("bbdump","err")); fields.append(("madump","err")); fields.append(("sbdump","err")); fields.append(("sudump","err")); fields.append(("ntdump","err")); fields.append(("msdump","err"))
 try:
- _xs=sorted([_l.strip()[:260] for _l in lines if "[mach-spin]" in _l or "[ulock-spin]" in _l or "[sys-spin]" in _l],key=lambda _l:0 if "SpringBoard" in _l else 1)+[_l.strip()[:90] for _l in lines if "[xpc-lookup]" in _l and not _l.split()[1] in ("123","124")][:60]+[_l.strip()[:90] for _l in lines if "[xpc-lookup]" in _l and any(k in _l for k in ("CARender","backboard","springboard","display","frontboard","FrontBoard"))][:20]+[_l.strip()[:200] for _l in lines if "[madvise]" in _l and "n=1 " not in _l][-8:]+[_l.strip()[:260] for _l in lines if "[xpc-spin]" in _l or "[xpc-spin-rep]" in _l]
+ _xs=sorted([_l.strip()[:260] for _l in lines if "[mach-spin]" in _l or "[ulock-spin]" in _l or "[sys-spin]" in _l],key=lambda _l:0 if "SpringBoard" in _l else 1)+[_l.strip()[:90] for _l in lines if "[xpc-lookup]","[fudxpc]" in _l and not _l.split()[1] in ("123","124")][:60]+[_l.strip()[:90] for _l in lines if "[xpc-lookup]","[fudxpc]" in _l and any(k in _l for k in ("CARender","backboard","springboard","display","frontboard","FrontBoard"))][:20]+[_l.strip()[:200] for _l in lines if "[madvise]" in _l and "n=1 " not in _l][-8:]+[_l.strip()[:260] for _l in lines if "[xpc-spin]" in _l or "[xpc-spin-rep]" in _l]
  fields.append(("xpcspin"," | ".join(_xs)[:800] or "none"))
 except Exception:
  fields.append(("xpcspin","err"))
@@ -2212,7 +2214,7 @@ try:
  fields.append(("lockctx"," | ".join(_lk[-3:]+_asrt[-1:]) or "none"))
 except Exception:
  fields.append(("lockctx","err"))
-_pri=["first_frame","csstore","csapps","sb_term","nonblack","pngbest","pngall","hidipc","hidctx","lockctx","stall","clcd_sel","gfxctx","pngmini","surfctx","swap","sudump","mesactx","sbdump","faultctx","fudctx","fudwait","fudplist","dycache","sysctx","memctx","boothead","clcdwho","uimsg","topcpu","taskcpu","bbdump","xpcspin","procchk","xpcint","wlspin","pidmap","ntdump","ndring","msdump","runctx","runthr","asctx","wqstate","host_exit","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","caerr","pngmini","msctx","figfile","unimplctx","sbctx","daemons"]
+_pri=["first_frame","csstore","csapps","sb_term","nonblack","pngbest","pngall","hidipc","hidctx","lockctx","stall","clcd_sel","gfxctx","pngmini","surfctx","swap","sudump","mesactx","sbdump","faultctx","fudctx","fudwait","fudtraps","fudplist","dycache","sysctx","memctx","boothead","clcdwho","uimsg","topcpu","taskcpu","bbdump","xpcspin","procchk","xpcint","wlspin","pidmap","ntdump","ndring","msdump","runctx","runthr","asctx","wqstate","host_exit","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","caerr","pngmini","msctx","figfile","unimplctx","sbctx","daemons"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("topdup","fails","iokit123","unimpl","mg","svcopen_u","sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]
