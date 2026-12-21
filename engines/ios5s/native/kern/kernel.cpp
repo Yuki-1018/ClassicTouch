@@ -1985,10 +1985,14 @@ void Kernel::bsd(int num, const uint32_t* a) {
         if (r.err && task().pid == 123)
             fprintf(stderr, "[fail] bsd [%d] %d %s(0x%x, 0x%x, 0x%x, 0x%x) lr=0x%08x -> errno=%d %s\n", task().pid, num,
                     name_of(table.bsd_names, num), a[0], a[1], a[2], a[3], c.reg(14), r.err, strerror(r.err));
-        if (trace)
-            fprintf(stderr, "[bsd] %d/t%llu %s(0x%x, 0x%x, 0x%x, 0x%x) = %lld%s%s\n", task().pid, (unsigned long long)thread().tid,
+        if (trace) {
+            std::string path;
+            if (num == 5 || num == 396 || num == 338 || num == 340 || num == 33 || num == 274) path = str(a[0]);
+            else if (num == 463 || num == 464) path = str(a[1]);
+            fprintf(stderr, "[bsd] %d/t%llu %s(0x%x, 0x%x, 0x%x, 0x%x) = %lld%s%s%s%s\n", task().pid, (unsigned long long)thread().tid,
                     name_of(table.bsd_names, num), a[0], a[1], a[2], a[3], (long long)r.val, r.err ? " errno=" : "",
-                    r.err ? strerror(r.err) : "");
+                    r.err ? strerror(r.err) : "", path.empty() ? "" : " path=", path.c_str());
+        }
     }
     // Exiting task: no result is written back, so the thread must not run on (XNU: it never returns to user space).
     // exit_task halts every thread, but a syscall that ends between its exiting flag and this thread's halt used to
