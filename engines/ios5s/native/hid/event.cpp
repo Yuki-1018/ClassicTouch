@@ -18,6 +18,10 @@ bool ios1() { const char* v = profile::os().version; return v[0] == '1' && v[1] 
 uint32_t typeDigitizer() { return ios1() ? 10 : 11; }
 uint32_t typeAccel() { return ios1() ? 12 : 13; }
 constexpr uint32_t kOptAbsolute = 0x1, kOptRange = 0x10000, kOptTouch = 0x20000;
+// iOS 12 digitizer options: IsBuiltIn (bit4) and IsDisplayIntegrated (bit19) on every
+// digitizer event, IsCollection (bit1) on the parent Hand event. Without them backboardd
+// treats the touch as external/non-display and does not route it to the Setup scene.
+constexpr uint32_t kOptIsCollection = 0x2, kOptIsBuiltIn = 0x10, kOptIsDisplayIntegrated = 0x80000;
 constexpr uint32_t kTransducerFinger = 0x22, kTransducerHand = 0x23;
 constexpr uint32_t kOrientationQuality = 2;
 
@@ -113,6 +117,10 @@ void digitizer(const Layout& L, std::vector<uint8_t>& out, uint64_t ts, uint8_t 
                uint32_t index, uint32_t identity, uint32_t mask, uint32_t childMask, bool touching, float x,
                float y) {
     uint32_t opts = kOptAbsolute | (touching ? kOptRange | kOptTouch : 0);
+    if (profile::ios12plus()) {
+        opts |= kOptIsBuiltIn | kOptIsDisplayIntegrated;
+        if (transducer == kTransducerHand) opts |= kOptIsCollection;
+    }
     uint8_t* p = base(L, out, L.digitizer, typeDigitizer(), ts, opts, depth);
     uint8_t* d = p + L.base;  // field offsets below are relative to the end of the base
     put32(d + 0x00, (uint32_t)fixed(x));
