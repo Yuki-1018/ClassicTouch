@@ -242,6 +242,13 @@ struct MesaClient : kern::iokit::UserClient {
                     break;
                 }
                 case 0x2a: { uint8_t v = 0; r = put(&v, 1); break; }  // logging type
+                case 0x1a: {  // protected configuration, 28 bytes (zeroed: no passcode state)
+                    uint8_t cfg[28] = {};
+                    r = put(cfg, sizeof(cfg));
+                    break;
+                }
+                case 0x27: r = put32(0); break;  // SKS lock state: unlocked
+                case 0x2c: *sout = 0; break;  // update logger
                 case 0x03:  // enroll (same as iOS 7)
                     s.enrolling = true, s.matching = false, s.progress = 0, s.nodes = 0, s.current = -1;
                     *sout = 0;
