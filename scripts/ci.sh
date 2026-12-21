@@ -1335,7 +1335,7 @@ try:
     for l in log.splitlines():
         if '[frames64]' in l:
             _fr.append('>'.join(_img(int(x,16)) for x in re.findall(r'0x[0-9a-f]+',l) if int(x,16)>0x100000000))
-            if len(_fr)>=2: break
+            if len(_fr)>=6: break
     ev.append('frimg='+' || '.join(_fr))
     del data
 except Exception as e:
