@@ -311,13 +311,13 @@ PYEOF
     # backboardd ("shouldn't be hit testing an update subevent", strings
     # in backboardd binary). Replicate #329 with dense png to capture it.
     # Setup language list appears late (~470s in #342); tap Japanese row y=672, capture next screen.
-    printf '%s\n' '180 button home 100' '200 png w1' '240 tap 320 568' '260 png w2' '300 swipe 320 1000 320 300 400' '330 png w3' '380 button home 100' '395 button home 100' '410 png w4' '420 tap 320 672' '440 png w5' '490 button home 100' '520 png w6' '550 button home 100' '580 png w7' > build/diagnose/input.script
+    printf '%s\n' '180 button home 100' '200 png w1' '240 tap 320 568' '260 png w2' '300 swipe 320 1000 320 300 400' '330 png w3' '380 button home 100' '395 button home 100' '410 png w4' '420 tap 320 672' '440 png w5' '490 button home 100' '505 button home 100' '520 png w6' '530 tap 320 672' '550 png w7' '640 button home 100' '655 button home 100' '670 png w8' '680 tap 320 672' '700 png w9' > build/diagnose/input.script
     IOSUSER_JIT64_CACHE_MB=64 IOSUSER_DUMP_THREADS=1 IOSUSER_IOKIT_PID=123 IOSUSER_ECHO_STDERR=1 IOSUSER_ECHO_ASL=1 "$IOS_USER" \
         --profile "ios$DIAG_IOS:n51ap" \
         --root "$ROOT/build/diagnose-pkg/rootfs" \
         --devicetree "$ROOT/build/diagnose-pkg/DeviceTree.bin" \
         --overlay "$ROOT/build/diagnose/overlay" \
-        --headless --gl on --seconds "${DIAGNOSE_SECONDS:-600}" \
+        --headless --gl on --seconds "${DIAGNOSE_SECONDS:-760}" \
         --png-dir "$ROOT/build/diagnose/png" --png-every 10 --script "$ROOT/build/diagnose/input.script" \
         /sbin/launchd > build/diagnose/boot.log 2>&1
     echo "$?" > build/diagnose/exit.txt; echo "ios-user exit=$(cat build/diagnose/exit.txt)"
