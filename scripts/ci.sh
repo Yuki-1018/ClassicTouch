@@ -311,8 +311,8 @@ PYEOF
     # backboardd ("shouldn't be hit testing an update subevent", strings
     # in backboardd binary). Replicate #329 with dense png to capture it.
     # Setup language list appears late (~470s in #342); tap Japanese row y=672, capture next screen.
-    printf '%s\n' '180 button home 100' '240 tap 320 568' '300 swipe 320 1000 320 300 400' '360 jtap 320 672 20' '390 jtap 320 672 20' '420 jtap 320 672 20' '450 jtap 320 672 20' '480 jtap 320 672 20' '510 jtap 320 672 20' '540 jtap 320 672 20' '570 jtap 320 672 20' '600 jtap 320 672 20' '630 png w7' > build/diagnose/input.script
-    IOSUSER_JIT64_CACHE_MB=64 IOSUSER_DUMP_THREADS=1 IOSUSER_IOKIT_PID=123 IOSUSER_ECHO_STDERR=1 IOSUSER_ECHO_ASL=1 "$IOS_USER" \
+    printf '%s\n' '330 jtap 320 672 20' '360 jtap 320 672 20' '390 jtap 320 672 20' '420 jtap 320 672 20' '450 jtap 320 672 20' '480 jtap 320 672 20' '510 jtap 320 672 20' '540 jtap 320 672 20' '570 jtap 320 672 20' '600 jtap 320 672 20' '630 png w7' > build/diagnose/input.script
+    IOSUSER_HID_TRACE=1 IOSUSER_JIT64_CACHE_MB=64 IOSUSER_DUMP_THREADS=1 IOSUSER_IOKIT_PID=123 IOSUSER_ECHO_STDERR=1 IOSUSER_ECHO_ASL=1 "$IOS_USER" \
         --profile "ios$DIAG_IOS:n51ap" \
         --root "$ROOT/build/diagnose-pkg/rootfs" \
         --devicetree "$ROOT/build/diagnose-pkg/DeviceTree.bin" \
@@ -2124,12 +2124,18 @@ try:
 except Exception:
  fields.append(("gfxctx","err"))
 try:
+ _hid=[_l.strip()[:160] for _l in lines if "[hid]" in _l or "script: jtap" in _l or "script: tap" in _l]
+ _arb=[_l.strip()[:200] for _l in lines if re.search(r"digitizer|arbiter|hit test",_l,re.I)]
+ fields.append(("hidctx",("n=%d "%len(_hid)+" | ".join(_hid[:3]+_hid[-6:]+_arb[-3:]))[:1800] or "none"))
+except Exception:
+ fields.append(("hidctx","err"))
+try:
  _lk=[_l.strip()[:150] for _l in lines if "[stderr" in _l and re.search(r"backlight|CoverSheet|display power|screen off|isLocked|lock state|wake",_l,re.I)]
  _asrt=[_l.strip()[:260] for _l in lines if "hit testing" in _l or "Assertion failure" in _l]
  fields.append(("lockctx"," | ".join(_lk[-3:]+_asrt[-1:]) or "none"))
 except Exception:
  fields.append(("lockctx","err"))
-_pri=["first_frame","csstore","csapps","sb_term","nonblack","pngbest","pngall","lockctx","stall","clcd_sel","gfxctx","pngmini","surfctx","swap","sudump","mesactx","sbdump","faultctx","clcdwho","uimsg","topcpu","taskcpu","bbdump","xpcspin","procchk","xpcint","wlspin","pidmap","ntdump","ndring","msdump","runctx","runthr","asctx","wqstate","host_exit","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","caerr","pngmini","msctx","figfile","unimplctx","sbctx","daemons"]
+_pri=["first_frame","csstore","csapps","sb_term","nonblack","pngbest","pngall","hidctx","lockctx","stall","clcd_sel","gfxctx","pngmini","surfctx","swap","sudump","mesactx","sbdump","faultctx","clcdwho","uimsg","topcpu","taskcpu","bbdump","xpcspin","procchk","xpcint","wlspin","pidmap","ntdump","ndring","msdump","runctx","runthr","asctx","wqstate","host_exit","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","caerr","pngmini","msctx","figfile","unimplctx","sbctx","daemons"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("topdup","fails","iokit123","unimpl","mg","svcopen_u","sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]
