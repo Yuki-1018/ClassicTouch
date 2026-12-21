@@ -1727,7 +1727,9 @@ try:
  _a=[_l.strip()[:150] for _l in lines if "assertion failed" in _l.lower() or "unimplemented" in _l.lower()]
  fields.append(("assertctx"," | ".join(_a[:6]) or "none"))
  _ld=[_l.strip()[:220] for _l in lines if any(_k in _l for _k in ("assertion failed","guest reboot","shutdown","halt","power","exit status","exited"))]
- fields.append(("ldctx"," | ".join(_ld[-8:]) or "none"))
+ _fud=[re.sub(r"\s+","_",_l.strip())[:150] for _l in lines if ("fud" in _l or "[113]" in _l or " 113 " in _l) and "Preferences/Logging" not in _l][-24:]
+fields.append(("fudctx"," | ".join(_fud) or "none"))
+fields.append(("ldctx"," | ".join(_ld[-8:]) or "none"))
  _b=[_l.strip()[:110] for _l in lines if "backboardd" in _l or "SpringBoard" in _l]
  fields.append(("bbtail"," | ".join(_b[-8:]) or "none"))
  _ag=[_l.strip()[:110] for _l in lines if "AGXAccelerator" in _l or "IOAcceleratorES" in _l]
