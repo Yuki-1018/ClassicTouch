@@ -1364,9 +1364,9 @@ try:
             return '%s:%s+%x' % (pth.rsplit('/',1)[-1], data[so:end].decode('utf-8','replace')[:80], va-best[0])
         _fsym = []
         for l in log.splitlines():
-            if '[frames64]' in l and 'pid 113' in l:
+            if '[frames64]' in l:
                 _fsym.append('>'.join(_sym(int(x,16)) for x in re.findall(r'0x[0-9a-f]+', l) if int(x,16) > 0x100000000))
-                break
+                if len(_fsym)>=3: break
         ev.append('fudsym=' + (' || '.join(_fsym) or 'none'))
     except Exception as _e:
         ev.append('fudsym=err:%r' % (_e,))
