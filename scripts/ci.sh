@@ -1368,7 +1368,7 @@ fields.append(('stubs', ','.join(stubs) or 'none'))
 fields.append(('abrt', ' | '.join(abrt) or 'none'))
 fields.append(('abort_ctx', ' | '.join(ctx)))
 krpc = []
-prop = [re.sub(r'\s+', '_', l.strip())[:170] for l in lines if 'get_property' in l][-8:]
+prop = [re.sub(r'\s+', '_', l.strip())[:120] for l in lines if 'get_property' in l][-8:]
 fields.append(('prop', ' | '.join(prop) or 'none'))
 svc = [re.sub(r'\s+', '_', l.strip())[:150] for l in lines if 'service_open_extended' in l or '[agx]' in l or 'AGX' in l or 'Accelerator' in l][-4:]
 fields.append(('svcopen', ' | '.join(svc) or 'none'))
@@ -1727,8 +1727,8 @@ try:
  _a=[_l.strip()[:150] for _l in lines if "assertion failed" in _l.lower() or "unimplemented" in _l.lower()]
  fields.append(("assertctx"," | ".join(_a[:6]) or "none"))
  _ld=[_l.strip()[:220] for _l in lines if any(_k in _l for _k in ("assertion failed","guest reboot","shutdown","halt","power","exit status","exited"))]
- _fud=[re.sub(r"\s+","_",_l.strip())[:170] for _l in lines if "113/" in _l and any(_k in _l for _k in ("openat","getdirentries","stat","access","mkdir","unlink","rename","readlink","__mac_syscall","proc_info","sysctl")) and "Preferences/Logging" not in _l]
- _fud=_fud[-28:]
+ _fud=[re.sub(r"\s+","_",_l.strip())[:120] for _l in lines if "113/" in _l and any(_k in _l for _k in ("openat","getdirentries","stat","access","mkdir","unlink","rename","readlink","__mac_syscall","proc_info","sysctl")) and "Preferences/Logging" not in _l]
+ _fud=_fud[-14:]
  try:
   _bundles=sorted(os.listdir("build/diagnose-pkg/rootfs/System/Library/AccessoryUpdaterBundles"))
  except Exception as _e:
@@ -1769,11 +1769,11 @@ fields.append(("memctx"," | ".join(_l.strip()[:200] for _l in lines if _l.starts
 fields.append(("boothead"," | ".join(_l.strip()[:110] for _l in lines[:45]) if len(lines)<300 else "big"))
 try:
  _si=[_i for _i,_l in enumerate(lines) if "SBApplicationInfo" in _l]
- _sc=[_l.strip()[:220] for _l in lines[_si[0]:_si[0]+3]]+[_l.strip()[:160] for _l in lines[max(0,_si[0]-200):_si[0]] if "stderr 122" in _l][-6:] if _si else [_l.strip()[:170] for _l in lines if ("SpringBoard" in _l or "stderr 122" in _l) and ("special_reply" in _l or "stderr" in _l)][-6:]
+ _sc=[_l.strip()[:220] for _l in lines[_si[0]:_si[0]+3]]+[_l.strip()[:160] for _l in lines[max(0,_si[0]-200):_si[0]] if "stderr 122" in _l][-6:] if _si else [_l.strip()[:120] for _l in lines if ("SpringBoard" in _l or "stderr 122" in _l) and ("special_reply" in _l or "stderr" in _l)][-6:]
  fields.append(("sbctx"," | ".join(_sc) or "none"))
- _ms=[_l.strip()[:170] for _l in lines if "mediaserverd" in _l and ("signal" in _l or "exception" in _l.lower() or "assert" in _l.lower() or "abort" in _l.lower() or "crash" in _l.lower() or "stderr" in _l)]
+ _ms=[_l.strip()[:120] for _l in lines if "mediaserverd" in _l and ("signal" in _l or "exception" in _l.lower() or "assert" in _l.lower() or "abort" in _l.lower() or "crash" in _l.lower() or "stderr" in _l)]
  fields.append(("msctx"," | ".join(_ms[-2:]) or "none"))
- _cv=[_l.strip()[:170] for _l in lines if "CoreVideo" in _l or "CVPixelBuffer" in _l or "CVDisplayLink" in _l]
+ _cv=[_l.strip()[:120] for _l in lines if "CoreVideo" in _l or "CVPixelBuffer" in _l or "CVDisplayLink" in _l]
  fields.append(("cvctx","n=%d "%len(_cv)+(" | ".join(_cv[-4:]) or "none")))
  _sf=[_l.strip() for _l in lines if "[gfx] IOSurface create" in _l and "create r=" not in _l]
  import collections as _c3, re as _r3
@@ -1819,14 +1819,14 @@ try:
     if "[regs64]" in lines[_j] or "[frames64]" in lines[_j]: _flt.append(lines[_j].strip()[:500])
  fields.append(("faultctx","n=%d "%len(_flt)+(" | ".join(_flt[-6:])[:1600] or "none")))
  fields.append(("bioctx","n=%d "%len(_bio)+(" | ".join(_bio[:5]) or "none")))
- _rn=[_l.strip()[:170] for _l in lines if "[dump]" in _l and " running " in _l]
+ _rn=[_l.strip()[:120] for _l in lines if "[dump]" in _l and " running " in _l]
  fields.append(("runctx","n=%d "%len(_rn)+(" | ".join(_rn[:6]) or "none")))
  _sb=[_l.strip()[:150] for _l in lines if ("[122]" in _l or "stderr 122" in _l) and "Preferences/Logging" not in _l]
  fields.append(("sbtail"," | ".join(_sb[-8:]) or "none"))
 except Exception as _e:
  fields.append(("sbctx","err:"+repr(_e)[:80]))
 try:
- _ls=[_l.strip()[:170] for _l in lines if ("lsd" in _l or "installd" in _l) and "[krpc]" not in _l and "posix_spawn" not in _l and ("[vfs]" not in _l or "Applications" in _l or "CoreServices" in _l or "AppPlaceholders" in _l)]
+ _ls=[_l.strip()[:120] for _l in lines if ("lsd" in _l or "installd" in _l) and "[krpc]" not in _l and "posix_spawn" not in _l and ("[vfs]" not in _l or "Applications" in _l or "CoreServices" in _l or "AppPlaceholders" in _l)]
  fields.append(("lsctx"," | ".join(_ls[-8:]) or "none"))
 except Exception as _e:
  fields.append(("lsctx","err:"+repr(_e)[:80]))
@@ -1935,7 +1935,7 @@ try:
 except Exception:
  fields.append(("xpcspin","err"))
 try:
- _ui=[_l.strip()[:170] for _l in lines if "[uimsg]" in _l]
+ _ui=[_l.strip()[:120] for _l in lines if "[uimsg]" in _l]
  def _uik(_l):
   _m=re.search(r" n=(\d+)",_l)
   return (0 if " Setup ->" in _l else 1,-(int(_m.group(1)) if _m else 0))
@@ -1949,8 +1949,8 @@ try:
 except Exception:
  fields.append(("uimsg","err"))
 try:
- _cl=[_l.strip()[:170] for _l in lines if "AppleCLCD sel 22 " in _l or "AppleCLCD sel 33 " in _l]+[_l.strip()[:170] for _l in lines if "AppleCLCD sel" in _l]
- _be=[_l.strip()[:170] for _l in lines if "[stderr" in _l and ("backboardd[" in _l or "Setup[" in _l)]
+ _cl=[_l.strip()[:120] for _l in lines if "AppleCLCD sel 22 " in _l or "AppleCLCD sel 33 " in _l]+[_l.strip()[:170] for _l in lines if "AppleCLCD sel" in _l]
+ _be=[_l.strip()[:120] for _l in lines if "[stderr" in _l and ("backboardd[" in _l or "Setup[" in _l)]
  fields.append(("clcdwho"," | ".join(_be[-8:]+_cl[:6])[:1400] or "none"))
 except Exception:
  fields.append(("clcdwho","err"))
