@@ -560,6 +560,13 @@ uint32_t paceSerial(const Surface& s) {
     return s.address ? perf::pace_lookup(s.address, s.width, s.height) : 0;
 }
 
+bool Gfx::surfaceIsReplaceable(uint32_t id) {
+    if (!id) return true;
+    std::lock_guard<std::mutex> lk(screenMu);
+    for (auto& l : layers) if (l.id == id) return false;
+    return true;
+}
+
 void Gfx::composeAndPresent(const uint8_t* sw, size_t n) {
     perf::swap_begin();
 #ifndef IOS_USER_COOPERATIVE
