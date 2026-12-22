@@ -398,14 +398,14 @@ bool Kernel::load_image64(mem::GuestMem& m, const std::string& guest, const std:
                 {
                     const char* needle = "/System/Library/Frameworks/OpenGLES.framework/OpenGLES";
                     size_t nl = strlen(needle); int found = 0;
-                    // Scan only closure trie regions: progClosuresTrieAddr@184/size@192,
-                    // dylibsTrieAddr@200/size@208 (u64 addr, u64 size pairs).
+                    // Scan only closure trie regions: progClosuresTrieAddr@248/size@256,
+                    // dylibsTrieAddr@264/size@272 (u64 addr, u64 size pairs).
                     uint64_t lo64 = 0, hi64 = 0;
                     for (int r = 0; r < 2; r++) {
-                        uint64_t addr = (uint64_t)cache_template64->r32(b + 184 + r * 16) |
-                                        ((uint64_t)cache_template64->r32(b + 188 + r * 16) << 32);
-                        uint64_t sz = (uint64_t)cache_template64->r32(b + 192 + r * 16) |
-                                      ((uint64_t)cache_template64->r32(b + 196 + r * 16) << 32);
+                        uint64_t addr = (uint64_t)cache_template64->r32(b + 248 + r * 16) |
+                                        ((uint64_t)cache_template64->r32(b + 252 + r * 16) << 32);
+                        uint64_t sz = (uint64_t)cache_template64->r32(b + 256 + r * 16) |
+                                      ((uint64_t)cache_template64->r32(b + 260 + r * 16) << 32);
                         fprintf(stderr, "[dyld] closure region %d addr=0x%llx size=0x%llx\n", r,
                                 (unsigned long long)addr, (unsigned long long)sz);
                         if (addr >= 0x180000000ull && sz && sz < 0x10000000ull) {
