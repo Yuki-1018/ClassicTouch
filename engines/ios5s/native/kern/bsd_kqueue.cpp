@@ -1306,13 +1306,7 @@ void wq_kq_loop(Kernel* k, Task* t, int wq_kqfd, int w) {
                             t->mem && t->mem->read((uint32_t)(kn.ident + 0x38), &dqs, 8) &&
                             (dqs & 0x0000006000000001ull) == 0x0000002000000001ull &&
                             ((uint32_t)dqs & ~3u) == 0;
-                        bool ext_ok = false;
-                        if (!dq_ok && kn.ext1 != 0 && kn.ext2 != 0 && t->mem) {
-                            uint64_t cur = 0;
-                            ext_ok = t->mem->read((uint32_t)kn.ext1, &cur, 8) &&
-                                     (cur & kn.ext2) == (kn.ext3 & kn.ext2);
-                        }
-                        if (!dq_ok && !ext_ok) {
+                        if (!dq_ok) {
                             if (t->exe.find("/fud") != std::string::npos) {
                                 static std::atomic<int> fudrescue_log{0};
                                 if (fudrescue_log.fetch_add(1) < 40) {
