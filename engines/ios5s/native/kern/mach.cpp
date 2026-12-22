@@ -469,7 +469,7 @@ void Kernel::mach_trap(int num) {
     }
     case -91: ret = (int32_t)timers->create(t); break;                                                    // mk_timer_create
     case -92: ret = ipc.mod_refs(t, r0, RIGHT_RECEIVE, -1); break;                                          // mk_timer_destroy
-    case -95:                                                                                               // mk_timer_arm_leeway
+    case -95: ret = timers->arm(t, r0, c.is64() ? c.xreg(2) : ((uint64_t)c.reg(2) | ((uint64_t)c.reg(3) << 32))); break;   // mk_timer_arm_leeway(name, flags, u64 deadline, leeway): deadline x2 / r2:r3, NOT flags
     case -93: ret = timers->arm(t, r0, c.is64() ? c.xreg(1) : ((uint64_t)c.reg(1) | ((uint64_t)c.reg(2) << 32))); break;   // mk_timer_arm(name, u64; A64: in x1)
     case -94: ret = timers->cancel(t, r0, c.reg(1)); break;                                                 // mk_timer_cancel(name, *u64)
     case -10: case -11: case -12: case -13: case -14: case -15: case -16: case -17: case -18: case -19:
