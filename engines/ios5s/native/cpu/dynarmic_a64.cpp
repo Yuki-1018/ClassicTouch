@@ -47,7 +47,6 @@ void free_slot(size_t i) { std::lock_guard<std::mutex> g(g_mu); g_used[i] = fals
 inline bool in_win(uint64_t va) { return (va >> 32) == 1; }
 
 uint64_t g_sc64_lo = 0, g_sc64_hi = 0;
-std::atomic<uint64_t> g_rd_cb{0}, g_wr_cb{0};  // A64 memory-callback entries (page-table misses etc.)
 uint64_t g_dl64_lo = 0, g_dl64_hi = 0;   // dyld's text: translated in the same cross-task space
 extern "C" size_t dynarmic_jit_reclaim(size_t want);
 class DynarmicA64;
@@ -119,14 +118,7 @@ public:
         jit_ = std::make_unique<A64::Jit>(cfg);
         static std::atomic<bool> logged{false};
         if (!logged.exchange(true))
-            fprintf(stderr, "[cpu64] page_table=%d softmem=%d rd_cb=%llu wr_cb=%llu\n",
-                    cfg.page_table ? 1 : 0,
-#ifdef IOSUSER_SOFTMEM
-                    1,
-#else
-                    0,
-#endif
-                    (unsigned long long)g_rd_cb.load(), (unsigned long long)g_wr_cb.load());
+            fprintf(stderr, "[cpu64] page_table=%d\n", cfg.page_table ? 1 : 0);
 #ifdef OAKNUT_DUAL_MAP
         if (A64::Jit* sc = shared_jit(cfg); sc && !m.sc_private.load()) jit_->SetSharedCodeRange(*sc, g_sc64_lo, g_sc64_hi, g_dl64_lo, g_dl64_hi);
         base_cfg_ = cfg;
@@ -300,7 +292,6 @@ public:
     }
     template <typename T>
     T rd(uint64_t va) {
-        if ((g_rd_cb.fetch_add(1, std::memory_order_relaxed) % 10000000) == 9999999) fprintf(stderr, "[cpu64] rd_cb=%llu wr_cb=%llu\n", (unsigned long long)g_rd_cb.load(), (unsigned long long)g_wr_cb.load());
         T v{};
         if (in_win(va)) {
             const uint32_t a = (uint32_t)va;
@@ -322,7 +313,6 @@ public:
     }
     template <typename T>
     void wr(uint64_t va, T v) {
-        g_wr_cb.fetch_add(1, std::memory_order_relaxed);
         if (in_win(va)) {
             const uint32_t a = (uint32_t)va;
 #ifdef IOSUSER_SOFTMEM

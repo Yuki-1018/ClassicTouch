@@ -3,6 +3,7 @@
 #include <TargetConditionals.h>
 #include "kern/abi64.h"
 #include "kern/host_time.h"
+#include <atomic>
 #include <thread>
 #include <chrono>
 
@@ -895,11 +896,9 @@ bool Kernel::on_unmapped_read(uint32_t addr, int size, uint64_t& out) {
         uint32_t off = addr - kCommBase;
         out = 0;
         memcpy(&out, g_commpage + off, size);
-        std::lock_guard<std::mutex> g(comm_mu_);
-        if (!commpage_logged_[off]) {
-            commpage_logged_[off] = true;
-            if (trace) fprintf(stderr, "[comm] read +0x%03x size %d -> 0x%llx (pc=0x%08x)\n", off, size, (unsigned long long)out, cpu().reg(15));
-        }
+        static std::atomic<bool> logged[0x1000];  // lock-free commpage log gate
+        if (trace && !logged[off].exchange(true, std::memory_order_relaxed))
+            fprintf(stderr, "[comm] read +0x%03x size %d -> 0x%llx (pc=0x%08x)\n", off, size, (unsigned long long)out, cpu().reg(15));
         return true;
     }
     return false;
@@ -1982,7 +1981,7 @@ void Kernel::bsd(int num, const uint32_t* a) {
         // aborts on an "Unimplemented" guest assertion with no host
         // UNIMPLEMENTED log (runs #29-#35), so record every failure
         // response it receives, on every path.
-        if (r.err && task().pid == 123)
+        if (trace && r.err && task().pid == 123)
             fprintf(stderr, "[fail] bsd [%d] %d %s(0x%x, 0x%x, 0x%x, 0x%x) lr=0x%08x -> errno=%d %s\n", task().pid, num,
                     name_of(table.bsd_names, num), a[0], a[1], a[2], a[3], c.reg(14), r.err, strerror(r.err));
         if (trace) {

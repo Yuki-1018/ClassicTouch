@@ -1614,7 +1614,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
     };
     auto ool_value = [&](const Value& v) {
         std::string x = serialize_xml(v);
-        if (sender.exe.find("backboardd") != std::string::npos || sender.exe.find("SpringBoard") != std::string::npos || sender.exe.find("MobileGestaltHelper") != std::string::npos)
+        if (k_.trace)
             fprintf(stderr, "[iokit] ool_xml pid%d %s %s\n", sender.pid, sender.exe.c_str(), x.c_str());
         std::vector<uint8_t> b(x.begin(), x.end());
         b.push_back(0);
@@ -1700,7 +1700,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         const Value* v = target ? target->props.get(name) : nullptr;
         ValueRef fb;
         if (!v && (fb = fallback_property(name, target))) v = fb.get();
-        if (k_.trace || !v || sender.exe.find("backboardd") != std::string::npos || sender.exe.find("SpringBoard") != std::string::npos || sender.exe.find("MobileGestaltHelper") != std::string::npos || name == "display-scale") fprintf(stderr, "[iokit] get_property pid%d %s (%s, \"%s\") -> %s kind=%d\n", sender.pid, sender.exe.c_str(), target ? target->name.c_str() : "?", name.c_str(), v ? "ok" : "not found", v ? (int)v->kind : -1);
+        if (k_.trace || !v) fprintf(stderr, "[iokit] get_property pid%d %s (%s, \"%s\") -> %s kind=%d\n", sender.pid, sender.exe.c_str(), target ? target->name.c_str() : "?", name.c_str(), v ? "ok" : "not found", v ? (int)v->kind : -1);
         if (!v) { simple(kIOReturnNotFound); break; }
         ool_value(*v);
         break;
