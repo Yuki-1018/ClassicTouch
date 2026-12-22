@@ -422,6 +422,9 @@ bool Kernel::load_image64(mem::GuestMem& m, const std::string& guest, const std:
         }
     }
     if (cache_lo64) m.cow_copy_from(*cache_template64, cache_lo64, cache_hi64 - cache_lo64);
+    if (cache_lo64 && getenv("PURPLISH_DYLD_NO_CLOSURES") && atoi(getenv("PURPLISH_DYLD_NO_CLOSURES")) != 0 &&
+        m.r32(cache_lo64 + 192) == 2 && m.r32(cache_lo64 + 200) == 0)
+        m.w32(cache_lo64 + 200, 1);   // per-task too: template COW may not propagate
     const uint32_t stack_top = abi64::kUsrStack, stack_size = 1 << 20;
     uint32_t sp = loader::build_stack64(m, stack_top, stack_size, main_img.mach_header, argv, envp, {path});
     sysctl_record_args(&m, path, argv, envp);
