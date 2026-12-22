@@ -384,12 +384,10 @@ bool Kernel::load_image64(mem::GuestMem& m, const std::string& guest, const std:
                 // Setting the last makes guest dyld load dylibs from disk (overlay OpenGLES shim)
                 // instead of binding closures straight to the cache. Only on the expected layout.
                 uint32_t plat = cache_template64->r32(b + 192), fmt = cache_template64->r32(b + 196), disk = cache_template64->r32(b + 200);
-                fprintf(stderr, "[dyld] cache header platform=%u format=%u dylibsExpectedOnDisk=%u
-", plat, fmt, disk);
+                fprintf(stderr, "[dyld] cache header platform=%u format=%u dylibsExpectedOnDisk=%u\n", plat, fmt, disk);
                 if (plat == 2 && fmt <= 2 && disk == 0) {
                     cache_template64->w32(b + 200, 1);
-                    fprintf(stderr, "[dyld] dylibsExpectedOnDisk -> 1 (overlay dylibs override cache)
-");
+                    fprintf(stderr, "[dyld] dylibsExpectedOnDisk -> 1 (overlay dylibs override cache)\n");
                 }
             }
             cache_template64->sc_private = false;
