@@ -123,6 +123,13 @@ Kernel::Kernel(Vfs& v, const SyscallTable& t, bool tr) : vfs(v), table(t), trace
             *(g_commpage + 0x51) = 1;   // _COMM_PAGE_CONT_HWCLOCK
             *(g_commpage + 0x37) = 14;  // _COMM_PAGE_KERNEL_PAGE_SHIFT (xnu cpu_capabilities.h; libsystem_kernel reads [0xfffffc025+0x12], bmalloc asserts vm_kernel_page_size > 4095)
             w64(0x70, 0x0000000000000300ull);  // _COMM_PAGE_CPU_CAPABILITIES64
+            // _COMM_PAGE_DEV_FIRM (0x84) bit0: development firmware. Guest dyld ignores
+            // DYLD_USE_CLOSURES without it, so closures bind to cache and overlay OpenGLES
+            // never loads. Set only when closures-off was requested (GL overlay mode).
+            if (const char* e = getenv("PURPLISH_DYLD_NO_CLOSURES"); e && atoi(e) != 0) {
+                *(g_commpage + 0x84) = 1;
+                fprintf(stderr, "[dyld] commpage DEV_FIRM=1 (DYLD_USE_CLOSURES honored)\n");
+            }
         }
     }
 
@@ -388,10 +395,8 @@ bool Kernel::load_image64(mem::GuestMem& m, const std::string& guest, const std:
                 { char hb[900]; int hn = snprintf(hb, sizeof hb, "[dyld] hdr@0x%x", b);
                   for (int i = 0; i < 64 && hn < 850; i++) hn += snprintf(hb + hn, sizeof hb - hn, " %u:%u", i * 4, cache_template64->r32(b + i * 4));
                   fprintf(stderr, "%s\n", hb); }
-                if (plat == 2 && disk == 0) {
-                    cache_template64->w32(b + 220, fmt | 0x100);
-                    fprintf(stderr, "[dyld] dylibsExpectedOnDisk -> 1 (overlay dylibs override cache)\n");
-                }
+                // dylibsExpectedOnDisk stays 0: setting it is counterproductive (Gemini-verified).
+                // Overlay override comes from DYLD_USE_CLOSURES=0 + commpage DEV_FIRM bit.
             }
             cache_template64->sc_private = false;
         }
@@ -425,9 +430,6 @@ bool Kernel::load_image64(mem::GuestMem& m, const std::string& guest, const std:
         }
     }
     if (cache_lo64) m.cow_copy_from(*cache_template64, cache_lo64, cache_hi64 - cache_lo64);
-    if (cache_lo64 && getenv("PURPLISH_DYLD_NO_CLOSURES") && atoi(getenv("PURPLISH_DYLD_NO_CLOSURES")) != 0 &&
-        m.r32(cache_lo64 + 216) == 2 && !(m.r32(cache_lo64 + 220) & 0x100))
-        m.w32(cache_lo64 + 220, m.r32(cache_lo64 + 220) | 0x100);   // per-task too: template COW may not propagate
     const uint32_t stack_top = abi64::kUsrStack, stack_size = 1 << 20;
     uint32_t sp = loader::build_stack64(m, stack_top, stack_size, main_img.mach_header, argv, envp, {path});
     sysctl_record_args(&m, path, argv, envp);
