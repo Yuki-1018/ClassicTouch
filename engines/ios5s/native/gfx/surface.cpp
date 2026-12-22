@@ -691,9 +691,10 @@ void y420_shadow(uint32_t id) {
 
 static void pixStat(const char* kind, const uint32_t* px, size_t n, uint32_t id0) {
     static std::atomic<uint64_t> calls{0}, best{0};
+    uint64_t c = calls.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (c > 64 && (c & 63)) return;  // diagnostic scan: not every frame (was 11k samples + atomics/frame)
     uint64_t nz = 0, tot = 0;
     for (size_t i = 0; i < n; i += 64) { tot++; if (px[i] & 0xffffffu) nz++; }
-    uint64_t c = calls.fetch_add(1) + 1;
     uint64_t b = best.load();
     bool newBest = nz > b;
     if (newBest) best.store(nz);
