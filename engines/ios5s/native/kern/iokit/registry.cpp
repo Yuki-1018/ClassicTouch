@@ -2014,7 +2014,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         conn->client->caller = caller;
         int kr = conn->client->externalMethod(selector, sin, nsin, bin.data(), bin.size(), sout, &nsout, bout.data(), &bout_size);
         conn->client->caller = nullptr;
-        if (k_.trace || kr) fprintf(stderr, "[fail] iokit [%d] connect_method(%s, sel %u, %u scalars in, %zu bytes in) -> 0x%x, %u scalars, %zu bytes\n",
+        if (k_.trace || (kr && log_dedupe("cm:" + conn->service->name + std::to_string(selector)))) fprintf(stderr, "[fail] iokit [%d] connect_method(%s, sel %u, %u scalars in, %zu bytes in) -> 0x%x, %u scalars, %zu bytes\n",
                               sender.pid, conn->service->name.c_str(), selector, nsin, bin.size(), (uint32_t)kr, nsout, bout_size);
         if (kr) { simple(kr); break; }
         if (bout_size > bout.size()) bout_size = bout.size();

@@ -269,7 +269,9 @@ static void gles_service(mem::GuestMem& m, uint32_t rt) {
     gm.translate = gles_translate;
     // Debug: dump_task shows a thread here (or blocked on the app-inactive gate) as "gles" + its r7 chain.
     kern::Thread* th = kern::Kernel::current();
-    if (th && th->task && !th->task->gl_used.load(std::memory_order_relaxed)) th->task->gl_used.store(true, std::memory_order_relaxed);
+    if (th && th->task && !th->task->gl_used.exchange(true, std::memory_order_relaxed))
+        fprintf(stderr, "[gles] first GL call pid %d %s
+", th->task->pid, th->task->exe.c_str());
     if (th && th->task && g_vsync_caps.load(std::memory_order_relaxed)) gles_pace(th->task, rt, m);
     bool mark = th && th->cpu && th->in_sys.load() == 0;
     if (mark) {
@@ -558,6 +560,10 @@ int main(int argc, char** argv) {
             gl = false;
         }
         if (gl) {
+            // iOS 11+ dyld closures bind straight to the shared cache (dylibsExpectedOnDisk=0),
+            // so the overlay OpenGLES shim never loads and QuartzCore software-composites.
+            // Closures off makes dyld take the disk copy. PURPLISH_DYLD_NO_CLOSURES=0 opts out.
+            if (!getenv("PURPLISH_DYLD_NO_CLOSURES")) setenv("PURPLISH_DYLD_NO_CLOSURES", "1", 1);
             // The overlay may not have the folder yet (a fresh install's overlay-base): without the switch dyld
             // keeps the cached OpenGLES and CoreAnimation draws in software.
             std::string d = overlay;
