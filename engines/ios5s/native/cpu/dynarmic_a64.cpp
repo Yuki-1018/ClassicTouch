@@ -2,7 +2,8 @@
 //
 // Guest addresses of a 64-bit task live in [4 GB, 8 GB) (kern/abi64.h): GuestMem offset = low 32 bits.
 // Anything outside the window (PAGEZERO, the 64-bit commpage) goes to on_unmapped_read64 or faults.
-// Memory goes through the callbacks for now (no page table / fastmem yet): correct first, fast later.
+// Memory: inline page table when IOSUSER_SOFTMEM (device + CI builds); callbacks are the slow path
+// (page-table miss, NOWRITE/COW stores, exclusives, unmapped). Count callback entries to prove it.
 #include "cpu/dynarmic_a32.h"
 
 #include <array>
@@ -46,6 +47,7 @@ void free_slot(size_t i) { std::lock_guard<std::mutex> g(g_mu); g_used[i] = fals
 inline bool in_win(uint64_t va) { return (va >> 32) == 1; }
 
 uint64_t g_sc64_lo = 0, g_sc64_hi = 0;
+std::atomic<uint64_t> g_rd_cb{0}, g_wr_cb{0};  // A64 memory-callback entries (page-table misses etc.)
 uint64_t g_dl64_lo = 0, g_dl64_hi = 0;   // dyld's text: translated in the same cross-task space
 extern "C" size_t dynarmic_jit_reclaim(size_t want);
 class DynarmicA64;
@@ -115,6 +117,17 @@ public:
         (void)use_pt;
 #endif
         jit_ = std::make_unique<A64::Jit>(cfg);
+        static std::atomic<bool> logged{false};
+        if (!logged.exchange(true))
+            fprintf(stderr, "[cpu64] page_table=%d softmem=%d rd_cb=%llu wr_cb=%llu
+",
+                    cfg.page_table ? 1 : 0,
+#ifdef IOSUSER_SOFTMEM
+                    1,
+#else
+                    0,
+#endif
+                    (unsigned long long)g_rd_cb.load(), (unsigned long long)g_wr_cb.load());
 #ifdef OAKNUT_DUAL_MAP
         if (A64::Jit* sc = shared_jit(cfg); sc && !m.sc_private.load()) jit_->SetSharedCodeRange(*sc, g_sc64_lo, g_sc64_hi, g_dl64_lo, g_dl64_hi);
         base_cfg_ = cfg;
@@ -288,6 +301,8 @@ public:
     }
     template <typename T>
     T rd(uint64_t va) {
+        if ((g_rd_cb.fetch_add(1, std::memory_order_relaxed) % 10000000) == 9999999) fprintf(stderr, "[cpu64] rd_cb=%llu wr_cb=%llu
+", (unsigned long long)g_rd_cb.load(), (unsigned long long)g_wr_cb.load());
         T v{};
         if (in_win(va)) {
             const uint32_t a = (uint32_t)va;
@@ -309,6 +324,7 @@ public:
     }
     template <typename T>
     void wr(uint64_t va, T v) {
+        g_wr_cb.fetch_add(1, std::memory_order_relaxed);
         if (in_win(va)) {
             const uint32_t a = (uint32_t)va;
 #ifdef IOSUSER_SOFTMEM
