@@ -420,6 +420,7 @@ Ret sys_open(Kernel& k, const uint32_t* a) {
     // No controlling terminal: xnu says ENXIO. The host's /dev/tty says EPERM in the iOS app sandbox.
     if (fd < 0 && errno == EPERM && g == "/dev/tty") errno = ENXIO;
     if (k.trace) fprintf(stderr, "[vfs] %d open %s -> %s = %d%s\n", k.task().pid, g.c_str(), h.c_str(), fd, fd < 0 ? strerror(errno) : "");
+    if (g.find("OpenGLES") != std::string::npos || g.find("enable-dylibs") != std::string::npos) { static int gn = 0; if (gn++ < 24) fprintf(stderr, "[dyld] open %d %s -> %s = %d\n", k.task().pid, g.c_str(), h.c_str(), fd); }
     if (fd < 0) return Ret::fail(errno);
     auto f = std::make_shared<HostFile>(fd);
     f->gpath = k.vfs.canonical(g, k.task().cwd);
