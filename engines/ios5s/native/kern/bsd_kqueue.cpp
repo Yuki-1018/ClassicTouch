@@ -1183,7 +1183,6 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                             it->data = c.data;
                             it->udata = c.udata;
                             it->qos = c.qos;
-                            it->ext1 = c.ext1; it->ext2 = c.ext2; it->ext3 = c.ext3;
                             if (c.flags & EV_DISABLE) it->enabled = false;
                             else if (c.flags & (EV_ENABLE | EV_ADD)) it->enabled = true;
                         }
