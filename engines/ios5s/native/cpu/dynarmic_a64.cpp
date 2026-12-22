@@ -119,8 +119,7 @@ public:
         jit_ = std::make_unique<A64::Jit>(cfg);
         static std::atomic<bool> logged{false};
         if (!logged.exchange(true))
-            fprintf(stderr, "[cpu64] page_table=%d softmem=%d rd_cb=%llu wr_cb=%llu
-",
+            fprintf(stderr, "[cpu64] page_table=%d softmem=%d rd_cb=%llu wr_cb=%llu\n",
                     cfg.page_table ? 1 : 0,
 #ifdef IOSUSER_SOFTMEM
                     1,
@@ -301,8 +300,7 @@ public:
     }
     template <typename T>
     T rd(uint64_t va) {
-        if ((g_rd_cb.fetch_add(1, std::memory_order_relaxed) % 10000000) == 9999999) fprintf(stderr, "[cpu64] rd_cb=%llu wr_cb=%llu
-", (unsigned long long)g_rd_cb.load(), (unsigned long long)g_wr_cb.load());
+        if ((g_rd_cb.fetch_add(1, std::memory_order_relaxed) % 10000000) == 9999999) fprintf(stderr, "[cpu64] rd_cb=%llu wr_cb=%llu\n", (unsigned long long)g_rd_cb.load(), (unsigned long long)g_wr_cb.load());
         T v{};
         if (in_win(va)) {
             const uint32_t a = (uint32_t)va;
