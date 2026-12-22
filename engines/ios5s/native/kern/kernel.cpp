@@ -196,6 +196,7 @@ Task* Kernel::create_task(mem::GuestMem* m, const std::string& exe, Task* parent
     else if (pid >= next_pid) next_pid = pid + 1;
     t->pid = pid;
     t->exe = exe;
+    t->classify_exe();
 #ifndef IOS_USER_COOPERATIVE
     qos::note_exe(*t);
 #endif
@@ -1699,14 +1700,15 @@ void Kernel::on_svc(uint32_t imm) {
     }
     Thread& cur = thread();
     uint64_t sys_n = cur.sys_count.fetch_add(1, std::memory_order_relaxed) + 1;
-    { thread_local std::map<int, uint64_t> tl_sys_hist;
+    if (sys_n <= 400001) {  // spin diagnostic only: fixed array (key+1024), counting stops after the last report point
+      thread_local uint64_t tl_sys_hist[2048] = {};
       int hk = r12 ? r12 : (int32_t)c.reg(0);
-      tl_sys_hist[hk]++;
+      if (hk >= -1024 && hk < 1024) tl_sys_hist[hk + 1024]++;
       if (sys_n == 200001 || sys_n == 400001) {
           static std::atomic<int> sys_spin_log{0};
           if (sys_spin_log.fetch_add(1) < 16) {
               std::vector<std::pair<uint64_t,int>> v;
-              for (auto& kv : tl_sys_hist) v.push_back({kv.second, kv.first});
+              for (int i = 0; i < 2048; i++) if (tl_sys_hist[i]) v.push_back({tl_sys_hist[i], i - 1024});
               std::sort(v.begin(), v.end(), [](auto& x, auto& y){ return x.first > y.first; });
               fprintf(stderr, "[sys-spin] pid %d %s t%llu n=%llu top:", task().pid, task().exe.c_str(),
                       (unsigned long long)cur.tid, (unsigned long long)sys_n);

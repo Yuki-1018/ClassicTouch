@@ -436,7 +436,7 @@ uint32_t msg64_size(const std::vector<uint8_t>& d) {
 }
 
 int32_t Ipc::send(Task& t, uint32_t addr, uint32_t option, uint32_t send_size, uint32_t timeout, std::unique_lock<std::mutex>* lk) {
-    if (t.exe.find("fud") != std::string::npos) {
+    if ((t.exe_class & 1)) {
         uint32_t h[6] = {0,0,0,0,0,0};
         t.mem->read(addr, h, 24);
         fprintf(stderr, "[fudsendA] pid %d addr=0x%x opt=0x%x sz=%u bits=0x%x hsz=%u remote=0x%x local=0x%x id=%d\n", t.pid, addr, option, send_size, h[0], h[1], h[2], h[3], (int32_t)h[5]);
@@ -455,7 +455,7 @@ int32_t Ipc::send(Task& t, uint32_t addr, uint32_t option, uint32_t send_size, u
     }
     uint32_t bits = m->u32(0), remote = m->u32(8), local = m->u32(12);
     m->id = (int32_t)m->u32(20);
-    if (t.exe.find("fud") != std::string::npos) {
+    if ((t.exe_class & 1)) {
         std::string strs;
         for (size_t i = 24; i < m->data.size() && strs.size() < 160;) {
             if (m->data[i] >= 0x20 && m->data[i] < 0x7f) { size_t j=i; while (j<m->data.size() && m->data[j]>=0x20 && m->data[j]<0x7f) j++; if (j-i>=4) { if(!strs.empty()) strs+=","; strs.append((const char*)m->data.data()+i, j-i); } i=j; } else i++;
@@ -469,9 +469,7 @@ int32_t Ipc::send(Task& t, uint32_t addr, uint32_t option, uint32_t send_size, u
         }
         fprintf(stderr, "[fudxpc] pid %d remote=0x%x strs=%s\n", t.pid, remote, strs.c_str());
     }
-    if (m->id == 268435456 && (t.exe.find("Setup.app") != std::string::npos ||
-                               t.exe.find("SpringBoard") != std::string::npos ||
-                               t.exe.find("backboardd") != std::string::npos)) {
+    if (m->id == 268435456 && (t.exe_class & 2)) {
         // Diagnostic: which XPC services do the UI processes look up (first time each)?
         // Setup creates no IOSurface at all (run #318 surfctx), so a display/CA service
         // lookup failing or never happening is the suspect; log the service names.
@@ -676,10 +674,8 @@ int32_t Ipc::send(Task& t, uint32_t addr, uint32_t option, uint32_t send_size, u
         size_t maxool = 0;
         for (auto& d : m->descs) if (d.type == 1 || d.type == 3) maxool = std::max(maxool, d.ool.size());
         Port* dp0 = m->dest.port.get();
-        bool ls_related = t.exe.find("installd") != std::string::npos || t.exe.find("/lsd") != std::string::npos ||
-            (dp0 && dp0->receiver && (dp0->receiver->exe.find("installd") != std::string::npos ||
-                                      dp0->receiver->exe.find("/lsd") != std::string::npos));
-        if (ls_related && (send_size >= 1024 || maxool >= 1024) && big_n.fetch_add(1) < 300) {
+        bool ls_related = (t.exe_class & 4) || (dp0 && dp0->receiver && (dp0->receiver->exe_class & 4));
+        if (big_n.load(std::memory_order_relaxed) < 300 && ls_related && (send_size >= 1024 || maxool >= 1024) && big_n.fetch_add(1) < 300) {
             Port* dp = dp0;
             std::string ds;
             for (auto& d : m->descs) {
@@ -777,20 +773,15 @@ int32_t Ipc::send(Task& t, uint32_t addr, uint32_t option, uint32_t send_size, u
         // com.apple.CARenderServer. Log first (and 100/1000/10000th) Mach
         // messages among Setup/SpringBoard/backboardd, excluding XPC lookups,
         // to see whether CAContext/scene transactions ever reach backboardd.
-        auto ui = [](const std::string& e) {
-            return e.find("Setup.app") != std::string::npos ||
-                   e.find("SpringBoard") != std::string::npos ||
-                   e.find("backboardd") != std::string::npos;
-        };
+        static std::atomic<int> uiLog{0};
         Task* recv = (m->dest.port && m->dest.port->receiver) ? m->dest.port->receiver : nullptr;
-        if (ui(t.exe) && recv && ui(recv->exe) && recv->pid != t.pid && m->id != 268435456) {
+        if (uiLog.load(std::memory_order_relaxed) < 600 && (t.exe_class & 2) && recv && (recv->exe_class & 2) && recv->pid != t.pid && m->id != 268435456) {
             static std::mutex uiMu;
             static std::map<std::string, uint64_t> uiSeen;
             std::string key = std::to_string(t.pid) + ">" + std::to_string(recv->pid) + ":" + std::to_string(m->id);
             uint64_t n;
             { std::lock_guard<std::mutex> g(uiMu); n = ++uiSeen[key]; }
             if ((n & (n - 1)) == 0) {
-                static std::atomic<int> uiLog{0};
                 if (uiLog.fetch_add(1) < 600) {
                     auto base = [](const std::string& e) {
                         size_t slash = e.rfind('/');
@@ -818,7 +809,7 @@ int32_t Ipc::send(Task& t, uint32_t addr, uint32_t option, uint32_t send_size, u
             }
         }
     }
-    if (t.exe.find("fud") != std::string::npos) {
+    if ((t.exe_class & 1)) {
         std::string strs;
         for (size_t i = 24; i < m->data.size() && strs.size() < 160;) {
             if (m->data[i] >= 0x20 && m->data[i] < 0x7f) { size_t j=i; while (j<m->data.size() && m->data[j]>=0x20 && m->data[j]<0x7f) j++; if (j-i>=4) { if(!strs.empty()) strs+=","; strs.append((const char*)m->data.data()+i, j-i); } i=j; } else i++;

@@ -57,6 +57,7 @@ struct ChunkHdr {
     std::atomic<uint32_t> ref[256];
     uint16_t freecnt[256];   // per host-page group of frames: free frames
     uint8_t released[256];   // group given back with MADV_FREE_REUSABLE (not yet taken again)
+    uint8_t clean[256];      // frame still holds its fresh mmap zeros (never handed out): alloc skips memset
 };
 
 struct Pool {
@@ -80,12 +81,13 @@ struct Pool {
         if (b + kChunk < m + 2 * kChunk) munmap(b + kChunk, (m + 2 * kChunk) - (b + kChunk));
         ChunkHdr* h = (ChunkHdr*)b;
         chunks++;
-        for (size_t g = 0; g < 256; g++) h->freecnt[g] = (uint16_t)fpg;
+        for (size_t g = 0; g < 256; g++) { h->freecnt[g] = (uint16_t)fpg; h->clean[g] = 1; }
         h->freecnt[0] = (uint16_t)(fpg - 1);   // frame 0 is the header
         for (size_t i = 255; i >= 1; i--) freelist.push_back(b + i * 4096);
     }
     uint8_t* alloc() {
         uint8_t* p;
+        bool clean = false;
         {
             std::lock_guard<std::mutex> g(mu);
             if (freelist.empty()) new_chunk();
@@ -100,8 +102,10 @@ struct Pool {
             }
             h->freecnt[grp]--;
             h->ref[idx(p)].store(1, std::memory_order_relaxed);
+            clean = h->clean[idx(p)] != 0;
+            h->clean[idx(p)] = 0;
         }
-        memset(p, 0, 4096);
+        if (!clean) memset(p, 0, 4096);   // recycled frames only; fresh chunk frames are mmap zeros
         in_use.fetch_add(1, std::memory_order_relaxed);
         return p;
     }
@@ -133,6 +137,7 @@ struct Pool {
         if (++h->freecnt[grp] == fpg && grp != 0) {
             madvise((uint8_t*)h + grp * fpg * 4096, fpg * 4096, MADV_FREE_REUSABLE);
             h->released[grp] = 1;
+            for (size_t i = grp * fpg; i < (grp + 1) * fpg && i < 256; i++) h->clean[i] = 0;  // reusable pages may lose their zeros
             released_pages++;
         }
         in_use.fetch_sub(1, std::memory_order_relaxed);

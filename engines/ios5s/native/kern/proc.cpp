@@ -176,7 +176,9 @@ Ret do_fork(Kernel& k, bool vfork) {
     Thread* nt = k.create_thread(*c, true, [ctx](cpu::Cpu& cc) { cc.load(ctx); });
     nt->sigmask = mask;
     auto us = (now_ns() - t0) / 1000;
-    fprintf(stderr, "[proc] %d %s: %s -> child pid %d (%llu us) t=%.3f\n", p.pid, p.exe.c_str(), vfork ? "vfork" : "fork", c->pid, (unsigned long long)us, perf::t_s());
+    fprintf(stderr, "[proc] %d %s: %s -> child pid %d (%llu us) parent_special4=%s#%llu child_special4=%s#%llu t=%.3f\n", p.pid, p.exe.c_str(), vfork ? "vfork" : "fork", c->pid, (unsigned long long)us,
+            p.special[4] ? p.special[4]->label.c_str() : "null", p.special[4] ? (unsigned long long)p.special[4]->serial : 0ULL,
+            c->special[4] ? c->special[4]->label.c_str() : "null", c->special[4] ? (unsigned long long)c->special[4]->serial : 0ULL, perf::t_s());
     return Ret::ok64((int64_t)(uint32_t)c->pid);   // r1 = 0 in the parent
 }
 Ret sys_fork(Kernel& k, const uint32_t*) { return do_fork(k, false); }
@@ -335,7 +337,8 @@ Ret exec_in_place(Kernel& k, const std::string& path, const std::vector<std::str
         k.exit_task(t, 127);
         return Ret::none();
     }
-    fprintf(stderr, "[proc] %d %s: %s %s t=%.3f\n", t.pid, t.exe.c_str(), how, strv_join(argv).c_str(), perf::t_s());
+    fprintf(stderr, "[proc] %d %s: %s %s special4=%s#%llu t=%.3f\n", t.pid, t.exe.c_str(), how, strv_join(argv).c_str(),
+            t.special[4] ? t.special[4]->label.c_str() : "null", t.special[4] ? (unsigned long long)t.special[4]->serial : 0ULL, perf::t_s());
     if (getenv("IOSUSER_TRACE_ENV")) fprintf(stderr, "[proc] %d env: %s\n", t.pid, strv_join(envp).c_str());
     // EVFILT_PROC NOTE_EXEC (xnu proc_knote in exec_mach_imgact). iOS 8 launchd marks a job as past xpcproxy on
     // it; without it a deferred launch_get_running_pid_4SB (SpringBoard/FrontBoard app launch) never gets a reply.
@@ -343,6 +346,7 @@ Ret exec_in_place(Kernel& k, const std::string& path, const std::vector<std::str
     {
         std::lock_guard<std::mutex> g(k.ipc.mu);
         t.exe = exe;
+        t.classify_exe();
 #ifndef IOS_USER_COOPERATIVE
         qos::note_exe(t);
 #endif
@@ -492,12 +496,21 @@ int check_spawn_pgroup(Kernel& k, Task& p, int32_t pgroup) {
 // {pspa_t type; exception_mask_t mask; mach_port_name_t new_port; behavior; flavor; int which}.
 // iOS 8 xpcproxy sets the daemon's bootstrap port this way on its posix_spawn(SETEXEC); before this the entries
 // were read as 16 bytes (port taken from the mask field), so no special port was ever set.
-void apply_port_actions(Kernel& k, Task& c, Task& p, uint32_t pap, uint32_t pa_size) {
-    if (!pap) return;
+void apply_port_actions(Kernel& k, Task& c, Task& p, uint32_t pap, uint32_t pa_size, const std::string& target = "") {
+    const bool want = k.trace || (c.exe_class & 1) || (p.exe_class & 1) || target.find("fud") != std::string::npos;
+    if (!pap) {
+        if (want) fprintf(stderr, "[proc] spawn port actions NONE pa_size %u child %d %s target %s parent %d %s parent_special4=%s#%llu child_special4=%s#%llu\n",
+                pa_size, c.pid, c.exe.c_str(), target.c_str(), p.pid, p.exe.c_str(),
+                p.special[4] ? p.special[4]->label.c_str() : "null", p.special[4] ? (unsigned long long)p.special[4]->serial : 0ULL,
+                c.special[4] ? c.special[4]->label.c_str() : "null", c.special[4] ? (unsigned long long)c.special[4]->serial : 0ULL);
+        return;
+    }
     uint32_t alloc = k.mem().r32(pap), count = k.mem().r32(pap + 4);
-    if (k.trace || c.exe.find("fud") != std::string::npos || p.pid == 1)
-        fprintf(stderr, "[proc] spawn port actions hdr alloc %u count %u pa_size %u child %d %s parent %d special4=%s\n",
-                alloc, count, pa_size, c.pid, c.exe.c_str(), p.pid, p.special[4] ? p.special[4]->label.c_str() : "null");
+    if (want || p.pid == 1)
+        fprintf(stderr, "[proc] spawn port actions hdr alloc %u count %u pa_size %u child %d %s target %s parent %d %s parent_special4=%s#%llu child_special4=%s#%llu\n",
+                alloc, count, pa_size, c.pid, c.exe.c_str(), target.c_str(), p.pid, p.exe.c_str(),
+                p.special[4] ? p.special[4]->label.c_str() : "null", p.special[4] ? (unsigned long long)p.special[4]->serial : 0ULL,
+                c.special[4] ? c.special[4]->label.c_str() : "null", c.special[4] ? (unsigned long long)c.special[4]->serial : 0ULL);
     if (count > alloc || pa_size < 8 + (uint64_t)count * 24) {
         fprintf(stderr, "[proc] spawn port actions REJECTED alloc %u count %u pa_size %u child %d %s\n", alloc, count, pa_size, c.pid, c.exe.c_str());
         return;
@@ -514,7 +527,7 @@ void apply_port_actions(Kernel& k, Task& c, Task& p, uint32_t pap, uint32_t pa_s
             for (int x = 1; x < 14; x++)
                 if (mask & (1u << x)) { c.exc[x].port = port; c.exc[x].behavior = behavior; c.exc[x].flavor = flavor; }
         }   // 2 PSPA_AU_SESSION, 3 PSPA_IMP_WATCHPORTS: not modeled
-        if (k.trace || c.exe.find("fud") != std::string::npos || which == 4) fprintf(stderr, "[proc] spawn port action child %d %s type %u which %u = 0x%x (%s)\n", c.pid, c.exe.c_str(), type, which, name, port ? port->label.c_str() : "null");
+        if (want || which == 4) fprintf(stderr, "[proc] spawn port action child %d %s target %s type %u which %u name=0x%x resolved=%s#%llu\n", c.pid, c.exe.c_str(), target.c_str(), type, which, name, port ? port->label.c_str() : "null", port ? (unsigned long long)port->serial : 0ULL);
     }
 }
 
@@ -574,7 +587,7 @@ Ret sys_posix_spawn(Kernel& k, const uint32_t* a) {
         }
         {
             std::lock_guard<std::mutex> g(k.ipc.mu);
-            apply_port_actions(k, p, p, ad[5], ad[4]);   // xnu exec_handle_port_actions: also for SETEXEC
+            apply_port_actions(k, p, p, ad[5], ad[4], path);   // xnu exec_handle_port_actions: also for SETEXEC
         }
         if (flags & kPS_START_SUSPENDED) {   // the new image parks at its first safe point (a syscall return)
             std::lock_guard<std::mutex> g(k.ipc.mu);
@@ -622,7 +635,7 @@ Ret sys_posix_spawn(Kernel& k, const uint32_t* a) {
     apply_setuid_image(k, *c, path);
     c->sugid = c->euid != c->uid || c->egid != c->gid;
     k.arm_breakpoints(*c);   // IOSUSER_BKPT, as after execve
-    apply_port_actions(k, *c, p, ad[5], ad[4]);
+    apply_port_actions(k, *c, p, ad[5], ad[4], exe);
     if (flags & kPS_SETSIGDEF)
         for (int s = 1; s < 32; s++)
             if (sigdef & (1u << (s - 1))) c->sig[s] = SigAction{};
@@ -646,7 +659,10 @@ Ret sys_posix_spawn(Kernel& k, const uint32_t* a) {
 #ifdef IOS_USER_COOPERATIVE
     if (suspended) fprintf(stderr, "[proc] spawn: POSIX_SPAWN_START_SUSPENDED not supported on the cooperative scheduler\n");
 #endif
-    fprintf(stderr, "[proc] %d %s: posix_spawn -> pid %d: %s%s t=%.3f\n", p.pid, p.exe.c_str(), c->pid, strv_join(argv).c_str(), suspended ? " (suspended)" : "", perf::t_s());
+    fprintf(stderr, "[proc] %d %s: posix_spawn -> pid %d: %s%s parent_special4=%s#%llu child_special4=%s#%llu pa=%u@0x%x t=%.3f\n", p.pid, p.exe.c_str(), c->pid, strv_join(argv).c_str(), suspended ? " (suspended)" : "",
+            p.special[4] ? p.special[4]->label.c_str() : "null", p.special[4] ? (unsigned long long)p.special[4]->serial : 0ULL,
+            c->special[4] ? c->special[4]->label.c_str() : "null", c->special[4] ? (unsigned long long)c->special[4]->serial : 0ULL,
+            ad[4], ad[5], perf::t_s());
     int32_t pid = c->pid;
     lk.unlock();
     if (a[0] && !k.mem().write(a[0], &pid, 4)) return Ret::fail(EFAULT);

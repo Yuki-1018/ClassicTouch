@@ -116,6 +116,13 @@ struct Task {
     uint64_t cru_utime_us = 0, cru_stime_us = 0;   // RUSAGE_CHILDREN: reaped children (and their children)
     uint64_t itimer_vp_interval_us[2] = {}, itimer_vp_value_us[2] = {};   // ITIMER_VIRTUAL / ITIMER_PROF: stored, never fire
     std::string exe;
+    uint8_t exe_class = 0;  // cached exe classification for hot diagnostic paths: 1 fud, 2 UI (Setup/SpringBoard/backboardd), 4 installd/lsd
+    void classify_exe() {
+        exe_class = (exe.find("fud") != std::string::npos ? 1 : 0) |
+                    (exe.find("Setup.app") != std::string::npos || exe.find("SpringBoard") != std::string::npos ||
+                     exe.find("backboardd") != std::string::npos ? 2 : 0) |
+                    (exe.find("installd") != std::string::npos || exe.find("/lsd") != std::string::npos ? 4 : 0);
+    }
     mem::GuestMem* mem = nullptr;
     std::vector<uint32_t> bkpt_pending;                 // IOSUSER_BKPT addresses not mapped yet (bit 31: Thumb)
     struct RelBkpt { uint32_t len, off; char kind; };
