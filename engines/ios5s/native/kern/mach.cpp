@@ -1134,13 +1134,13 @@ void Kernel::kernel_mig(Task& sender, std::unique_ptr<Message> mp, Task* target,
         else if (which < 16) p = tt.special[which];
         Reply r(m); r.port(send_right(p));
         rep = r.build();
-        if (tt.pid == 113) fprintf(stderr, "[special] pid %d get_special(%u) -> %s\n", tt.pid, which, p ? p->label.c_str() : "null");
+        if (tt.exe.find("fud") != std::string::npos) fprintf(stderr, "[special] pid %d get_special(%u) -> %s\n", tt.pid, which, p ? p->label.c_str() : "null");
         break;
     }
     case 3410: {  // task_set_special_port(which, port)
         uint32_t which = q.arg(0);
         Desc* d = q.desc(0);
-        if (tt.pid == 113) fprintf(stderr, "[special] pid %d set_special(%u) = %s\n", tt.pid, which, d && d->right.port ? d->right.port->label.c_str() : "null");
+        if (tt.exe.find("fud") != std::string::npos || which == 4) fprintf(stderr, "[special] pid %d %s set_special(%u) = %s\n", tt.pid, tt.exe.c_str(), which, d && d->right.port ? d->right.port->label.c_str() : "null");
         if (which < 16 && which != 1 && d) {
             tt.special[which] = d->right.port;
             ipc.release(d->right);
