@@ -23,6 +23,10 @@ constexpr uint32_t kOptAbsolute = 0x1, kOptRange = 0x10000, kOptTouch = 0x20000;
 // treats the touch as external/non-display and does not route it to the Setup scene.
 constexpr uint32_t kOptIsCollection = 0x2, kOptIsBuiltIn = 0x10, kOptIsDisplayIntegrated = 0x80000;
 constexpr uint32_t kTransducerFinger = 0x22, kTransducerHand = 0x23;
+// IOHIDTransducerType (IOKit): Finger=2, Hand=3 on modern iOS; 0x22/0x23 are
+// the pre-iOS11 values backboardd no longer classifies as touch.
+uint32_t transducerFinger() { return profile::ios11plus() ? 2 : kTransducerFinger; }
+uint32_t transducerHand() { return profile::ios11plus() ? 3 : kTransducerHand; }
 constexpr uint32_t kOrientationQuality = 2;
 
 // iOS 4 (and 3): header 0x18 {u64 ts, u64 senderID, u32 flags, u32 count}; event base 0x14
@@ -119,7 +123,7 @@ void digitizer(const Layout& L, std::vector<uint8_t>& out, uint64_t ts, uint8_t 
     uint32_t opts = kOptAbsolute | (touching ? kOptRange | kOptTouch : 0);
     if (profile::ios12plus()) {
         opts |= kOptIsBuiltIn | kOptIsDisplayIntegrated;
-        if (transducer == kTransducerHand) opts |= kOptIsCollection;
+        if (transducer == transducerHand()) opts |= kOptIsCollection;
     }
     uint8_t* p = base(L, out, L.digitizer, typeDigitizer(), ts, opts, depth);
     uint8_t* d = p + L.base;  // field offsets below are relative to the end of the base
@@ -176,9 +180,9 @@ std::vector<uint8_t> encodeDigitizer(uint64_t ts, uint32_t parentMask, bool pare
     uint32_t childMask = 0;
     for (auto& f : fingers) childMask |= f.eventMask;
     float px = fingers.empty() ? 0 : fingers[0].x, py = fingers.empty() ? 0 : fingers[0].y;
-    digitizer(L, out, ts, 0, kTransducerHand, 0, 0, parentMask, childMask, parentTouch, px, py);
+    digitizer(L, out, ts, 0, transducerHand(), 0, 0, parentMask, childMask, parentTouch, px, py);
     for (auto& f : fingers)
-        digitizer(L, out, ts, 1, kTransducerFinger, f.index, f.identity, f.eventMask, 0, f.touching, f.x, f.y);
+        digitizer(L, out, ts, 1, transducerFinger(), f.index, f.identity, f.eventMask, 0, f.touching, f.x, f.y);
     if (translation) {
         // 1A543a IOKit __IOHIDEventCreateAxisEvent (0x309cefa0): size 0x20, x/y/z IOFixed at data +0/+4/+8.
         // SpringBoard truncates them to integers and needs one nonzero, so a move is at least one point.
@@ -188,6 +192,8 @@ std::vector<uint8_t> encodeDigitizer(uint64_t ts, uint32_t parentMask, bool pare
         put32(p + L.base + 0x0, (uint32_t)fixed(pt(dx)));
         put32(p + L.base + 0x4, (uint32_t)fixed(pt(dy)));
     }
+    fprintf(stderr, "[touch] frame parentMask=0x%x touch=%d fingers=%zu xy=%.3f,%.3f transducer=%u/%u\n",
+            parentMask, (int)parentTouch, fingers.size(), px, py, transducerHand(), transducerFinger());
     if (ios1() && !v6) ios1_spread(L, out);
     return out;
 }

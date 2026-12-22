@@ -495,7 +495,7 @@ int check_spawn_pgroup(Kernel& k, Task& p, int32_t pgroup) {
 void apply_port_actions(Kernel& k, Task& c, Task& p, uint32_t pap, uint32_t pa_size) {
     if (!pap) return;
     uint32_t alloc = k.mem().r32(pap), count = k.mem().r32(pap + 4);
-    fprintf(stderr, "[proc] spawn port actions hdr alloc %u count %u pa_size %u child %d parent %d\n", alloc, count, pa_size, c.pid, p.pid);
+    if (k.trace) fprintf(stderr, "[proc] spawn port actions hdr alloc %u count %u pa_size %u child %d parent %d\n", alloc, count, pa_size, c.pid, p.pid);
     if (count > alloc || pa_size < 8 + (uint64_t)count * 24) return;
     for (uint32_t i = 0; i < count; i++) {
         uint32_t pa = pap + 8 + 24 * i;
@@ -509,7 +509,7 @@ void apply_port_actions(Kernel& k, Task& c, Task& p, uint32_t pap, uint32_t pa_s
             for (int x = 1; x < 14; x++)
                 if (mask & (1u << x)) { c.exc[x].port = port; c.exc[x].behavior = behavior; c.exc[x].flavor = flavor; }
         }   // 2 PSPA_AU_SESSION, 3 PSPA_IMP_WATCHPORTS: not modeled
-        fprintf(stderr, "[proc] spawn port action type %u which %u = 0x%x (%s)\n", type, which, name, port ? port->label.c_str() : "null");
+        if (k.trace) fprintf(stderr, "[proc] spawn port action type %u which %u = 0x%x (%s)\n", type, which, name, port ? port->label.c_str() : "null");
     }
 }
 
