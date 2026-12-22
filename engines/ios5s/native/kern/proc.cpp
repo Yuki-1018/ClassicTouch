@@ -246,6 +246,16 @@ static void apply_setuid_image(Kernel& k, Task& t, const std::string& guest) {
     }
 }
 
+// PURPLISH_DYLD_NO_CLOSURES=1: guest dyld without closures, so an overlay dylib
+// (OpenGLES shim) can override the shared-cache copy (iOS 12 closure cache
+// otherwise binds straight to the cache, dylibsExpectedOnDisk=0).
+static void dyld_env_inject(std::vector<std::string>& env) {
+    static const bool on = [] { const char* e = getenv("PURPLISH_DYLD_NO_CLOSURES"); return e && atoi(e) != 0; }();
+    if (!on) return;
+    for (auto& v : env) if (v.rfind("DYLD_USE_CLOSURES=", 0) == 0) { v = "DYLD_USE_CLOSURES=0"; return; }
+    env.push_back("DYLD_USE_CLOSURES=0");
+}
+
 Ret exec_in_place(Kernel& k, const std::string& path, const std::vector<std::string>& argv, const std::vector<std::string>& envp,
                   const char* how) {
     Task& t = k.task();
@@ -286,6 +296,7 @@ Ret exec_in_place(Kernel& k, const std::string& path, const std::vector<std::str
     std::string err, exe;
     // Debug aid: IOSUSER_EXEC_ENV="<path substr>:VAR=val[,VAR=val][;...]" adds variables to matching execs.
     std::vector<std::string> env2 = envp;
+    dyld_env_inject(env2);
     // iPhone OS 2.x QuartzCore (CADisplayH1Server) draws with the MBX 2D unit unless CA_ENABLE_MBX2D says 0; the
     // MBX (AppleMBXDevice) is not emulated, and with it missing MBX2D jumps to NULL in its first blit. Off, the
     // display server takes CADisplayServer::render_update (software). A guest that sets the variable keeps its own.
@@ -616,6 +627,7 @@ Ret sys_posix_spawn(Kernel& k, const uint32_t* a) {
     if (flags & kPS_CLOEXEC_DEFAULT) for (auto& e : tmp.v) if (e.f) e.cloexec = true;
     if (int e = apply_file_actions(k, tmp, p.cwd, p.umask, ad[3], ad[2])) return Ret::fail(e);
     tmp.copy_from(tmp, false);   // exec: drop close-on-exec
+    dyld_env_inject(envp);
     if (!k.load_image(*m, path, argv, envp, ctx, err, &exe)) {
         fprintf(stderr, "[proc] %d: posix_spawn %s: %s\n", p.pid, path.c_str(), err.c_str());
         return Ret::fail(ENOEXEC);
