@@ -270,8 +270,7 @@ static void gles_service(mem::GuestMem& m, uint32_t rt) {
     // Debug: dump_task shows a thread here (or blocked on the app-inactive gate) as "gles" + its r7 chain.
     kern::Thread* th = kern::Kernel::current();
     if (th && th->task && !th->task->gl_used.exchange(true, std::memory_order_relaxed))
-        fprintf(stderr, "[gles] first GL call pid %d %s
-", th->task->pid, th->task->exe.c_str());
+        fprintf(stderr, "[gles] first GL call pid %d %s\n", th->task->pid, th->task->exe.c_str());
     if (th && th->task && g_vsync_caps.load(std::memory_order_relaxed)) gles_pace(th->task, rt, m);
     bool mark = th && th->cpu && th->in_sys.load() == 0;
     if (mark) {
