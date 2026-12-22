@@ -226,16 +226,12 @@ bool enter_kevents(Kernel& k, Task& t, cpu::Cpu& c, const Thread& th, uint32_t e
                 ev.ext[1] = t.mem->r32(dst + 4);
             }
         }
-        if (ev.filter == -17 && ev.ext[1] != 0 && ev.ext[2] != 0) {
-            // XNU debounce judgment only: deliver iff *(ext[1]) & ext[2] ==
-            // ext[3] & ext[2]. The old dq_state role gate (0x60 bits) dropped
-            // cancel/connect thread requests whose role was not INNER,
-            // orphaning enqueued work (iOS 11 fud/notifyd stall). The 0x60
-            // role check stays only in the level-triggered orphan rescue
-            // (bsd_kqueue wlready), not on this delivery path.
-            uint64_t cur = 0;
-            if (!t.mem || !t.mem->read((uint32_t)ev.ext[1], &cur, 8) ||
-                (cur & ev.ext[2]) != (ev.ext[3] & ev.ext[2])) {
+        if (ev.filter == -17 && wlh_id >= 0x100400000ull && wlh_id < 0x180000000ull) {
+            // Bisect: restored dq_state role gate (boot stall since ext gate).
+            uint64_t dqs = 0;
+            if (!t.mem || !t.mem->read((uint32_t)(wlh_id + 0x38), &dqs, 8) ||
+                (dqs & 0x0000006000000001ull) != 0x0000002000000001ull ||
+                ((uint32_t)dqs & ~3u) != 0) {
                 continue;
             }
         }
