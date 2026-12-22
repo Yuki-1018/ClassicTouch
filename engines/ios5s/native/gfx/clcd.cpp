@@ -295,7 +295,7 @@ struct ClcdClient : UserClient {
                 // bg +0x78) without its last 12. Later releases send 140 or more.
                 if (!stIn || (stInSize < 140 && stInSize != 128)) return kIOReturnBadArgument;
                 static std::atomic<int> firstSwapLog{0};
-                if ((g->cfg.trace && stInSize > 140) || (stInSize >= 632 && firstSwapLog.fetch_add(1) < 2)) {
+                if ((g->cfg.trace && stInSize > 140) || (stInSize >= 616 && firstSwapLog.fetch_add(1) < 2)) {
                     std::string h;
                     char b[16];
                     size_t lim = g->cfg.trace ? stInSize : std::min<size_t>(stInSize, 256);

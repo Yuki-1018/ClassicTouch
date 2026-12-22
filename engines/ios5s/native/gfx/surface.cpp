@@ -240,7 +240,7 @@ std::shared_ptr<Surface> Gfx::find(uint32_t id) {
 uint32_t Gfx::allocState(UserClientHost* host) {
     // 32-byte state blocks carved out of one guest page per task.
     auto& sp = statePages[host];
-    uint32_t stride = profile::ios12plus() ? 0xa0 : 32;
+    uint32_t stride = profile::ios11plus() ? 0xa0 : 32;
     if (!sp.first || sp.second + stride > 4096) {
         sp.first = host->map_anywhere ? host->map_anywhere(4096) : 0;
         sp.second = 0;
@@ -317,7 +317,7 @@ void Gfx::writeState(Surface& s) {
     // iOS 11-12 (IOSurfaceClientGetSeed): seed at +0x0c, useCount at +0x08.
     uint32_t st[9] = {0, 0, s.seed, s.useCount, 0, 0, 0, 0, 0};
     if (profile::ios11plus()) { st[2] = s.useCount; st[3] = s.seed; }
-    if (profile::ios12plus()) {
+    if (profile::ios11plus()) {
         // valuesSeed +0x18, valuesSize +0x20 (8B header + serialized dict); guest
         // CopyAllValues returns NULL without calling kernel when size is 0.
         size_t payload = 20;
@@ -329,8 +329,47 @@ void Gfx::writeState(Surface& s) {
     s.owner->write(s.statePtr, st, sizeof st);
 }
 
+void Gfx::fillInfoV11(const Surface& s, UserClientHost* host, uint8_t* o) {
+    // iOS 11 reply is 0xbc8: no u64 clientAddress at +0x10, so id onward is
+    // 8 bytes earlier than iOS 12; planes at +0x48, stride 0x5c.
+    memset(o, 0, kInfoSizeV11);
+    uint32_t addr = s.address, state = s.statePtr;
+    if (s.hasHost()) {
+        auto it = s.maps.find(host);
+        addr = it == s.maps.end() ? 0 : it->second;
+        state = addr ? addr + s.stateOff : 0;
+    }
+    const bool c64 = host && host->is64;
+    put_addr(o + 0x00, addr, c64);
+    put_addr(o + 0x08, state, c64);
+    put32(o + 0x10, s.id);
+    put32(o + 0x14, s.allocSize);
+    put32(o + 0x18, s.width);
+    put32(o + 0x1c, s.height);
+    put32(o + 0x20, s.bytesPerRow);
+    put32(o + 0x24, s.offset);
+    put32(o + 0x28, s.pixelFormat);
+    uint32_t np = (uint32_t)std::min<size_t>(s.planes.size(), 32);
+    put32(o + 0x30, np);
+    uint16_t bpe = s.bytesPerElement;
+    memcpy(o + 0x38, &bpe, 2);
+    o[0x3a] = s.elemW;
+    o[0x3b] = s.elemH;
+    for (uint32_t i = 0; i < np; i++) {
+        const auto& p = s.planes[i];
+        uint8_t* r = o + 0x48 + 0x5c * i;
+        put32(r + 0x00, p.width);
+        put32(r + 0x04, p.height);
+        put32(r + 0x0c, p.offset);
+        put32(r + 0x10, p.bytesPerRow);
+        memcpy(r + 0x18, &p.bytesPerElement, 2);
+        r[0x1a] = p.elemW;
+        r[0x1b] = p.elemH;
+    }
+}
+
 void Gfx::fillInfoV12(const Surface& s, UserClientHost* host, uint8_t* o) {
-    // iOS 11-12 IOSurface client reply (0xdd0 = 3536 bytes; copied to client + 0x58).
+    // iOS 12 IOSurface client reply (0xdd0 = 3536 bytes; copied to client + 0x58).
     // Verified directly from iOS 12.5.8 IOSurface.framework IOSurfaceClientGet*.
     memset(o, 0, kInfoSizeV12);
     uint32_t addr = s.address, state = s.statePtr;
@@ -580,14 +619,16 @@ void Gfx::composeAndPresent(const uint8_t* sw, size_t n) {
     // dst +340, mask +404, bg +412).
     // iOS 12 (632 bytes, 0x278): swap id +0x40, ids[3] +0x44, src[3] +0x50, dst[3] +0x98, mask +0xc8, bg +0xd0.
     const bool v12 = n >= 632;
-    const bool v7 = !v12 && n >= 312;
+    const bool v11 = !v12 && n >= 616;  // iOS 11: same fields, all 8 bytes earlier
+    const bool v7 = !v12 && !v11 && n >= 312;
     const uint32_t d8 = v7 && n >= 448 ? 136 : 0;
     const bool sw6 = cfg.v6 || cfg.swap_v6;
-    const uint32_t mask = get32(sw + (v12 ? 0xc8 : v7 ? 268 + d8 : sw6 ? 184 : 0x70));
-    const uint32_t idOff = v12 ? 0x44 : v7 ? 28 + d8 : 0x04;
-    const uint32_t srcOff = v12 ? 0x50 : v7 ? 44 + d8 : 0x10;
-    const uint32_t dstOff = v12 ? 0x98 : v7 ? 204 + d8 : sw6 ? 136 : 0x40;
-    const uint32_t bgOff = v12 ? 0xd0 : v7 ? 276 + d8 : sw6 ? 192 : 0x78;
+    const uint32_t sh = v11 ? 8 : 0;
+    const uint32_t mask = get32(sw + ((v12 || v11) ? 0xc8 - sh : v7 ? 268 + d8 : sw6 ? 184 : 0x70));
+    const uint32_t idOff = (v12 || v11) ? 0x44 - sh : v7 ? 28 + d8 : 0x04;
+    const uint32_t srcOff = (v12 || v11) ? 0x50 - sh : v7 ? 44 + d8 : 0x10;
+    const uint32_t dstOff = (v12 || v11) ? 0x98 - sh : v7 ? 204 + d8 : sw6 ? 136 : 0x40;
+    const uint32_t bgOff = (v12 || v11) ? 0xd0 - sh : v7 ? 276 + d8 : sw6 ? 192 : 0x78;
     { static std::atomic<int> swSumLog{0}; int _sn=swSumLog.fetch_add(1);
       if (_sn >= 8 && ((_sn + 1) & _sn) == 0) fprintf(stderr, "[gfx] swapcount=%d ids=%u/%u/%u mask=0x%x\n", _sn + 1, get32(sw + idOff), get32(sw + idOff + 4), get32(sw + idOff + 8), mask);
       if (_sn < 8)

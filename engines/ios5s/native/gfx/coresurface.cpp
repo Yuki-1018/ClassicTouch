@@ -245,6 +245,13 @@ struct CoreSurfaceClient : UserClient {
             *structOutSize = kInfoSizeV12;
             return kIOReturnSuccess;
         }
+        if (*structOutSize >= kInfoSizeV11) {
+            std::vector<uint8_t> info11(kInfoSizeV11);
+            g->fillInfoV11(s, h, info11.data());
+            memcpy(structOut, info11.data(), kInfoSizeV11);
+            *structOutSize = kInfoSizeV11;
+            return kIOReturnSuccess;
+        }
         uint8_t info[kInfoSize];
         g->fillInfo(s, h, info);
         size_t n = std::min(*structOutSize, (size_t)kInfoSize);
@@ -487,7 +494,7 @@ struct CoreSurfaceClient : UserClient {
         // 13 = limits/version query (24B out, u16 version@0x16 must be 1) at connect
         // time; without it the guest closes the connection and every IOSurfaceCreate
         // returns NULL before reaching us (mediaserverd HDR CVPixelBufferCreate crash).
-        if (profile::ios12plus()) {
+        if (profile::ios11plus()) {
             if (sel == 13 && stInSize == 0) {
                 if (!stOut || outCap < 24) return kIOReturnBadArgument;
                 uint32_t lim[6] = {31, 31, 0x7fffffff, 0x7fffffff, 0x7fffffff, 0x00010000};
@@ -609,7 +616,7 @@ struct CoreSurfaceClient : UserClient {
             case 8: {  // wrapClientImage {w, h, fmt, bpe, bpr, allocSize, address}
                 if (stInSize < 28) return kIOReturnBadArgument;
                 auto s = std::make_shared<Surface>();
-                if ((g->cfg.v6 || profile::ios12plus()) && stInSize >= 32) {
+                if ((g->cfg.v6 || profile::ios11plus()) && stInSize >= 32) {
                     // iOS 6 (10B329 IOSurfaceClient wrap, 32 bytes): {u64 address, w, h, fmt, bpe, bpr, allocSize}.
                     s->address = get32(in);
                     s->width = get32(in + 8);

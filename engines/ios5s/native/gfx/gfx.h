@@ -38,7 +38,8 @@ constexpr uint32_t kScreenW = 640, kScreenH = 960;   // defaults (iPhone 4); the
 constexpr uint32_t kFmtBGRA = 0x42475241;  // 'BGRA': bytes B,G,R,A in memory
 constexpr uint32_t kInfoSize = 0x4bc;       // IOSurface client info block (iOS 4-10)
 constexpr uint32_t kInfoSizeV3 = 0x4b8;     // iOS 3 info block (no tile-mode byte)
-constexpr uint32_t kInfoSizeV12 = 0xdd0;    // iOS 11-12 IOSurface client info block (3536 bytes)
+constexpr uint32_t kInfoSizeV11 = 0xbc8;    // iOS 11 IOSurface client info block (3016 bytes)
+constexpr uint32_t kInfoSizeV12 = 0xdd0;    // iOS 12 IOSurface client info block (3536 bytes)
 
 // One IOSurface. Its pixels live in guest memory of the task that created/wrapped it (`owner`).
 struct Surface {
@@ -132,7 +133,8 @@ public:
     bool ensureMapped(Surface& s, UserClientHost* host);
     // Fill the 0x4bc client info block for `s` as seen from `host` (addresses in its task).
     void fillInfo(const Surface& s, UserClientHost* host, uint8_t* out);
-    // Fill the 0xdd0 iOS 11-12 client info block for `s` as seen from `host`.
+    void fillInfoV11(const Surface& s, UserClientHost* host, uint8_t* out);
+    // Fill the 0xdd0 iOS 12 client info block for `s` as seen from `host`.
     void fillInfoV12(const Surface& s, UserClientHost* host, uint8_t* out);
     void writeState(Surface& s);  // push seed/use count into the guest state block
 

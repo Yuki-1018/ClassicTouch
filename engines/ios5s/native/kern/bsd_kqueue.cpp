@@ -1033,6 +1033,15 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                         } else err = ENOENT;
                     }
                 }
+                if (k.task().exe.find("/fud") != std::string::npos) {
+                    static std::atomic<int> fudwl_log{0};
+                    if (fudwl_log.fetch_add(1) < 80)
+                        fprintf(stderr, "[fudwl] chg t%llu fd=%d wlh=0x%llx id=0x%llx fl=0x%x ffl=0x%x stale=%d err=%d wake=%d cancel=%d cur=0x%llx ext1=0x%llx ext2=0x%llx ext3=0x%llx\n",
+                                (unsigned long long)k.thread().tid, kqfd, (unsigned long long)wlh_id,
+                                (unsigned long long)c.ident, c.flags, c.fflags, (int)stale, err,
+                                (int)wake_wl, (int)cancel_wl, (unsigned long long)cur_state,
+                                (unsigned long long)c.ext1, (unsigned long long)c.ext2, (unsigned long long)c.ext3);
+                }
                 nd_ring_log(k.task(), "wlchg t%llu sub=%d fd=%d wlh=0x%llx id=0x%llx fl=0x%x ffl=0x%x stale=%d err=%d wake=%d cancel=%d cur=0x%llx ext1=0x%llx ext2=0x%llx",
                             (unsigned long long)k.thread().tid, (int)submit, kqfd,
                             (unsigned long long)wlh_id, (unsigned long long)c.ident, c.flags, c.fflags,
@@ -1284,10 +1293,25 @@ void wq_kq_loop(Kernel* k, Task* t, int wq_kqfd, int w) {
                         // orphaned the workloop (notifyd en=0, servicers=0).
                         if (kn.filter != kEVFILT_WORKLOOP || !(kn.fflags & kNOTE_WL_THREAD_REQUEST)) continue;
                         uint64_t dqs = 0;
-                        if (kn.ident < 0x100400000ull || kn.ident >= 0x180000000ull ||
-                            !t->mem || !t->mem->read((uint32_t)(kn.ident + 0x38), &dqs, 8) ||
-                            (dqs & 0x0000006000000001ull) != 0x0000002000000001ull ||
-                            ((uint32_t)dqs & ~3u) != 0) continue;
+                        bool dq_ok = kn.ident >= 0x100400000ull && kn.ident < 0x180000000ull &&
+                            t->mem && t->mem->read((uint32_t)(kn.ident + 0x38), &dqs, 8) &&
+                            (dqs & 0x0000006000000001ull) == 0x0000002000000001ull &&
+                            ((uint32_t)dqs & ~3u) == 0;
+                        if (!dq_ok) {
+                            if (t->exe.find("/fud") != std::string::npos) {
+                                static std::atomic<int> fudrescue_log{0};
+                                if (fudrescue_log.fetch_add(1) < 40) {
+                                    uint64_t cur = 0;
+                                    if (kn.ext1 && t->mem) t->mem->read((uint32_t)kn.ext1, &cur, 8);
+                                    fprintf(stderr, "[fudwl] rescue-drop fd=%d wlh=0x%llx id=0x%llx dqs=0x%llx cur=0x%llx ext1=0x%llx ext2=0x%llx ext3=0x%llx en=%d ffl=0x%x\n",
+                                            kqfd, (unsigned long long)wlh_id, (unsigned long long)kn.ident,
+                                            (unsigned long long)dqs, (unsigned long long)cur,
+                                            (unsigned long long)kn.ext1, (unsigned long long)kn.ext2,
+                                            (unsigned long long)kn.ext3, (int)kn.enabled, kn.fflags);
+                                }
+                            }
+                            continue;
+                        }
                         kn.pending = true;
                         kn.pend_fflags = kn.fflags;
                         nd_ring_log(*t, "wlready fd=%d wlh=0x%llx dqs=0x%llx", kqfd,

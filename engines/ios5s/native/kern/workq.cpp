@@ -8,6 +8,7 @@
 // When the item is done the thread calls WQOPS_THREAD_RETURN: the kernel either re-enters
 // wqthread with the next item (reuse = 1, same stack) or parks the thread.
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
@@ -240,6 +241,19 @@ bool enter_kevents(Kernel& k, Task& t, cpu::Cpu& c, const Thread& th, uint32_t e
                 uint64_t cur = 0;
                 ext_ok = t.mem->read((uint32_t)ev.ext[1], &cur, 8) &&
                          (cur & ev.ext[2]) == (ev.ext[3] & ev.ext[2]);
+            }
+            if (t.exe.find("/fud") != std::string::npos) {
+                static std::atomic<int> fudgate_log{0};
+                if (fudgate_log.fetch_add(1) < 80) {
+                    uint64_t cur = 0;
+                    if (ev.ext[1] && t.mem) t.mem->read((uint32_t)ev.ext[1], &cur, 8);
+                    fprintf(stderr, "[fudwl] gate t%llu wlh=0x%llx id=0x%llx ffl=0x%x dq=%d ext=%d dqs=0x%llx cur=0x%llx ext1=0x%llx ext2=0x%llx ext3=0x%llx\n",
+                            (unsigned long long)th.tid, (unsigned long long)wlh_id,
+                            (unsigned long long)ev.ident, ev.fflags, (int)dq_ok, (int)ext_ok,
+                            (unsigned long long)dqs, (unsigned long long)cur,
+                            (unsigned long long)ev.ext[1], (unsigned long long)ev.ext[2],
+                            (unsigned long long)ev.ext[3]);
+                }
             }
             if (!dq_ok && !ext_ok) continue;
         }

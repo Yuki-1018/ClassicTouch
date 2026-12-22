@@ -76,7 +76,7 @@ const Layout& layout(bool v6) {
     const bool ios70 = strncmp(profile::os().version, "7.0", 3) == 0;
     // iOS 4.3 (8L1 IOKit _IOHIDEventCreateWithData 0x3050fe44) already parses the iOS 5 layout: depth at +0x14.
     if (atoi(profile::os().version) == 5 || !strncmp(profile::os().version, "4.3", 3)) return kV5;
-    return !v6 ? kV4 : ios70 ? kV70 : profile::ios12plus() ? kV12 : profile::ios8plus() ? kV8 : ios7 ? kV7 : kV6;
+    return !v6 ? kV4 : ios70 ? kV70 : profile::ios11plus() ? kV12 : profile::ios8plus() ? kV8 : ios7 ? kV7 : kV6;
 }
 
 void put32(uint8_t* p, uint32_t v) { memcpy(p, &v, 4); }
@@ -122,7 +122,7 @@ void digitizer(const Layout& L, std::vector<uint8_t>& out, uint64_t ts, uint8_t 
                uint32_t index, uint32_t identity, uint32_t mask, uint32_t childMask, bool touching, float x,
                float y) {
     uint32_t opts = kOptAbsolute | (touching ? kOptRange | kOptTouch : 0);
-    if (profile::ios12plus()) {
+    if (profile::ios11plus()) {
         opts |= kOptIsBuiltIn | kOptIsDisplayIntegrated;
         if (transducer == transducerHand()) opts |= kOptIsCollection;
     }

@@ -1984,7 +1984,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         }
         // IOSurface mach-port selectors (iOS12): resolve/create in sender space here,
         // gfx receives surface id (33) / port name (34) as scalar.
-        if (profile::ios12plus() && conn->service->name == "IOCoreSurfaceRoot" && nsin >= 1 && (selector == 33 || selector == 34)) {
+        if (profile::ios11plus() && conn->service->name == "IOCoreSurfaceRoot" && nsin >= 1 && (selector == 33 || selector == 34)) {
             if (selector == 33) {
                 uint32_t id = 0;
                 if (auto* e = sender.space.find((uint32_t)sin[0]); e && e->port && !e->port->dead && e->port->kobj &&
