@@ -3934,6 +3934,30 @@ bool gles_mu_drop_for_wait(void);
 void gles_mu_retake(bool dropped);
 static uint32_t gles_cur_ctx;
 
+/* Wait for this context's GPU work without holding the global GL mutex, so other
+ * guest processes' GL calls proceed meanwhile (same mechanism as the present
+ * frame lock). Other calls switch gh_current; restore this call's renderer and
+ * make its context current again afterwards. */
+static void gles_finish_unlocked(void)
+{
+#ifdef GLES_HOST_EAGL2
+    GLESHost *self = gh_current;
+    uint32_t self_ctx = gles_cur_ctx;
+    bool dropped;
+    glFlush();   /* wait only for work already handed to the GPU */
+    dropped = gles_mu_drop_for_wait();
+    glFinish();
+    gles_mu_retake(dropped);
+    if (dropped) {
+        gh_current = self;
+        gles_cur_ctx = self_ctx;
+        gles_platform_make_current();
+    }
+#else
+    glFinish();
+#endif
+}
+
 static const uint8_t *gles_frame_lock(size_t *stride)
 {
     const uint8_t *frame;
@@ -3944,24 +3968,7 @@ static const uint8_t *gles_frame_lock(size_t *stride)
     }
     t0 = GP_T0();
 #ifdef GLES_HOST_EAGL2
-    {
-        /* The wait is for this context's own GPU work: other processes' GL calls go on meanwhile
-         * (gles_mu_drop_for_wait). Their calls switch gh_current, so this call's renderer comes back
-         * after it. glFlush first, so the wait is only for work already handed to the GPU. */
-        GLESHost *self = gh_current;
-        uint32_t self_ctx = gles_cur_ctx;
-        bool dropped;
-
-        glFlush();
-        dropped = gles_mu_drop_for_wait();
-        glFinish();
-        gles_mu_retake(dropped);
-        if (dropped) {
-            gh_current = self;
-            gles_cur_ctx = self_ctx;
-            gles_platform_make_current();
-        }
-    }
+    gles_finish_unlocked();
 #else
     glFlush();
 #endif
@@ -4042,7 +4049,8 @@ static void gles_present_to_panel(void)
      * its render-to-texture target still bound would otherwise have that
      * texture scanned out to the panel. */
     glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, gh.fbo);
-    glFinish();
+    gles_finish_unlocked();
+    glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, gh.fbo);   /* binding is per-context; re-assert after the wait */
     bool read = gles_read_pixels(0, 0, GLES_FB_WIDTH, GLES_FB_HEIGHT, GL_RGBA,
                                  GL_UNSIGNED_BYTE, 4, 1, gh.readback, gh.readback_size);
     glBindFramebufferEXT(GL_FRAMEBUFFER_EXT,
@@ -4766,7 +4774,8 @@ static int gles_present_to_surface(CPUState *cpu, uint32_t base, uint32_t stride
         if (gp_on > 0) {
             gp_cnt[GP_PRES_SLOW]++;
         }
-        glFinish();
+        gles_finish_unlocked();
+        glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, gh.fbo);
         GP_ADD(GP_PRES_FIN, gp_f0);
 
         /*
@@ -7180,7 +7189,8 @@ static int gles_present_staged(CPUState *cpu, uint32_t base, uint32_t stride, ui
         return 0;
     }
     t0 = GP_T0();
-    glFinish();
+    gles_finish_unlocked();
+    glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, gh.fbo);
     GP_ADD(GP_PRES_FIN, t0);
     check = gles_present_mode == 2 && gles_present_verified < 40 &&
             gles_read_pixels(0, 0, rw, rh, GL_BGRA, GLES_BGRA_READ_TYPE, 4, 1, gh.readback, gh.readback_size);
@@ -7330,7 +7340,7 @@ static int gles_surface_writeback_1(CPUState *cpu, GLuint texture, GLESSurface *
         glFramebufferTexture2DEXT(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT, s->target, 0, 0);
         glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, framebuffer);
         uint64_t gp_f0 = GP_T0();
-        glFinish();
+        gles_finish_unlocked();
         GP_ADD(GP_FIN, gp_f0);
         uint64_t gp_l0 = GP_T0();
         const uint8_t *base = gles_eagl2_iosurface_lock(gh.wb_ios, true);
@@ -10784,7 +10794,7 @@ static int64_t gles_host_call_1(CPUState *cpu, uint32_t slot, uint32_t ctx,
     }
 
     case GLES_SLOT_FINISH:
-        glFinish();
+        gles_finish_unlocked();
         return gles_sync_surface(cpu) ? -1 : gles_surface_flush(cpu, 0);
 
     case GLES_SLOT_FLUSH: {

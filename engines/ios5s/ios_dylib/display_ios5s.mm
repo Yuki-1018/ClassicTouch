@@ -123,8 +123,9 @@ public:
     DisplayCallbacks cb;
     std::mutex mu;
     std::vector<uint32_t> frame;  // populated on demand for savePNG/latestFrame
-    IOSurfaceRef surfs[2] = {nullptr, nullptr};
+    IOSurfaceRef surfs[3] = {nullptr, nullptr, nullptr};   // triple: Metal may still sample the previous frame
     int surfIdx = 0;
+    int lastIdx = -1;
     std::atomic<uint64_t> frames{0};
     IOS5sVsyncTicker *ticker = nil;
 
@@ -145,7 +146,7 @@ public:
             std::lock_guard<std::mutex> lk(g_disp_mu);
             if (g_disp == this) g_disp = nullptr;
         }
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < 3; ++i) {
             if (surfs[i]) { CFRelease(surfs[i]); surfs[i] = nullptr; }
         }
     }
@@ -160,7 +161,7 @@ public:
             (id)kIOSurfaceAllocSize: @(bpr * (size_t)h),
             (id)kIOSurfacePixelFormat: @(0x42475241u /* 'BGRA' */),
         };
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < 3; ++i) {
             surfs[i] = IOSurfaceCreate((__bridge CFDictionaryRef)props);
         }
     }
@@ -180,9 +181,10 @@ public:
         }
 
         // Fast path: single direct copy into ping-pong Metal IOSurface -> zero-copy GPU texture in IOSMetalView.
-        if (scb && surfs[0] && surfs[1]) {
+        if (scb && surfs[0] && surfs[1] && surfs[2]) {
             IOSurfaceRef dst = surfs[surfIdx];
-            surfIdx ^= 1;
+            lastIdx = surfIdx;
+            surfIdx = (surfIdx + 1) % 3;
             if (IOSurfaceLock(dst, 0, nullptr) == 0) {  // kIOReturnSuccess
                 uint8_t *base = (uint8_t *)IOSurfaceGetBaseAddress(dst);
                 size_t dstBpr = IOSurfaceGetBytesPerRow(dst);
@@ -212,7 +214,7 @@ public:
     }
 
     bool copyLastSurface(std::vector<uint32_t> &out) {
-        IOSurfaceRef s = surfs[surfIdx ^ 1];
+        IOSurfaceRef s = lastIdx >= 0 ? surfs[lastIdx] : nullptr;
         if (!s) return false;
         out.resize((size_t)w * h);
         if (IOSurfaceLock(s, kIOSurfaceLockReadOnly, nullptr) != 0) return false;  // kIOReturnSuccess

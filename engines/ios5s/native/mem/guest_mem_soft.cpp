@@ -710,12 +710,13 @@ bool GuestMem::read(uint32_t a, void* dst, size_t n) const {
 }
 
 bool GuestMem::write(uint32_t a, const void* src, size_t n) {
+    // One lock for the whole write (was per page chunk): fork_from (also under mu) must not share a
+    // frame between page_ptr and the copy, or the bytes land in the frame the child now shares and
+    // the parent's later COW copy can miss them.
+    std::lock_guard<std::recursive_mutex> g(mu);
     for (size_t i = 0; i < n;) {
         uint32_t cur = a + (uint32_t)i;
         size_t chunk = std::min<size_t>(n - i, kPageSize - (cur & kPageMask));
-        // Under mu: fork_from (also under mu) must not share this frame between page_ptr and the copy,
-        // or the bytes land in the frame the child now shares and the parent's later COW copy can miss them.
-        std::lock_guard<std::recursive_mutex> g(mu);
         uint8_t* p = page_ptr(cur, true);
         if (!p) return false;
         memcpy(p, (const uint8_t*)src + i, chunk);

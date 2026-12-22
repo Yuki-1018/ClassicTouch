@@ -86,7 +86,7 @@ void y420_shadow(uint32_t id);
 uint32_t paceSerial(const Surface& s);
 
 // Latest composed frame: width x height, 32-bit 0xAARRGGBB words (memory order B,G,R,A).
-using PresentFn = std::function<void(const uint32_t* pixels, uint32_t width, uint32_t height)>;
+using PresentFn = std::function<void(const uint32_t* pixels, uint32_t width, uint32_t height, uint32_t stridePixels)>;
 // Guest clock for vsync timestamps: returns {now in guest mach ticks, ticks per second}.
 using ClockFn = std::function<std::pair<uint64_t, uint64_t>()>;
 

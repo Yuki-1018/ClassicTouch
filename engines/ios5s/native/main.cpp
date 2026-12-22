@@ -728,9 +728,9 @@ int main(int argc, char** argv) {
 #endif
         gc.width = pdev.screen_w;
         gc.height = pdev.screen_h;
-        gc.present = [disp, &first_frame, &spinning](const uint32_t* px, uint32_t w, uint32_t) {
+        gc.present = [disp, &first_frame, &spinning](const uint32_t* px, uint32_t w, uint32_t, uint32_t stride) {
             spinning.store(false, std::memory_order_relaxed);
-            disp->present(px, (int)w);
+            disp->present(px, (int)stride);
             if (!first_frame.exchange(true))
             {
                 fprintf(stderr, "[glue] first frame presented at %.2f s (cpu %.1f s)\n", since_start(), cpu_seconds());

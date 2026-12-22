@@ -717,6 +717,7 @@ void Gfx::composeLayers(const Layer* cur, uint32_t bg, bool timed) {
     static std::atomic<uint64_t> nDirect{0}, nComposed{0}, nMismatch{0};
     Surface direct;   // holds the surface's host memory until the present returns
     const uint32_t* directPx = nullptr;
+    uint32_t directStride = cfg.width;   // pixels per row in directPx (may exceed width: padded guest stride)
     const char* why = "off";
     if (kFast && !cfg.v1 && !cfg.trace && !display_dark.load(std::memory_order_relaxed)) {
         const Layer& l = cur[0];
@@ -728,12 +729,12 @@ void Gfx::composeLayers(const Layer* cur, uint32_t bg, bool timed) {
             auto p = find(l.id);
             if (!p) why = "gone";
             else if (!p->hasHost()) why = "wrapped";
-            else if ((p->bytesPerElement ? p->bytesPerElement : 4) != 4 || p->pixelFormat == 0x41524742u || !p->planes.empty() || p->yuvShadow) why = "format";
-            else if (p->width != (uint32_t)W || p->bytesPerRow != (uint32_t)W * 4 || p->height < (uint32_t)H) why = "size";
+            else if ((p->bytesPerElement ? p->bytesPerElement : 4) != 4 || p->pixelFormat != 0x42475241u /* 'BGRA': compose converts other orders, direct cannot */ || !p->planes.empty() || p->yuvShadow) why = "format";
+            else if (p->width < (uint32_t)W || p->bytesPerRow < (uint32_t)W * 4 || (p->bytesPerRow & 3) || p->height < (uint32_t)H) why = "size";
             else if ((uint64_t)p->offset + (uint64_t)p->bytesPerRow * (uint64_t)H > p->stateOff) why = "bounds";
             else { direct = *p; why = nullptr; }
         }
-        if (!why) directPx = reinterpret_cast<const uint32_t*>(direct.hostBase() + direct.offset);
+        if (!why) { directPx = reinterpret_cast<const uint32_t*>(direct.hostBase() + direct.offset); directStride = direct.bytesPerRow / 4; }
     }
     if (directPx && !kVerify) {
         if (perf::on) { perf::pace_note(2, (uint32_t)(cur[0].id & 0xffffff)); perf::pace_swap_slow(paceSerial(direct)); }
@@ -741,10 +742,10 @@ void Gfx::composeLayers(const Layer* cur, uint32_t bg, bool timed) {
         {
             std::lock_guard<std::mutex> lk(screenMu);
             frames++;
-            if (cfg.present) cfg.present(directPx, cfg.width, cfg.height);
+            if (cfg.present) cfg.present(directPx, cfg.width, cfg.height, directStride);
         }
         if (timed) perf::swap_presented();
-        pixStat("direct", directPx, (size_t)cfg.width * cfg.height, cur[0].id);
+        pixStat("direct", directPx, (size_t)directStride * cfg.height, cur[0].id);
         const uint64_t k = ++nDirect;
         if ((k & (k - 1)) == 0 && k >= 2) fprintf(stderr, "[gfx] direct present: %llu frames, composed %llu\n", (unsigned long long)k, (unsigned long long)nComposed.load());
         return;
@@ -917,7 +918,9 @@ void Gfx::composeLayers(const Layer* cur, uint32_t bg, bool timed) {
     if (perf::on) perf::pace_swap_slow(paceMax);
     if (directPx) {   // PURPLISH_COMPOSE_VERIFY: the composed frame against the direct pixels (RGB)
         size_t bad = 0;
-        for (size_t i = 0, n = (size_t)cfg.width * cfg.height; i < n; i++) bad += ((out[i] ^ directPx[i]) & 0xffffffu) != 0;
+        for (uint32_t y = 0; y < cfg.height; y++)
+            for (uint32_t x = 0; x < cfg.width; x++)
+                bad += ((out[(size_t)y * cfg.width + x] ^ directPx[(size_t)y * directStride + x]) & 0xffffffu) != 0;
         if (bad && nMismatch++ < 8) fprintf(stderr, "[gfx] compose verify: %zu pixels differ\n", bad);
         const uint64_t k = nDirect++;
         if ((k & (k - 1)) == 0 && k >= 64) fprintf(stderr, "[gfx] compose verify: %llu frames, %llu mismatched\n", (unsigned long long)k, (unsigned long long)nMismatch.load());
@@ -930,7 +933,7 @@ void Gfx::composeLayers(const Layer* cur, uint32_t bg, bool timed) {
     screen.swap(out);
     composeSpare_.swap(out);
     frames++;
-    if (cfg.present) cfg.present(screen.data(), cfg.width, cfg.height);
+    if (cfg.present) cfg.present(screen.data(), cfg.width, cfg.height, cfg.width);
     if (timed) perf::swap_presented();
 }
 

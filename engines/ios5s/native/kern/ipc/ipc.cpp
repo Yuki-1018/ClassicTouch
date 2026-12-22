@@ -601,7 +601,8 @@ int32_t Ipc::send(Task& t, uint32_t addr, uint32_t option, uint32_t send_size, u
                     return (int32_t)0x1000000d;   // MACH_SEND_NO_BUFFER
                 }
                 if (size && !t.mem->read(a, d.ool.data(), size)) { { release(m->reply, true); destroy_message(std::move(m)); } return SEND_INVALID_MEMORY; }
-                if (size >= 65536 && getenv("IOSUSER_OOL_STATS")) {   // debug: content of big OOL buffers (CA images)
+                static const bool ool_stats = getenv("IOSUSER_OOL_STATS") != nullptr;
+                if (size >= 65536 && ool_stats) {   // debug: content of big OOL buffers (CA images)
                     size_t nz = 0;
                     for (uint8_t b : d.ool) nz += b != 0;
                     fprintf(stderr, "[ipc] ool pid %d id %d size %u at 0x%08x: %zu nonzero, first %08x %08x %08x %08x\n", t.pid, m->id, size, a, nz,
@@ -1042,9 +1043,10 @@ int32_t Ipc::copyout(Task& t, Message& m, uint32_t addr, uint32_t rcv_size, uint
     (void)rcv_size;
     if (trace) fprintf(stderr, "[ipc] recv id %d size %zu on %s#%llu pid %d tid %llu from pid %d\n", m.id, m.data.size(), from->label.c_str(), (unsigned long long)from->serial,
                        t.pid, Kernel::current() ? (unsigned long long)Kernel::current()->tid : 0ull, m.sender_pid);
-    if (trace && getenv("IOSUSER_DUMP_MSG")) {
+    static const int dump_msg = getenv("IOSUSER_DUMP_MSG") ? atoi(getenv("IOSUSER_DUMP_MSG")) : 0;
+    if (trace && dump_msg) {
         fprintf(stderr, "[ipc]   body:");
-        size_t cap = (size_t)atoi(getenv("IOSUSER_DUMP_MSG"));   // IOSUSER_DUMP_MSG=<bytes> (1 or less: 128)
+        size_t cap = (size_t)dump_msg;   // IOSUSER_DUMP_MSG=<bytes> (1 or less: 128)
         if (cap <= 1) cap = 128;
         for (size_t i = 0; i < m.data.size() && i < cap; i += 4) fprintf(stderr, " %08x", m.u32(i));
         fprintf(stderr, "\n");

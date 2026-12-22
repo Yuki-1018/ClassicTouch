@@ -12,6 +12,10 @@
 
 namespace gfx {
 
+// Weak: the GL host bumps its surface epoch so a scaler/accel write is not sampled stale
+// (same hook guest IOSurface unlock uses, gfx/coresurface.cpp). No-op without GLES.
+extern "C" __attribute__((weak)) void gles_ios_surface_written(void) {}
+
 namespace {
 // PURPLISH_SCALER_FAST (Mac IOSUSER_SCALER_FAST): 1 (default) tiled rotate / fixed-size element copies,
 // 0 = the original per-pixel memcpy loops, 2 = run both from a snapshot of the source and compare.
@@ -227,7 +231,7 @@ struct AccelClient : UserClient {
             mappedCopy(sp, S.bytesPerRow, dp, D.width, D.height, D.bytesPerRow, e, rot, fx.data(), fy.data());
         }
         std::lock_guard<std::mutex> lk(g->mu);
-        if (auto pd = g->find(dstId)) { pd->seed++; g->writeState(*pd); }
+        if (auto pd = g->find(dstId)) { pd->seed++; g->writeState(*pd); gles_ios_surface_written(); }
         return true;
     }
     // Colour conversion ("CSC"): bi-planar 4:2:0 ('420v' video range / '420f' full range) into a 32-bit 'BGRA' or
@@ -269,7 +273,7 @@ struct AccelClient : UserClient {
         }
         g->transferEnd(dstId);
         std::lock_guard<std::mutex> lk(g->mu);
-        if (auto pd = g->find(dstId)) { pd->seed++; g->writeState(*pd); }
+        if (auto pd = g->find(dstId)) { pd->seed++; g->writeState(*pd); gles_ios_surface_written(); }
         return true;
     }
     bool transfer(uint32_t srcId, uint32_t dstId, uint32_t flags) {
@@ -325,7 +329,7 @@ struct AccelClient : UserClient {
         }
         g->transferEnd(dstId);
         std::lock_guard<std::mutex> lk(g->mu);
-        if (auto pd = g->find(dstId)) { pd->seed++; g->writeState(*pd); }
+        if (auto pd = g->find(dstId)) { pd->seed++; g->writeState(*pd); gles_ios_surface_written(); }
         return true;
     }
     // Selector 4, BlitSurface (asked for by the iOS 6 camera preview; other builds keep the plain success). 104-byte
@@ -419,7 +423,7 @@ struct AccelClient : UserClient {
         }
         g->transferEnd(w[7]);
         std::lock_guard<std::mutex> lk(g->mu);
-        if (auto pd = g->find(w[7])) { pd->seed++; g->writeState(*pd); }
+        if (auto pd = g->find(w[7])) { pd->seed++; g->writeState(*pd); gles_ios_surface_written(); }
         return true;
     }
     // The completion the guest waits for: msgh_id 53, {content size, type 150 (async completion), reference[8]

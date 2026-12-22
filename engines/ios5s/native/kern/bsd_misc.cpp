@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
 #include <mutex>
@@ -39,6 +40,8 @@ Ret sys_zero(Kernel&, const uint32_t*) { return Ret::ok(0); }  // getuid/geteuid
 Ret sys_madvise(Kernel& k, const uint32_t* a) {
     // Diagnostic sample (CommCenter spun 294k madvise in run #306): who calls it, with what
     // advice/length, from where. Behaviour unchanged (advisory success) until the caller is known.
+    static const bool diag = getenv("IOSUSER_MADVISE_DIAG") != nullptr;
+    if (!diag && !k.trace) return Ret::ok(0);   // advisory; diagnostic counting is opt-in (was mutex+map per call)
     static std::mutex mu;
     static std::unordered_map<uint64_t, uint64_t> counts;
     uint64_t key = ((uint64_t)(uint32_t)k.task().pid << 32) | a[2];
