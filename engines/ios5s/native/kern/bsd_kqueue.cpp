@@ -102,6 +102,7 @@ std::map<std::tuple<Task*, int, uint64_t, uint64_t>, std::shared_ptr<WlSyncKnote
 struct SoftKnote {
     int16_t filter; uint64_t ident; uint16_t flags; uint32_t fflags; uint64_t udata; bool enabled = true;
     uint32_t pend_fflags = 0; int64_t data = 0; bool pending = false; uint32_t qos = 0;
+    uint64_t ext1 = 0, ext2 = 0, ext3 = 0;  // EVFILT_WORKLOOP debounce: addr/mask/expected
 };
 // A guest kqueue is two host kqueues: G (the guest-visible fd: guest fd filters, timers, plus a
 // "ready" EVFILT_USER fired only when a Mach or soft knote has an event, so select()/poll() on
@@ -991,6 +992,7 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                             it->fflags = c.fflags | kNOTE_WL_THREAD_REQUEST;
                             it->udata = c.udata;
                             it->qos = c.qos;
+                            it->ext1 = c.ext1; it->ext2 = c.ext2; it->ext3 = c.ext3;
                             it->enabled = true;
                             it->pending = true;
                             it->pend_fflags = it->fflags;
@@ -1019,6 +1021,7 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                             it->fflags = c.fflags;
                             it->udata = c.udata;
                             it->qos = c.qos;
+                            it->ext1 = c.ext1; it->ext2 = c.ext2; it->ext3 = c.ext3;
                             if (c.flags & EV_DISABLE) it->enabled = false;
                             if (c.flags & (EV_ENABLE | EV_ADD)) it->enabled = !(c.flags & EV_DISABLE);
                             if (it->enabled && (c.fflags & kNOTE_WL_THREAD_REQUEST)) {
@@ -1180,6 +1183,7 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                             it->data = c.data;
                             it->udata = c.udata;
                             it->qos = c.qos;
+                            it->ext1 = c.ext1; it->ext2 = c.ext2; it->ext3 = c.ext3;
                             if (c.flags & EV_DISABLE) it->enabled = false;
                             else if (c.flags & (EV_ENABLE | EV_ADD)) it->enabled = true;
                         }
@@ -1299,6 +1303,7 @@ void wq_kq_loop(Kernel* k, Task* t, int wq_kqfd, int w) {
                     ev.udata = kn.udata;
                     ev.fflags = kn.pend_fflags;
                     ev.data = kn.data;
+                    ev.ext[1] = kn.ext1; ev.ext[2] = kn.ext2; ev.ext[3] = kn.ext3;
                     kn.pending = false; kn.pend_fflags = 0; kn.data = 0;
                     if (kn.flags & (EV_ONESHOT | EV_DISPATCH)) kn.enabled = false;
                     batch.push_back(ev);
