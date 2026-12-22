@@ -119,11 +119,26 @@ public:
             if (host->read && host->read(queue_, hdr, sizeof hdr))
                 fprintf(stderr, "[hid] %s queue head %u tail %u\n", name(), hdr[1], hdr[2]);
         }
+        uint32_t hdr0[3] = {}, hdr1[3] = {};
+        if (kind_ == Kind::Touch && host->read) host->read(queue_, hdr0, sizeof hdr0);
         if (!queueEnqueue(*host, queue_, ev.data(), (uint32_t)ev.size(), &wasEmpty)) {
             st_->stats.dropped++;
             return true;
         }
         st_->stats.enqueued++;
+        if (kind_ == Kind::Touch) {
+            static std::atomic<int> qdump{0};
+            int qn = qdump.fetch_add(1);
+            if (qn < 8) {
+                if (host->read) host->read(queue_, hdr1, sizeof hdr1);
+                auto rd32 = [&](size_t off) { uint32_t v = 0; if (off + 4 <= ev.size()) memcpy(&v, ev.data() + off, 4); return v; };
+                // iOS11+ digitizer: header 0x1c, parent base 0x10, x/y at +0x2c/+0x30, mask +0x44, childMask +0x48
+                fprintf(stderr, "[hidq] n=%d ctx=0x%x size=%u head=%u->%u tail=%u->%u evsz=%zu xy=%.3f,%.3f mask=0x%x childMask=0x%x opts=0x%x\n",
+                        qn, queue_, hdr0[0], hdr0[1], hdr1[1], hdr0[2], hdr1[2], ev.size(),
+                        (int32_t)rd32(0x2c) / 65536.0, (int32_t)rd32(0x30) / 65536.0,
+                        rd32(0x44), rd32(0x48), rd32(0x24));
+            }
+        }
         if (wasEmpty) {
             host->send_async(0, 0, nullptr, 0);  // bare mach header, msgh_id 0, to the type-0 port
             st_->stats.notified++;

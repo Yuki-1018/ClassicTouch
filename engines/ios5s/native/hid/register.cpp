@@ -35,6 +35,8 @@ static std::string props(int page, int usage, const char* product, bool display 
     if (atoi(profile::os().version) >= 7) {
         x += "<key>Built-In</key><true/>";
         if (display) x += "<key>DisplayIntegrated</key><true/>";
+        if (display && profile::ios11plus())
+            x += "<key>displayUUID</key><string>00000000-0000-0000-0000-000000000001</string>";
     }
     x += "</dict>";
     return x;

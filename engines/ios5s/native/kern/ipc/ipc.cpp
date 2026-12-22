@@ -801,6 +801,15 @@ int32_t Ipc::send(Task& t, uint32_t addr, uint32_t option, uint32_t send_size, u
                         for (auto& d : m->descs) { if (!dl.empty()) dl += ","; dl += d.right.port ? d.right.port->label + "#" + std::to_string(d.right.port->serial) : std::string("null"); }
                         fprintf(stderr, "[uireg] %d %s id=%d descs=[%s]\n", t.pid, base(t.exe).c_str(), m->id, dl.c_str());
                     }
+                    if (m->id == 0 && n <= 8) {
+                        std::string dl;
+                        for (auto& d : m->descs) { if (!dl.empty()) dl += ","; dl += d.right.port ? d.right.port->label + "#" + std::to_string(d.right.port->serial) : std::string("null"); }
+                        fprintf(stderr, "[hidq-ipc] %d %s -> %d %s n=%llu ctx=0x%llx serial=%llu descs=[%s] words=%08x,%08x,%08x,%08x,%08x,%08x\n",
+                                t.pid, base(t.exe).c_str(), recv->pid, base(recv->exe).c_str(),
+                                (unsigned long long)n, (unsigned long long)m->dest.port->context,
+                                (unsigned long long)m->dest.port->serial, dl.c_str(),
+                                m->u32(0), m->u32(4), m->u32(8), m->u32(12), m->u32(16), m->u32(20));
+                    }
                     fprintf(stderr, "[uimsg] %d %s -> %d %s id=%d sz=%u descs=%zu label=%s n=%llu strs=%s\n",
                             t.pid, base(t.exe).c_str(), recv->pid, base(recv->exe).c_str(),
                             m->id, send_size, m->descs.size(),
