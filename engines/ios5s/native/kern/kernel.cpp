@@ -392,9 +392,6 @@ bool Kernel::load_image64(mem::GuestMem& m, const std::string& guest, const std:
                 // instead of binding closures straight to the cache. Only on the expected layout.
                 uint32_t plat = cache_template64->r32(b + 216), fmt = cache_template64->r32(b + 220), disk = (fmt >> 8) & 1;
                 fprintf(stderr, "[dyld] cache header platform=%u format=%u dylibsExpectedOnDisk=%u\n", plat, fmt, disk);
-                { char hb[900]; int hn = snprintf(hb, sizeof hb, "[dyld] hdr@0x%x", b);
-                  for (int i = 0; i < 64 && hn < 850; i++) hn += snprintf(hb + hn, sizeof hb - hn, " %u:%u", i * 4, cache_template64->r32(b + i * 4));
-                  fprintf(stderr, "%s\n", hb); }
                 // dylibsExpectedOnDisk stays 0: setting it is counterproductive (Gemini-verified).
                 // Overlay override comes from DYLD_USE_CLOSURES=0 + commpage DEV_FIRM bit.
             }

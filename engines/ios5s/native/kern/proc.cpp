@@ -252,8 +252,12 @@ static void apply_setuid_image(Kernel& k, Task& t, const std::string& guest) {
 static void dyld_env_inject(std::vector<std::string>& env) {
     static const bool on = [] { const char* e = getenv("PURPLISH_DYLD_NO_CLOSURES"); return e && atoi(e) != 0; }();
     if (!on) return;
-    for (auto& v : env) if (v.rfind("DYLD_USE_CLOSURES=", 0) == 0) { v = "DYLD_USE_CLOSURES=0"; return; }
-    env.push_back("DYLD_USE_CLOSURES=0");
+    bool have = false;
+    for (auto& v : env) if (v.rfind("DYLD_USE_CLOSURES=", 0) == 0) { v = "DYLD_USE_CLOSURES=0"; have = true; }
+    if (!have) env.push_back("DYLD_USE_CLOSURES=0");
+    bool fw = false;
+    for (auto& v : env) if (v.rfind("DYLD_FRAMEWORK_PATH=", 0) == 0) fw = true;
+    if (!fw) env.push_back("DYLD_FRAMEWORK_PATH=/System/Library/Frameworks");
 }
 
 Ret exec_in_place(Kernel& k, const std::string& path, const std::vector<std::string>& argv, const std::vector<std::string>& envp,
