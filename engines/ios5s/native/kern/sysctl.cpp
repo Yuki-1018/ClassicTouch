@@ -342,6 +342,8 @@ Node& build_tree() {
                  c.k.task().exe == "/usr/libexec/lockdownd" ||
                  c.k.task().exe == "/System/Library/PrivateFrameworks/MobileActivation.framework/Support/mobactivationd")) {
                 pack_str(o, "enable-hactivation-ma=1");
+            } else if (const char* e = getenv("PURPLISH_DYLD_NO_CLOSURES"); e && atoi(e) != 0) {
+                pack_str(o, "force_dyld2=1");
             } else {
                 pack_str(o, "");
             }

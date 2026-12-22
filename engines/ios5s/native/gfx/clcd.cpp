@@ -326,6 +326,10 @@ struct ClcdClient : UserClient {
                     if (char* dot = strrchr(vs->who, '.')) *dot = 0;
                 }
 #endif
+                { static std::atomic<int> armLog{0}; if (armLog.fetch_add(1) < 32)
+                    fprintf(stderr, "[vsync] sel%u %s type %u cb=0x%llx refcon=0x%llx running=%d: %s\n", sel,
+                            vs->cb ? "arm" : "disarm", ntype, (unsigned long long)vs->cb,
+                            (unsigned long long)vs->refcon, (int)vs->running, vs->who); }
                 if (vs->cb && !vs->running) fprintf(stderr, "[vsync] client armed (sel %u type %u): %s\n", sel, ntype, vs->who);
                 if (host && host->send_async) vs->send = host->send_async;
                 if (vs->cb && !vs->running) {

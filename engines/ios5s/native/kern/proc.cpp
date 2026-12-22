@@ -252,9 +252,10 @@ static void apply_setuid_image(Kernel& k, Task& t, const std::string& guest) {
 static void dyld_env_inject(std::vector<std::string>& env) {
     static const bool on = [] { const char* e = getenv("PURPLISH_DYLD_NO_CLOSURES"); return e && atoi(e) != 0; }();
     if (!on) return;
-    bool have = false;
-    for (auto& v : env) if (v.rfind("DYLD_USE_CLOSURES=", 0) == 0) { v = "DYLD_USE_CLOSURES=0"; have = true; }
-    if (!have) env.push_back("DYLD_USE_CLOSURES=0");
+    // DYLD_USE_CLOSURES presence (any value) forces closures ON in guest dyld
+    // (device 020a4ba verified): strip it, never inject.
+    env.erase(std::remove_if(env.begin(), env.end(),
+              [](const std::string& v) { return v.rfind("DYLD_USE_CLOSURES=", 0) == 0; }), env.end());
 }
 
 Ret exec_in_place(Kernel& k, const std::string& path, const std::vector<std::string>& argv, const std::vector<std::string>& envp,
