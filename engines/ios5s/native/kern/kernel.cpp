@@ -379,6 +379,19 @@ bool Kernel::load_image64(mem::GuestMem& m, const std::string& guest, const std:
             if (!b) fprintf(stderr, "ios-user: arm64 shared cache not mapped (%s); dyld will load dylibs itself\n", e2.c_str());
             cache_lo64 = b;
             if (b) cpu::set_shared_code_range64(abi64::kBias | b, abi64::kBias | cache_hi64);
+            if (b && getenv("PURPLISH_DYLD_NO_CLOSURES") && atoi(getenv("PURPLISH_DYLD_NO_CLOSURES")) != 0) {
+                // dyld_cache_header: platform@192, formatVersion@196, dylibsExpectedOnDisk@200.
+                // Setting the last makes guest dyld load dylibs from disk (overlay OpenGLES shim)
+                // instead of binding closures straight to the cache. Only on the expected layout.
+                uint32_t plat = cache_template64->r32(b + 192), fmt = cache_template64->r32(b + 196), disk = cache_template64->r32(b + 200);
+                fprintf(stderr, "[dyld] cache header platform=%u format=%u dylibsExpectedOnDisk=%u
+", plat, fmt, disk);
+                if (plat == 2 && fmt <= 2 && disk == 0) {
+                    cache_template64->w32(b + 200, 1);
+                    fprintf(stderr, "[dyld] dylibsExpectedOnDisk -> 1 (overlay dylibs override cache)
+");
+                }
+            }
             cache_template64->sc_private = false;
         }
     }
