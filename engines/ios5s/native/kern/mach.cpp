@@ -398,7 +398,7 @@ void Kernel::mach_trap(int num) {
         // Any live task (everything runs as root here).
         Task* target = (c.reg(1) == 0) ? &t : find_task((int)c.reg(1));
         if (target && !target->zombie && target->self) { uint32_t nm = give_send(*this, t, target->self); mem().w32(c.reg(2), nm); ret = 0;
-            fprintf(stderr, "[taskname] pid %d trap %d for pid %d -> name 0x%x serial %llu\n", t.pid, num, target->pid, nm, (unsigned long long)target->self->serial); }
+            { static std::atomic<int> _tn2{0}; if (trace || _tn2.fetch_add(1) < 32) fprintf(stderr, "[taskname] pid %d trap %d for pid %d -> name 0x%x serial %llu\n", t.pid, num, target->pid, nm, (unsigned long long)target->self->serial); } }
         else ret = KERN_FAILURE;
         break;
     }

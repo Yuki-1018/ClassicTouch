@@ -2000,6 +2000,8 @@ try:
   _m=re.search(r"\[uimsg\] \d+ (\S+) -> \d+ (\S+) .* n=(\d+)",_l)
   if _m: _hc[(_m.group(1),_m.group(2))]=_hc.get((_m.group(1),_m.group(2)),0)+int(_m.group(3))
  fields.append(("hidipc","bb->SB=%d bb->Setup=%d SB->bb=%d Setup->bb=%d"%(_hc.get(("backboardd","SpringBoard"),0),_hc.get(("backboardd","Setup"),0),_hc.get(("SpringBoard","backboardd"),0),_hc.get(("Setup","backboardd"),0))))
+ _tc=[_l.strip()[:160] for _l in lines if "[touch]" in _l][:8]+[_l.strip()[:160] for _l in lines if "id=40400" in _l][-6:]+[_l.strip()[:160] for _l in lines if "[vsync] client armed" in _l or "[vsync] notify port" in _l][-6:]
+ fields.append(("touchctx"," | ".join(_tc)[:1600] or "none"))
 except Exception:
  fields.append(("uimsg","err"))
 try:
@@ -2222,7 +2224,7 @@ try:
  fields.append(("cpu64",(" | ".join(_c64[-3:]) or "none")+" || "+(" | ".join(_tch[-4:]) or "notouch")))
 except Exception:
  fields.append(("cpu64","err"))
-_pri=["cpu64","first_frame","csstore","csapps","sb_term","nonblack","pngbest","pngall","hidipc","hidctx","lockctx","stall","clcd_sel","gfxctx","pngmini","surfctx","swap","sudump","mesactx","sbdump","faultctx","fudspawn","fudctx","fudwait","fudtraps","fudplist","dycache","sysctx","memctx","boothead","clcdwho","uimsg","topcpu","taskcpu","bbdump","xpcspin","procchk","xpcint","wlspin","pidmap","ntdump","ndring","msdump","runctx","runthr","asctx","wqstate","host_exit","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","caerr","pngmini","msctx","figfile","unimplctx","sbctx","daemons"]
+_pri=["cpu64","first_frame","csstore","csapps","sb_term","nonblack","pngbest","pngall","hidipc","touchctx","hidctx","lockctx","stall","clcd_sel","gfxctx","pngmini","surfctx","swap","sudump","mesactx","sbdump","faultctx","fudspawn","fudctx","fudwait","fudtraps","fudplist","dycache","sysctx","memctx","boothead","clcdwho","uimsg","topcpu","taskcpu","bbdump","xpcspin","procchk","xpcint","wlspin","pidmap","ntdump","ndring","msdump","runctx","runthr","asctx","wqstate","host_exit","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","caerr","pngmini","msctx","figfile","unimplctx","sbctx","daemons"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("topdup","fails","iokit123","unimpl","mg","svcopen_u","sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]

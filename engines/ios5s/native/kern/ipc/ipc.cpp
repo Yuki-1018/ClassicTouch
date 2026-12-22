@@ -228,7 +228,7 @@ void Ipc::destroy_port(const PortRef& pr) {
         send_port_destroyed(std::move(notify), p);
         return;
     }
-    if (p->label == "special_reply") { Thread* _ct = Kernel::current(); fprintf(stderr, "[ipc] destroy special_reply serial=%llu recvpid=%d recvexe=%s queue=%zu bypid=%d byexe=%s bytid=%llu\n", (unsigned long long)p->serial, p->receiver ? p->receiver->pid : -1, p->receiver ? p->receiver->exe.c_str() : "-", p->queue.size(), (_ct && _ct->task) ? _ct->task->pid : -1, (_ct && _ct->task) ? _ct->task->exe.c_str() : "-", _ct ? (unsigned long long)_ct->tid : 0ULL); }
+    if (p->label == "special_reply" && (trace || (p->receiver && (p->receiver->exe_class & 1)))) { static std::atomic<int> _dn{0}; if (_dn.fetch_add(1) < 64) { Thread* _ct = Kernel::current(); fprintf(stderr, "[ipc] destroy special_reply serial=%llu recvpid=%d recvexe=%s queue=%zu bypid=%d byexe=%s bytid=%llu\n", (unsigned long long)p->serial, p->receiver ? p->receiver->pid : -1, p->receiver ? p->receiver->exe.c_str() : "-", p->queue.size(), (_ct && _ct->task) ? _ct->task->pid : -1, (_ct && _ct->task) ? _ct->task->exe.c_str() : "-", _ct ? (unsigned long long)_ct->tid : 0ULL); } }
     p->dead = true;
     p->receiver = nullptr;
     const std::vector<PortSet*> sets0 = p->sets;   // compared as wait keys only (never dereferenced)
@@ -796,7 +796,7 @@ int32_t Ipc::send(Task& t, uint32_t addr, uint32_t option, uint32_t send_size, u
                             i = j;
                         } else i++;
                     }
-                    if (m->id == 70000 || m->id == 40203) {
+                    if (m->id == 70000 || m->id == 40203 || m->id == 40400) {
                         std::string dl;
                         for (auto& d : m->descs) { if (!dl.empty()) dl += ","; dl += d.right.port ? d.right.port->label + "#" + std::to_string(d.right.port->serial) : std::string("null"); }
                         fprintf(stderr, "[uireg] %d %s id=%d descs=[%s]\n", t.pid, base(t.exe).c_str(), m->id, dl.c_str());

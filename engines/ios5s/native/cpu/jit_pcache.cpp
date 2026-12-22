@@ -270,7 +270,7 @@ void writer_main() {
         fwrite(it.body.data(), 1, it.body.size(), r_f);
         r_idx.push_back({it.r.desc, r_off});
         r_off += it.r.total;
-        static const uint64_t cap = [] { const char* e = getenv("IOSUSER_JIT_PCACHE_MAX_MB"); return (uint64_t)(e ? atol(e) : 768) << 20; }();
+        static const uint64_t cap = [] { const char* e = getenv("IOSUSER_JIT_PCACHE_MAX_MB"); return (uint64_t)(e ? atol(e) : 384) << 20; }();
         if (r_off > cap) r_on = false;
     }
 }
@@ -413,7 +413,7 @@ void jit_pcache_init(const std::string& path) {
     r_writer = std::thread(writer_main);
     dynarmic_pcache_record = record_hook;
     const char* e = getenv("IOSUSER_JIT_PCACHE_RECORD_S");
-    const double secs = e ? atof(e) : 600;
+    const double secs = e ? atof(e) : 165;   // finalize early: system code is translated within ~150 s; recording longer only adds I/O
     fprintf(stderr, "[pcache] recording system code to %s for %.0f s\n", tmp.c_str(), secs);
     static std::atomic<unsigned> gen{0};
     const unsigned my = ++gen;

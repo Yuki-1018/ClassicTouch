@@ -1,3 +1,4 @@
+#include <atomic>
 // Serialized IOHIDEvent writer (format: CONTRACTS.md section 5).
 #include <algorithm>
 #include <cmath>
@@ -192,8 +193,9 @@ std::vector<uint8_t> encodeDigitizer(uint64_t ts, uint32_t parentMask, bool pare
         put32(p + L.base + 0x0, (uint32_t)fixed(pt(dx)));
         put32(p + L.base + 0x4, (uint32_t)fixed(pt(dy)));
     }
-    fprintf(stderr, "[touch] frame parentMask=0x%x touch=%d fingers=%zu xy=%.3f,%.3f transducer=%u/%u\n",
-            parentMask, (int)parentTouch, fingers.size(), px, py, transducerHand(), transducerFinger());
+    { static std::atomic<unsigned> _tn{0}; unsigned _n = _tn.fetch_add(1);
+      if (_n < 20 || _n % 1000 == 0) fprintf(stderr, "[touch] frame parentMask=0x%x touch=%d fingers=%zu xy=%.3f,%.3f transducer=%u/%u n=%u\n",
+            parentMask, (int)parentTouch, fingers.size(), px, py, transducerHand(), transducerFinger(), _n); }
     if (ios1() && !v6) ios1_spread(L, out);
     return out;
 }
