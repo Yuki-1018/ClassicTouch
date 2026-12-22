@@ -2005,7 +2005,7 @@ try:
  _gl=[_l.strip()[:160] for _l in lines if "[gles] first GL call" in _l or "SWContext" in _l]
  fields.append(("glesctx","n=%d "%len(_gl)+" | ".join(_gl[:8])[:1200]))
  _dy=[_l.strip()[:900] for _l in lines if "[dyld]" in _l]
- fields.append(("dyldctx"," | ".join(_dy[:4]) or "none"))
+ fields.append(("dyldctx"," | ".join(_dy[:14]) or "none"))
 except Exception:
  fields.append(("uimsg","err"))
 try:
