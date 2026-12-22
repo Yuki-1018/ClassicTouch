@@ -6744,8 +6744,48 @@ static void gles_surface_forget(GLenum target)
 /* Texture `from` (a detached copy of the surface) into `to`, bound at `target`, on the host GPU. */
 static bool gles_surface_copy(GLuint from, const GLESSurface *src, GLuint to, GLenum target)
 {
-#ifdef GLES_HOST_EAGL
-    return false;       /* ponytail: no blit on the ES 2.0 host; it re-reads */
+#ifdef GLES_HOST_EAGL2
+    /* ES3 host (guest ES2) only: glBlitFramebuffer is core there, as the writeback staging
+     * already uses. ES1 host has no blit and re-reads. BGRA/RGBA 2D only: both are RGBA8
+     * storage, so the blit preserves the uploaded channel order exactly; other formats
+     * fall back to the re-read. Any failure also falls back (caller uploads). */
+    if (gh.api_version != 2 || target != GL_TEXTURE_2D || src->target != GL_TEXTURE_2D ||
+        (src->format != GLES_SURFACE_BGRA32 && src->format != GLES_SURFACE_RGBA32))
+        return false;
+    {
+        GLint read_fb = 0, draw_fb = 0;
+        GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST), mask[4];
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_fb);
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw_fb);
+        glGetBooleanv(GL_COLOR_WRITEMASK, mask);
+        if (!gles_charge_texture(target, 0, (uint64_t)src->width * src->height * 4)) return false;
+        gles_tex_charge.table = NULL;   /* kept whatever the copy does: the storage is made */
+        gles_texture_begin();
+        glTexImage2D(target, 0, GL_RGBA, src->width, src->height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        if (!gh.sync_fbo) gh.sync_fbo = gles_private_name(glIsFramebufferEXT);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, gh.sync_fbo);
+        glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, from, 0);
+        if (!gh.copy_fbo) gh.copy_fbo = gles_private_name(glIsFramebufferEXT);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, gh.copy_fbo);
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, to, 0);
+        bool complete = glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE &&
+                        glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        if (complete) {
+            glDisable(GL_SCISSOR_TEST);
+            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+            glBlitFramebuffer(0, 0, src->width, src->height, 0, 0, src->width, src->height,
+                              GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            glColorMask(mask[0], mask[1], mask[2], mask[3]);
+            if (scissor) glEnable(GL_SCISSOR_TEST);
+        }
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+        glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, read_fb);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw_fb);
+        return complete && gles_check_error() == GL_NO_ERROR;
+    }
+#elif defined(GLES_HOST_EAGL)
+    return false;       /* no blit on the ES 1 host; it re-reads */
 #else
     GLint read_fb = 0, draw_fb = 0;
     GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST), mask[4];
