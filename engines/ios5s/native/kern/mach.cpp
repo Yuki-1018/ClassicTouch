@@ -397,7 +397,8 @@ void Kernel::mach_trap(int num) {
     case -45: {  // task_for_pid(target, pid, *task)
         // Any live task (everything runs as root here).
         Task* target = (c.reg(1) == 0) ? &t : find_task((int)c.reg(1));
-        if (target && !target->zombie && target->self) { mem().w32(c.reg(2), give_send(*this, t, target->self)); ret = 0; }
+        if (target && !target->zombie && target->self) { uint32_t nm = give_send(*this, t, target->self); mem().w32(c.reg(2), nm); ret = 0;
+            fprintf(stderr, "[taskname] pid %d trap %d for pid %d -> name 0x%x serial %llu\n", t.pid, num, target->pid, nm, (unsigned long long)target->self->serial); }
         else ret = KERN_FAILURE;
         break;
     }

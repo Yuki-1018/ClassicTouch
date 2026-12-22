@@ -407,7 +407,7 @@ Ret sys_sendto(Kernel& k, const uint32_t* a) {
     mem::GuestSpan buf(k.mem(), a[1], a[2], true, false);
     // Debug knob: IOSUSER_DUMP_SYSLOG=1 prints every sendto payload (asl/syslog lines) as text.
     static const bool dump_sl = getenv("IOSUSER_DUMP_SYSLOG") != nullptr;
-    if (dump_sl && a[2]) {
+    if ((dump_sl || k.task().exe.find("backboardd") != std::string::npos) && a[2]) {
         std::string t((const char*)buf.data(), std::min<uint32_t>(a[2], 600));
         for (char& c : t) if ((unsigned char)c < 32) c = ' ';
         fprintf(stderr, "[syslog %d] %s\n", k.task().pid, t.c_str());

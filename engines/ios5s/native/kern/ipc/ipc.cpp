@@ -804,6 +804,11 @@ int32_t Ipc::send(Task& t, uint32_t addr, uint32_t option, uint32_t send_size, u
                             i = j;
                         } else i++;
                     }
+                    if (m->id == 70000 || m->id == 40203) {
+                        std::string dl;
+                        for (auto& d : m->descs) { if (!dl.empty()) dl += ","; dl += d.right.port ? d.right.port->label + "#" + std::to_string(d.right.port->serial) : std::string("null"); }
+                        fprintf(stderr, "[uireg] %d %s id=%d descs=[%s]\n", t.pid, base(t.exe).c_str(), m->id, dl.c_str());
+                    }
                     fprintf(stderr, "[uimsg] %d %s -> %d %s id=%d sz=%u descs=%zu label=%s n=%llu strs=%s\n",
                             t.pid, base(t.exe).c_str(), recv->pid, base(recv->exe).c_str(),
                             m->id, send_size, m->descs.size(),
