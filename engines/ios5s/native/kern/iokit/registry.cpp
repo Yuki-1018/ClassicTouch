@@ -892,7 +892,15 @@ ValueRef fallback_property(const std::string& name, const Entry* target = nullpt
     if (name == "APTDevice") return dict();
     if (name == "AppleTV") return Value::boolean(false);
     if (name == "IOSurfaceAcceleratorCapabilitiesDict") return dict();
-    if (name == "HIDEventServiceProperties") return dict();
+    if (name == "HIDEventServiceProperties") {
+        // Real HID services publish their service props here; backboardd reads
+        // Built-In/DisplayIntegrated/DeviceUsagePairs from this dict to bind the
+        // digitizer to the display. An empty dict left touches routed only to
+        // system gestures (SpringBoard), never to the foreground app (Setup).
+        auto v = dict();
+        if (target) v->dict = target->props.dict;
+        return v;
+    }
     if (name == "QueueSize") return Value::n(1024);
     if (name == "OSKernelCPUType") return Value::n(0x0100000c);   // CPU_TYPE_ARM64
     if (name == "home-button-type") return Value::n(1);
