@@ -856,6 +856,15 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                     stale = true;
                 }
             }
+            if (k.task().exe.find("/fud") != std::string::npos) {
+                static std::atomic<int> fudwl_all_log{0};
+                if (fudwl_all_log.fetch_add(1) < 120)
+                    fprintf(stderr, "[fudwl] all t%llu fd=%d wlh=0x%llx id=0x%llx fl=0x%x ffl=0x%x stale=%d cur=0x%llx ext1=0x%llx ext2=0x%llx ext3=0x%llx\n",
+                            (unsigned long long)k.thread().tid, kqfd, (unsigned long long)wlh_id,
+                            (unsigned long long)c.ident, c.flags, c.fflags, (int)stale,
+                            (unsigned long long)cur_state, (unsigned long long)c.ext1,
+                            (unsigned long long)c.ext2, (unsigned long long)c.ext3);
+            }
             static const bool trace_ld = getenv("IOSUSER_TRACE_LD") != nullptr;
             if (trace_ld && k.task().exe.find("lockdownd") != std::string::npos) {
                 fprintf(stderr, "[ld-wl] tid %llu wlh=0x%llx ident=0x%llx fl=0x%x ffl=0x%x ext1=0x%llx cur=0x%llx exp=0x%llx mask=0x%llx stale=%d\n",
