@@ -227,13 +227,21 @@ bool enter_kevents(Kernel& k, Task& t, cpu::Cpu& c, const Thread& th, uint32_t e
             }
         }
         if (ev.filter == -17 && wlh_id >= 0x100400000ull && wlh_id < 0x180000000ull) {
-            // Bisect: restored dq_state role gate (boot stall since ext gate).
+            // Deliver if EITHER gate passes: dq_state INNER|ENQUEUED unowned
+            // (iOS 12 boot path; ext-only gate stalled boot, run #468-476)
+            // OR XNU ext debounce *(ext1)&ext2 == ext3&ext2 (iOS 11
+            // cancel/connect requests whose role is not INNER).
             uint64_t dqs = 0;
-            if (!t.mem || !t.mem->read((uint32_t)(wlh_id + 0x38), &dqs, 8) ||
-                (dqs & 0x0000006000000001ull) != 0x0000002000000001ull ||
-                ((uint32_t)dqs & ~3u) != 0) {
-                continue;
+            bool dq_ok = t.mem && t.mem->read((uint32_t)(wlh_id + 0x38), &dqs, 8) &&
+                         (dqs & 0x0000006000000001ull) == 0x0000002000000001ull &&
+                         ((uint32_t)dqs & ~3u) == 0;
+            bool ext_ok = false;
+            if (!dq_ok && ev.ext[1] != 0 && ev.ext[2] != 0 && t.mem) {
+                uint64_t cur = 0;
+                ext_ok = t.mem->read((uint32_t)ev.ext[1], &cur, 8) &&
+                         (cur & ev.ext[2]) == (ev.ext[3] & ev.ext[2]);
             }
+            if (!dq_ok && !ext_ok) continue;
         }
         ready.push_back(ev);
     }
