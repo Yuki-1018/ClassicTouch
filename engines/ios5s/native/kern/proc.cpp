@@ -495,8 +495,13 @@ int check_spawn_pgroup(Kernel& k, Task& p, int32_t pgroup) {
 void apply_port_actions(Kernel& k, Task& c, Task& p, uint32_t pap, uint32_t pa_size) {
     if (!pap) return;
     uint32_t alloc = k.mem().r32(pap), count = k.mem().r32(pap + 4);
-    if (k.trace) fprintf(stderr, "[proc] spawn port actions hdr alloc %u count %u pa_size %u child %d parent %d\n", alloc, count, pa_size, c.pid, p.pid);
-    if (count > alloc || pa_size < 8 + (uint64_t)count * 24) return;
+    if (k.trace || c.exe.find("fud") != std::string::npos || p.pid == 1)
+        fprintf(stderr, "[proc] spawn port actions hdr alloc %u count %u pa_size %u child %d %s parent %d special4=%s\n",
+                alloc, count, pa_size, c.pid, c.exe.c_str(), p.pid, p.special[4] ? p.special[4]->label.c_str() : "null");
+    if (count > alloc || pa_size < 8 + (uint64_t)count * 24) {
+        fprintf(stderr, "[proc] spawn port actions REJECTED alloc %u count %u pa_size %u child %d %s\n", alloc, count, pa_size, c.pid, c.exe.c_str());
+        return;
+    }
     for (uint32_t i = 0; i < count; i++) {
         uint32_t pa = pap + 8 + 24 * i;
         uint32_t type = k.mem().r32(pa), mask = k.mem().r32(pa + 4), name = k.mem().r32(pa + 8);
