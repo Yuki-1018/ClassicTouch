@@ -2010,9 +2010,11 @@ try:
   _m=re.search(r"\[accel-es\] pid=(\d+) .* type=(\d+) sel=(\d+)",_l)
   _k=("t"+_m.group(2)+"s"+_m.group(3)) if _m else _l[:40]
   _gh[_k]=_gh.get(_k,0)+1
- fields.append(("glesctx","n=%d hist=%s "%(len(_gl),_gh)+" | ".join(_gl[-6:])[:1200]))
- _dy=[_l.strip()[:900] for _l in lines if "[dyld]" in _l]
- fields.append(("dyldctx"," | ".join(_dy[:14]) or "none"))
+ _gn=sum(1 for _l in lines if "[gles]" in _l)
+ fields.append(("glesctx","gles=%d n=%d hist=%s "%(_gn,len(_gl),_gh)+" | ".join(_gl[-6:])[:1200]))
+ _dy=[_l.strip()[:300] for _l in lines if "[dyld]" in _l]
+ _dgl=[_l for _l in _dy if "backboardd" in _l or "SpringBoard" in _l or "/Applications/" in _l]
+ fields.append(("dyldctx","gl=%d "%len(_dgl)+" | ".join(_dy[:5]+_dgl[:10])[:2400] or "none"))
 except Exception:
  fields.append(("uimsg","err"))
 try:
