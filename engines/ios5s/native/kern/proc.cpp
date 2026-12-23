@@ -262,9 +262,13 @@ static void dyld_env_inject(std::vector<std::string>& env, const std::string& ex
     // Uniform =0 with DEV_FIRM=1 is the dyld2 path; global *removal*
     // stalled boot (#468/#471), uniform =0 did not.
     (void)exe;
-    bool have = false;
-    for (auto& v : env) if (v.rfind("DYLD_USE_CLOSURES=", 0) == 0) { v = "DYLD_USE_CLOSURES=0"; have = true; }
-    if (!have) env.push_back("DYLD_USE_CLOSURES=0");
+    // Presence of DYLD_USE_CLOSURES (any value) forces closures ON when
+    // DEV_FIRM=1 (dyld internalInstall gate, device-verified #510: uniform
+    // =0 still no shim hello, stock OpenGLES ran in InCallService).
+    // Remove it entirely; force_dyld2 comes from dyld-bootargs file.
+    env.erase(std::remove_if(env.begin(), env.end(),
+                             [](const std::string& v) { return v.rfind("DYLD_USE_CLOSURES=", 0) == 0; }),
+              env.end());
 }
 
 Ret exec_in_place(Kernel& k, const std::string& path, const std::vector<std::string>& argv, const std::vector<std::string>& envp,
