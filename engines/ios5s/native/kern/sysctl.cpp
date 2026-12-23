@@ -347,7 +347,7 @@ Node& build_tree() {
             if (hact &&
                 (exe == "/usr/libexec/mobileactivationd" ||
                  exe == "/usr/libexec/lockdownd" ||
-                 exe == "/usr/libexec/budd" ||
+                 exe.find("/budd") != std::string::npos ||
                  exe.find("Setup.app") != std::string::npos ||
                  exe == "/System/Library/PrivateFrameworks/MobileActivation.framework/Support/mobactivationd"))
                 s = "enable-hactivation-ma=1";
@@ -429,7 +429,7 @@ Node& build_tree() {
                 // development variant bits (0x55 = slots 0,2,4,6 known-true).
                 if (c.k.task().exe == "/usr/libexec/mobileactivationd" ||
                     c.k.task().exe == "/usr/libexec/lockdownd" ||
-                    c.k.task().exe == "/usr/libexec/budd" ||
+                    c.k.task().exe.find("/budd") != std::string::npos ||
                     c.k.task().exe.find("Setup.app") != std::string::npos) v |= 0x55ull;
                 pack(o, &v, 8);
                 return 0;
@@ -781,7 +781,7 @@ Ret sysctl_dispatch_mib(Kernel& k, const int* mib, uint32_t namelen, const uint3
     if (hact && namelen == 2 && mib[0] == 6 && mib[1] == 2 && !newp &&
         (k.task().exe == "/usr/libexec/lockdownd" ||
          k.task().exe == "/usr/libexec/mobileactivationd" ||
-         k.task().exe == "/usr/libexec/budd" ||
+         k.task().exe.find("/budd") != std::string::npos ||
          k.task().exe.find("Setup.app") != std::string::npos ||
          k.task().exe == "/System/Library/PrivateFrameworks/MobileActivation.framework/Support/mobactivationd")) {
         const char* dm = profile::dev().dev_model;
