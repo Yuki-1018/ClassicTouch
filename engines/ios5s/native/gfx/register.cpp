@@ -496,7 +496,7 @@ struct AccelESClient : UserClient {
             // boot (#540).
             if (nout) *nout = 0;
             if (soutSize) *soutSize = 0;
-            return kIOReturnSuccess;
+            return kIOReturnUnsupported;  // bisect: completion off
         }
         return externalMethod(sel, in, nin, sin, sinSize, out, nout, sout, soutSize);
     }
