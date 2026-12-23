@@ -484,7 +484,8 @@ struct AccelESClient : UserClient {
                             uint64_t* out, uint32_t* nout, void* sout, size_t* soutSize,
                             const uint64_t ref[8]) override {
         memcpy(asyncRef, ref, sizeof asyncRef);
-        fprintf(stderr, "[accel-es] async type=%u sel=%u nin=%u sin=%zu soutcap=%zu ref=%llx,%llx,%llx,%llx\n",
+        static int alogged = 0;
+        if (alogged++ < 16) fprintf(stderr, "[accel-es] async type=%u sel=%u nin=%u sin=%zu soutcap=%zu ref=%llx,%llx,%llx,%llx\n",
                 type, sel, nin, sinSize, soutSize ? *soutSize : 0,
                 (unsigned long long)ref[0], (unsigned long long)ref[1],
                 (unsigned long long)ref[2], (unsigned long long)ref[3]);
