@@ -368,6 +368,22 @@ void Kernel::mach_trap(int num) {
         if (ret == KERN_SUCCESS && (option & 2)) ret = ipc.receive(t, rcvbuf, option, c.reg(3), c.reg(4), c.reg(5), lk);
         if (trace && ret) fprintf(stderr, "[mach] t%llu mach_msg opt 0x%x -> 0x%x\n", (unsigned long long)thread().tid, option, ret);
         { thread_local uint64_t tl_mach_cnt = 0;
+          // backboardd polls io_connect_method (reply id 2965) ~1000/s in a
+          // send+receive loop, starving other guest threads on the host.
+          // Rate-limit any single thread's mach_msg trap: above 4000/s,
+          // drop ipc.mu and sleep briefly so peers make progress.
+          thread_local auto tl_window = std::chrono::steady_clock::now();
+          thread_local uint64_t tl_window_cnt = 0;
+          if (++tl_window_cnt >= 4000) {
+              auto now = std::chrono::steady_clock::now();
+              if (now - tl_window < std::chrono::seconds(1)) {
+                  lk.unlock();
+                  std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                  lk.lock();
+              }
+              tl_window = now;
+              tl_window_cnt = 0;
+          }
           if (++tl_mach_cnt == 200001 || tl_mach_cnt == 400001) {
               static std::atomic<int> mach_spin_log{0};
               if (mach_spin_log.fetch_add(1) < 16) {

@@ -147,30 +147,42 @@ static void seed_ios12_lightweight(const std::string& overlay) {
         }
     }
 
-    // Seed com.apple.migration.plist on fresh iOS 9-12 installs so datamigrator does not spawn
-    // 67 empty DataClassMigrators (migrationpluginwrapper) when there is no prior user data to migrate.
-    // LaunchServices still populates the full app DB via lsd -> installd, and Setup.app still runs normally.
+    // Seed com.apple.migration.plist so datamigrator does not spawn dozens of
+    // empty DataClassMigrators (migrationpluginwrapper) when there is no prior
+    // user data to migrate. Both the mobile and root preference domains are
+    // consulted (16H88 DataMigration), and an existing container's stale plist
+    // (older build / Unactivated era) is repaired by overwriting every boot:
+    // LastSystemVersion must equal the current build or migration reruns.
+    // LaunchServices still populates the full app DB via lsd -> installd, and
+    // Setup.app still runs normally.
     if (profile::ios9plus() && !getenv("IOSUSER_NO_MIG_SEED")) {
-        std::string mp = overlay + "/private/var/mobile/Library/Preferences/com.apple.migration.plist";
-        struct stat mpst;
-        if (stat(mp.c_str(), &mpst) != 0) {
-            std::string bld = profile::os().build;
-            std::string xml =
-                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-                "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
-                "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
-                "<plist version=\"1.0\">\n<dict>\n"
-                "\t<key>LastSystemVersion</key>\n\t<string>" + bld + "</string>\n"
-                "\t<key>lastBuildVersionPref</key>\n\t<string>" + bld + "</string>\n"
-                "\t<key>lastMigrationResultsPref</key>\n\t<dict>\n"
-                "\t\t<key>dmlmr_success</key>\n\t\t<true/>\n"
-                "\t\t<key>dmlmr_buildVersion</key>\n\t\t<string>" + bld + "</string>\n"
-                "\t</dict>\n"
-                "\t<key>DMLastMigrationResults</key>\n\t<dict>\n"
-                "\t\t<key>buildVersion</key>\n\t\t<string>" + bld + "</string>\n"
-                "\t\t<key>success</key>\n\t\t<true/>\n"
-                "\t</dict>\n"
-                "</dict>\n</plist>\n";
+        std::string bld = profile::os().build;
+        std::string xml =
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
+            "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+            "<plist version=\"1.0\">\n<dict>\n"
+            "\t<key>LastSystemVersion</key>\n\t<string>" + bld + "</string>\n"
+            "\t<key>lastBuildVersionPref</key>\n\t<string>" + bld + "</string>\n"
+            "\t<key>lastMigrationResultsPref</key>\n\t<dict>\n"
+            "\t\t<key>dmlmr_success</key>\n\t\t<true/>\n"
+            "\t\t<key>dmlmr_buildVersion</key>\n\t\t<string>" + bld + "</string>\n"
+            "\t</dict>\n"
+            "\t<key>DMLastMigrationResults</key>\n\t<dict>\n"
+            "\t\t<key>buildVersion</key>\n\t\t<string>" + bld + "</string>\n"
+            "\t\t<key>success</key>\n\t\t<true/>\n"
+            "\t</dict>\n"
+            "</dict>\n</plist>\n";
+        for (const char* rel : {"/private/var/mobile/Library/Preferences/com.apple.migration.plist",
+                                "/private/var/root/Library/Preferences/com.apple.migration.plist",
+                                "/private/var/mobile/Library/Preferences/com.apple.DataMigration.plist",
+                                "/private/var/root/Library/Preferences/com.apple.DataMigration.plist"}) {
+            std::string mp = overlay + rel;
+            // Ensure the Preferences directory exists in the overlay.
+            std::string dir = mp.substr(0, mp.rfind('/'));
+            for (size_t i = 1; i < dir.size(); i++)
+                if (dir[i] == '/') mkdir(dir.substr(0, i).c_str(), 0755);
+            mkdir(dir.c_str(), 0755);
             if (FILE* f = fopen(mp.c_str(), "wb")) {
                 fwrite(xml.data(), 1, xml.size(), f);
                 fclose(f);
