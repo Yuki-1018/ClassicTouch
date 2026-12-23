@@ -467,6 +467,8 @@ struct Conn : KObject {
     std::map<int, Foreign> foreign;
     std::map<uint32_t, uint32_t> mapped32;   // io_connect_map_memory (old32) views: guest address -> size
     std::vector<std::weak_ptr<ipc::KObject>> added_clients;  // io_connect_add_client associations
+    PortRef async_wake;                 // io_connect_async_method wake port (kept send right)
+    uint64_t async_ref[8] = {};         // io_async_ref64_t from the last async call
     std::unique_ptr<UserClient> client;  // declared after host: destroyed first, host still valid
     ~Conn() { if (client) for (auto& [pid, f] : foreign) client->hostGone(f.host.get()); }
     const char* kind() const override { return "io_connect"; }
@@ -1965,14 +1967,30 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         simple(0);
         break;
     }
-    case 2865: {  // io_connect_method
+    case 2865: case 2866: {  // io_connect_method / io_connect_async_method
         // 32-bit iOS 4 layout (checked against the device trace, gfx/CONTRACTS.md "MIG framing"):
         // Request: NDR, selector, scalar_inputCnt, u64 scalar_input[cnt], inband_inputCnt, inband_input[round4],
         //          u32 ool_input, u32 ool_input_size, u32 scalar_outputCnt, u32 inband_outputCnt, u32 ool_output, u32 ool_output_size.
         // Reply:   NDR, RetCode, scalar_outputCnt, u64 scalar_output[cnt], inband_outputCnt, inband_output[round4], u32 ool_output_size.
         if (!conn || !conn->client) { simple(kIOReturnBadArgument); break; }
         uint32_t off = q.args_off();
-        auto rd = [&](uint32_t o) { return m.u32(o); };
+        auto rd = [&](uint32_t o) { return o + 4 <= m.data.size() ? m.u32(o) : 0; };
+        // 2866 (xnu iokit.defs): wake_port descriptor, io_async_ref64_t
+        // reference[8] (64B), then the 2865 body (selector, scalar_input,
+        // inband_input, ool in/out). Reply layout is identical to 2865.
+        const bool is_async = m.id == 2866;
+        uint64_t async_ref[8] = {};
+        if (is_async) {
+            if (off + 72 > m.data.size()) { simple(kIOReturnBadArgument); break; }
+            for (int i = 0; i < 8; i++) async_ref[i] = (uint64_t)rd(off + 8 * i) | ((uint64_t)rd(off + 8 * i + 4) << 32);
+            off += 64;
+            if (Desc* d = q.desc(0); d && d->right.port) {
+                if (conn->async_wake) { Right old{conn->async_wake, PORT_SEND}; k_.ipc.release(old); }
+                conn->async_wake = d->right.port;
+                d->right = Right{};  // keep the carried send right
+            }
+            memcpy(conn->async_ref, async_ref, sizeof async_ref);
+        }
         uint32_t selector = rd(off), nsin = std::min<uint32_t>(rd(off + 4), 16);
         if (perf::on) perf::set_call_key(perf::kKeyIokit | perf::intern(conn->service->name.c_str()) << 8 | (selector & 0xff));
         off += 8;
@@ -2052,7 +2070,15 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
             }
         }
         conn->client->caller = caller;
-        int kr = conn->client->externalMethod(selector, sin, nsin, bin.data(), bin.size(), sout, &nsout, bout.data(), &bout_size);
+        int kr = is_async ? conn->client->externalAsyncMethod(selector, sin, nsin, bin.data(), bin.size(), sout, &nsout, bout.data(), &bout_size, async_ref)
+                          : conn->client->externalMethod(selector, sin, nsin, bin.data(), bin.size(), sout, &nsout, bout.data(), &bout_size);
+        if (is_async) {
+            static int alogged = 0;
+            if (alogged++ < 16)
+                fprintf(stderr, "[iokit] async_method pid%d %s type%u sel%u nin%u sin%zu soutcap%zu ref=%llx,%llx -> 0x%x\n",
+                        sender.pid, conn->service->name.c_str(), conn->type, selector, nsin, bin.size(), bout_size,
+                        (unsigned long long)async_ref[0], (unsigned long long)async_ref[1], (uint32_t)kr);
+        }
         conn->client->caller = nullptr;
         if (k_.trace || (kr && log_dedupe("cm:" + conn->service->name + std::to_string(selector)))) fprintf(stderr, "[fail] iokit [%d] connect_method(%s, sel %u, %u scalars in, %zu bytes in) -> 0x%x, %u scalars, %zu bytes\n",
                               sender.pid, conn->service->name.c_str(), selector, nsin, bin.size(), (uint32_t)kr, nsout, bout_size);
@@ -2083,7 +2109,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         rep = r.build();
         break;
     }
-    case 2866: case 2872: {  // io_connect_async_method / method_var_output: not unpacked yet
+    case 2872: {  // io_connect_method_var_output: not unpacked yet
         // A bare success reply lacks the output fields these MIG calls
         // expect (36B reply -> MIG_REPLY_MISMATCH / corrupted outputs in
         // the guest). Report unsupported until really unpacked.

@@ -76,6 +76,16 @@ struct UserClient {
     // io_connect_add_client: another connection was associated with this one
     // (IOConnectAddClient). Default mirrors IOUserClient: unsupported.
     virtual int addClient(const std::string& other_service_class) { (void)other_service_class; return kIOReturnUnsupported; }
+    // io_connect_async_method: same arguments as externalMethod plus the
+    // 8-word async reference. Registry keeps the wake port + reference;
+    // default dispatch is the synchronous method (completion is the
+    // handler's business, e.g. a registered callback that fires later).
+    virtual int externalAsyncMethod(uint32_t selector, const uint64_t* scalarIn, uint32_t nScalarIn, const void* structIn,
+                                    size_t structInSize, uint64_t* scalarOut, uint32_t* nScalarOut, void* structOut,
+                                    size_t* structOutSize, const uint64_t asyncRef[8]) {
+        (void)asyncRef;
+        return externalMethod(selector, scalarIn, nScalarIn, structIn, structInSize, scalarOut, nScalarOut, structOut, structOutSize);
+    }
     // io_connect_set_properties: parsed property keys (IOConnectSetCFProperties).
     // Registry applies them to the service entry first; handler may veto.
     virtual int setProperties(const std::vector<std::string>& keys) { (void)keys; return 0; }

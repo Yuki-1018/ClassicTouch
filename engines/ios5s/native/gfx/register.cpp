@@ -473,6 +473,27 @@ struct AccelESClient : UserClient {
     // IOAccelDevice/Shared associate IOSurface/accel clients via
     // IOConnectAddClient; association is recorded by the registry.
     int addClient(const std::string&) override { return kIOReturnSuccess; }
+    uint64_t asyncRef[8] = {};
+    // IOAccelSharedCreate registers its async completion callback on the
+    // type-2 (shared) connection via IOConnectCallAsyncMethod before any
+    // context exists (device log: type2 sel7 -> async -> type0 open ->
+    // add_client, looping while async returned Unsupported). Record the
+    // reference; the registry keeps the wake port. No completion is due
+    // at registration time.
+    int externalAsyncMethod(uint32_t sel, const uint64_t* in, uint32_t nin, const void* sin, size_t sinSize,
+                            uint64_t* out, uint32_t* nout, void* sout, size_t* soutSize,
+                            const uint64_t ref[8]) override {
+        memcpy(asyncRef, ref, sizeof asyncRef);
+        fprintf(stderr, "[accel-es] async type=%u sel=%u nin=%u sin=%zu soutcap=%zu ref=%llx,%llx\n",
+                type, sel, nin, sinSize, soutSize ? *soutSize : 0,
+                (unsigned long long)ref[0], (unsigned long long)ref[1]);
+        if (type == 2) {
+            if (nout) *nout = 0;
+            if (soutSize) *soutSize = 0;
+            return kIOReturnSuccess;
+        }
+        return externalMethod(sel, in, nin, sin, sinSize, out, nout, sout, soutSize);
+    }
     int externalMethod(uint32_t sel, const uint64_t* in, uint32_t nin, const void* sin, size_t sinSize, uint64_t* out,
                        uint32_t* nout, void* sout, size_t* soutSize) override {
         static int logged = 0;
