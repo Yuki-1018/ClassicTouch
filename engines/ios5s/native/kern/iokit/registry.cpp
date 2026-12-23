@@ -2083,30 +2083,6 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
                         (unsigned long long)async_ref[0], (unsigned long long)async_ref[1], (uint32_t)kr);
         }
         conn->client->caller = nullptr;
-        if (is_async && !kr && conn->async_wake && !conn->async_wake->dead) {
-            // Async completion (IOUserClient::sendAsyncResult64): msg 53,
-            // OSNotificationHeader64 {size, type 150, reference[8]} then
-            // {result, arg0}. Without it the guest re-issues sel12 forever
-            // (18576 calls in #538, boot stuck at logo).
-            auto cm = std::make_unique<Message>();
-            cm->bits = 0;
-            cm->id = kOSNotificationMessageID;
-            conn->async_wake->srights++;
-            cm->dest = Right{conn->async_wake, PORT_SEND};
-            cm->data.assign(24, 0);
-            auto put32 = [&](uint32_t v) { size_t o = cm->data.size(); cm->data.resize(o + 4); memcpy(&cm->data[o], &v, 4); };
-            auto put64 = [&](uint64_t v) { size_t o = cm->data.size(); cm->data.resize(o + 8); memcpy(&cm->data[o], &v, 8); };
-            put32(16);            // content size: result + arg0
-            put32(150);           // kIOAsyncCompletionNotificationType
-            for (int i = 0; i < 8; i++) put64(async_ref[i]);
-            put32(0);             // result
-            put32(0);             // pad to 8
-            put64(0);             // arg0
-            uint32_t sz = (uint32_t)cm->data.size();
-            memcpy(&cm->data[4], &sz, 4);
-            memcpy(&cm->data[20], &cm->id, 4);
-            k_.ipc.deliver(std::move(cm));
-        }
         if (k_.trace || (kr && log_dedupe("cm:" + conn->service->name + std::to_string(selector)))) fprintf(stderr, "[fail] iokit [%d] connect_method(%s, sel %u, %u scalars in, %zu bytes in) -> 0x%x, %u scalars, %zu bytes\n",
                               sender.pid, conn->service->name.c_str(), selector, nsin, bin.size(), (uint32_t)kr, nsout, bout_size);
         if (kr) { simple(kr); break; }
