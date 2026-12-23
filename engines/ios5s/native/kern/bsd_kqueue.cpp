@@ -1794,6 +1794,26 @@ void kq_rearm_mach_id(Task& t, uint64_t wlh_id, uint32_t name, uint64_t udata) {
 // disabled knote. The guest never asked to disable it (a guest EV_DISABLE /
 // EV_ENABLE / EV_ADD / EV_DELETE clears dispatch_disabled), so restore it on
 // workloop return and wake the watcher.
+// A -17 thread request dropped at the enter_kevents dq_state gate was
+// already consumed (pending cleared, EV_DISPATCH disabled at pick); the
+// guest never saw it and will not re-register, orphaning the workloop
+// (iOS 11 fud/launchd stall). Re-enable the surviving knote only; the
+// level-triggered rescue re-delivers once INNER|ENQUEUED unowned holds.
+// Delivery conditions are unchanged, so iOS 12 brk avoidance is intact.
+void kq_rearm_workloop_id(Task& t, uint64_t ident, uint64_t udata) {
+    std::lock_guard<std::mutex> g(g_mu);
+    for (auto& kv : g_kqs) {
+        if (kv.second.owner != &t) continue;
+        for (auto& kn : kv.second.soft) {
+            if (kn.filter != kEVFILT_WORKLOOP || kn.ident != ident || kn.udata != udata) continue;
+            if (kn.flags & EV_ONESHOT) continue;
+            kn.enabled = true;
+            kn.pending = false;
+            kn.fflags |= kNOTE_WL_THREAD_REQUEST;
+        }
+    }
+}
+
 void kq_log_dispatch_disabled(Task& t, uint64_t wlh_id) {
     std::lock_guard<std::mutex> g(g_mu);
     int kqfd = t.wq_kq_hfd;

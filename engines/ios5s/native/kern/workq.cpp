@@ -24,6 +24,7 @@ namespace kern {
 int kq_submit_id_changes(Kernel& k, uint64_t wlh_id, uint32_t ch_addr, uint32_t nchanges);
 void kq_clear_mach_inflight_id(Task& t, uint64_t wlh_id, uint32_t name);
 void kq_rearm_mach_id(Task& t, uint64_t wlh_id, uint32_t name, uint64_t udata);
+void kq_rearm_workloop_id(Task& t, uint64_t ident, uint64_t udata);
 void kq_log_dispatch_disabled(Task& t, uint64_t wlh_id);
 void wq_kick_ready_locked(Kernel& k, Task& t);
 bool kq_mach_knote_alive(Task& t, uint64_t wlh_id, uint32_t name, uint64_t udata);
@@ -259,7 +260,7 @@ bool enter_kevents(Kernel& k, Task& t, cpu::Cpu& c, const Thread& th, uint32_t e
                             (unsigned long long)ev.ext[3]);
                 }
             }
-            if (!dq_ok && !ext_ok) continue;
+            if (!dq_ok && !ext_ok) { kq_rearm_workloop_id(t, ev.ident, ev.udata); continue; }
         }
         ready.push_back(ev);
     }
