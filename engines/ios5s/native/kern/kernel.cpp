@@ -396,35 +396,37 @@ bool Kernel::load_image64(mem::GuestMem& m, const std::string& guest, const std:
                 // Overlay override: DEV_FIRM + force_dyld2 bootarg + closure
                 // Image overridableDylib bit for OpenGLES only (scan below).
                 {
-                    const char* needle = "/System/Library/Frameworks/OpenGLES.framework/OpenGLES";
-                    size_t nl = strlen(needle); int found = 0;
-                    // Scan only closure trie regions: progClosuresTrieAddr@248/size@256,
-                    // dylibsTrieAddr@264/size@272 (u64 addr, u64 size pairs).
-                    uint64_t lo64 = 0, hi64 = 0;
-                    for (int r = 0; r < 2; r++) {
-                        uint64_t addr = (uint64_t)cache_template64->r32(b + 248 + r * 16) |
-                                        ((uint64_t)cache_template64->r32(b + 252 + r * 16) << 32);
-                        uint64_t sz = (uint64_t)cache_template64->r32(b + 256 + r * 16) |
-                                      ((uint64_t)cache_template64->r32(b + 260 + r * 16) << 32);
-                        fprintf(stderr, "[dyld] closure region %d addr=0x%llx size=0x%llx\n", r,
-                                (unsigned long long)addr, (unsigned long long)sz);
-                        if (addr >= 0x180000000ull && sz && sz < 0x10000000ull) {
-                            uint64_t a0 = addr - 0x180000000ull + b;
-                            if (!lo64 || a0 < lo64) lo64 = a0;
-                            if (a0 + sz > hi64) hi64 = a0 + sz;
+                    // Walk cachedDylibsImageArray (hdr+248 addr, +256 size):
+                    // img = arr + 4 + r32(arr + 12 + i*4); path at img+0x18.
+                    // Set overridableDylib (img+0x0d bit1) for OpenGLES only.
+                    uint64_t arr_va = cache_template64->r64(b + 248);
+                    uint64_t arr_sz = cache_template64->r64(b + 256);
+                    fprintf(stderr, "[dyld] dylibsImageArray addr=0x%llx size=0x%llx
+",
+                            (unsigned long long)arr_va, (unsigned long long)arr_sz);
+                    bool patched = false;
+                    if (arr_va >= 0x180000000ull && arr_sz && arr_sz < 0x10000000ull) {
+                        uint32_t arr = b + (uint32_t)(arr_va - 0x180000000ull);
+                        uint32_t cnt = cache_template64->r32(arr + 8) & 0x7fffffffu;
+                        for (uint32_t i = 0; i < cnt && i < 8192 && !patched; i++) {
+                            uint32_t img = arr + 4 + cache_template64->r32(arr + 12 + i * 4);
+                            uint8_t hdr[0x18] = {};
+                            if (!cache_template64->read(img, hdr, sizeof hdr)) continue;
+                            if (hdr[0] != 0x03 || hdr[4] != 0x07 || hdr[0x10] != 0x08) continue;
+                            if (cache_template64->read_cstr(img + 0x18, 96) !=
+                                "/System/Library/Frameworks/OpenGLES.framework/OpenGLES") continue;
+                            uint8_t fl = hdr[0x0d], nf = (uint8_t)(fl | 0x02);
+                            cache_template64->host_loading = true;
+                            bool ok = cache_template64->write(img + 0x0d, &nf, 1);
+                            cache_template64->host_loading = false;
+                            fprintf(stderr, "[dyld] OpenGLES closure::Image@0x%x overridableDylib 0x%02x->0x%02x ok=%d
+",
+                                    img, fl, nf, (int)ok);
+                            patched = ok;
                         }
+                        if (!patched) fprintf(stderr, "[dyld] OpenGLES closure::Image not found cnt=%u
+", cnt);
                     }
-                    if (!lo64) { lo64 = b; hi64 = cache_hi64; }
-                    for (uint32_t a = (uint32_t)lo64; a + nl < hi64 && a + nl < cache_hi64 && found < 8; a += 4) {
-                        bool ok = true;
-                        for (size_t i = 0; i < nl; i += 4) {
-                            uint32_t w = cache_template64->r32(a + (uint32_t)i);
-                            uint32_t nw; memcpy(&nw, needle + i, 4);
-                            if (w != nw) { ok = false; break; }
-                        }
-                        if (ok) { fprintf(stderr, "[dyld] OpenGLES string at cache+0x%x\n", a - b); found++; a += (uint32_t)nl; }
-                    }
-                    fprintf(stderr, "[dyld] OpenGLES string scan found=%d\n", found);
                 }
             }
             cache_template64->sc_private = false;

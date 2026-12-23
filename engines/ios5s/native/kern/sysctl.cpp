@@ -337,14 +337,23 @@ Node& build_tree() {
         Node& ba = kn.add(200, "bootargs", T_STR | F_RD | F_LOCKED, "A");   // ours (not an xnu number)
         ba.get = [](Ctx& c, Out& o) {
             static const bool hact = !getenv("IOSUSER_NO_HACTIVATE");
+            static const bool dyld2 = [] { const char* e = getenv("PURPLISH_DYLD_NO_CLOSURES"); return e && atoi(e) != 0; }();
+            const std::string& exe = c.k.task().exe;
+            std::string s;
             if (hact &&
-                (c.k.task().exe == "/usr/libexec/mobileactivationd" ||
-                 c.k.task().exe == "/usr/libexec/lockdownd" ||
-                 c.k.task().exe == "/System/Library/PrivateFrameworks/MobileActivation.framework/Support/mobactivationd")) {
-                pack_str(o, "enable-hactivation-ma=1");
-            } else {
-                pack_str(o, "");
+                (exe == "/usr/libexec/mobileactivationd" ||
+                 exe == "/usr/libexec/lockdownd" ||
+                 exe == "/System/Library/PrivateFrameworks/MobileActivation.framework/Support/mobactivationd"))
+                s = "enable-hactivation-ma=1";
+            // force_dyld2 only for GL clients (backboardd/SpringBoard/apps):
+            // global dyld2 stalled boot (tasks=18).
+            if (dyld2 && (exe == "/usr/libexec/backboardd" ||
+                          exe.find("SpringBoard") != std::string::npos ||
+                          exe.rfind("/Applications/", 0) == 0)) {
+                if (!s.empty()) s += " ";
+                s += "force_dyld2=1";
             }
+            pack_str(o, s.c_str());
             return 0;
         };
     }
@@ -408,8 +417,12 @@ Node& build_tree() {
         {
             Node& n = nd(kn, 0x106, "osvariant_status");
             n.fmt = "Q";
-            n.get = [](Ctx&, Out& o) -> int {
+            n.get = [](Ctx& c, Out& o) -> int {
                 uint64_t v = g_osvariant_status.load(std::memory_order_relaxed);
+                // iTunes activation stall: only these two see the internal/
+                // development variant bits (0x55 = slots 0,2,4,6 known-true).
+                if (c.k.task().exe == "/usr/libexec/mobileactivationd" ||
+                    c.k.task().exe == "/usr/libexec/lockdownd") v |= 0x55ull;
                 pack(o, &v, 8);
                 return 0;
             };

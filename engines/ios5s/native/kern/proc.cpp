@@ -249,11 +249,22 @@ static void apply_setuid_image(Kernel& k, Task& t, const std::string& guest) {
 // PURPLISH_DYLD_NO_CLOSURES=1: guest dyld without closures, so an overlay dylib
 // (OpenGLES shim) can override the shared-cache copy (iOS 12 closure cache
 // otherwise binds straight to the cache, dylibsExpectedOnDisk=0).
-static void dyld_env_inject(std::vector<std::string>& env) {
+static void dyld_env_inject(std::vector<std::string>& env, const std::string& exe) {
     static const bool on = [] { const char* e = getenv("PURPLISH_DYLD_NO_CLOSURES"); return e && atoi(e) != 0; }();
     if (!on) return;
-    // DYLD_USE_CLOSURES presence forces closures ON (device verified) and
-    // boot stalls without it (run #468/#471 tasks=18): keep injecting =0.
+    // GL clients only: no DYLD_USE_CLOSURES (its presence forces closures ON,
+    // device verified) so force_dyld2=1 bootarg can select dyld2 and the
+    // overlay OpenGLES shim overrides the cache. Everyone else keeps =0:
+    // global removal stalled boot (run #468/#471 tasks=18).
+    bool gl = exe == "/usr/libexec/backboardd" ||
+              exe.find("SpringBoard") != std::string::npos ||
+              exe.rfind("/Applications/", 0) == 0;
+    if (gl) {
+        env.erase(std::remove_if(env.begin(), env.end(),
+                  [](const std::string& v) { return v.rfind("DYLD_USE_CLOSURES=", 0) == 0; }),
+                  env.end());
+        return;
+    }
     bool have = false;
     for (auto& v : env) if (v.rfind("DYLD_USE_CLOSURES=", 0) == 0) { v = "DYLD_USE_CLOSURES=0"; have = true; }
     if (!have) env.push_back("DYLD_USE_CLOSURES=0");
@@ -299,7 +310,7 @@ Ret exec_in_place(Kernel& k, const std::string& path, const std::vector<std::str
     std::string err, exe;
     // Debug aid: IOSUSER_EXEC_ENV="<path substr>:VAR=val[,VAR=val][;...]" adds variables to matching execs.
     std::vector<std::string> env2 = envp;
-    dyld_env_inject(env2);
+    dyld_env_inject(env2, guest);
     // iPhone OS 2.x QuartzCore (CADisplayH1Server) draws with the MBX 2D unit unless CA_ENABLE_MBX2D says 0; the
     // MBX (AppleMBXDevice) is not emulated, and with it missing MBX2D jumps to NULL in its first blit. Off, the
     // display server takes CADisplayServer::render_update (software). A guest that sets the variable keeps its own.
@@ -630,7 +641,7 @@ Ret sys_posix_spawn(Kernel& k, const uint32_t* a) {
     if (flags & kPS_CLOEXEC_DEFAULT) for (auto& e : tmp.v) if (e.f) e.cloexec = true;
     if (int e = apply_file_actions(k, tmp, p.cwd, p.umask, ad[3], ad[2])) return Ret::fail(e);
     tmp.copy_from(tmp, false);   // exec: drop close-on-exec
-    dyld_env_inject(envp);
+    dyld_env_inject(envp, path);
     if (!k.load_image(*m, path, argv, envp, ctx, err, &exe)) {
         fprintf(stderr, "[proc] %d: posix_spawn %s: %s\n", p.pid, path.c_str(), err.c_str());
         return Ret::fail(ENOEXEC);
