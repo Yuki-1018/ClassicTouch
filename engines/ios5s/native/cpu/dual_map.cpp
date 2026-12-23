@@ -452,7 +452,7 @@ struct Pool {
         if (init) return;
         init = true;
 #if TARGET_OS_IPHONE
-        size_t mb = 384;  // 192 MB exhausted at ~208 tasks on device (2026-12-21)
+        size_t mb = 512;  // 192 MB exhausted at ~208 tasks on device (2026-12-21)
 #else
         size_t mb = 0;
 #endif
