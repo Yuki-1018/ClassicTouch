@@ -91,7 +91,7 @@ When the iPhone 5s catalog is bundled, run `scripts/build_ios5s_engine.sh` befor
 
 ClassicTouch builds upon and takes inspiration from extensive prior work across the iOS emulation and virtualization community:
 
-- **[Purplish](https://github.com/olliemunday/Purplish)** (`olliemunday/Purplish`, GPL-3.0): The iPhone 5s usermode Darwin/XNU engine (`libios5s.dylib`) is derived from Purplish. Thank you to Ollie Munday and contributors. See [NOTICE.md](NOTICE.md) for license terms.
+- **[Purplish](https://github.com/olliemunday/Purplish)** (`olliemunday/Purplish`, GPL-3.0): The iPhone 5s usermode Darwin/XNU engine (`libios5s.dylib`) is derived from Purplish. See [NOTICE.md](NOTICE.md) for license terms.
 - **[Dynarmic](https://github.com/azahar-emu/dynarmic)** (0BSD): ARM A32/A64 dynamic recompiler used by the iPhone 5s engine.
 - **[LightTouch](https://github.com/blake-lucas/LightTouch)** (`blake-lucas/LightTouch`): Core ARM emulation architecture, iBoot/kboot environment, firmware preparation pipeline, and foundational engineering for modern mobile iOS emulation.
 - **[qemu-ios (blake-lucas)](https://github.com/blake-lucas/qemu-ios)**: QEMU fork featuring Apple SoC emulation, Darwin guest service bridges, and GLES host redirection.
