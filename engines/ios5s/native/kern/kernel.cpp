@@ -402,7 +402,7 @@ bool Kernel::load_image64(mem::GuestMem& m, const std::string& guest, const std:
                     const uint32_t fmtver = fmt & 0xff;
                     bool patched = false;
                     auto patch_bit = [&](uint32_t at, uint8_t bit) {
-                        uint8_t fl = cache_template64->r8(at), nf = (uint8_t)(fl | bit);
+                        uint8_t fl = 0; cache_template64->read(at, &fl, 1); uint8_t nf = (uint8_t)(fl | bit);
                         cache_template64->host_loading = true;
                         bool ok = cache_template64->write(at, &nf, 1);
                         cache_template64->host_loading = false;
@@ -420,7 +420,7 @@ bool Kernel::load_image64(mem::GuestMem& m, const std::string& guest, const std:
                                 (unsigned long long)ig_va, (unsigned long long)ig_sz);
                         if (ig_va >= 0x180000000ull && ig_sz >= 0x80 && ig_sz < 0x10000000ull) {
                             uint32_t ig = b + (uint32_t)(ig_va - 0x180000000ull);
-                            uint8_t img_sz = cache_template64->r8(ig);
+                            uint8_t img_sz = 0; cache_template64->read(ig, &img_sz, 1);
                             uint32_t cnt = cache_template64->r32(ig + 8);
                             uint32_t pool_off = cache_template64->r32(ig + 0x0c);
                             uint32_t str_sz = cache_template64->r32(ig + 0x78);
