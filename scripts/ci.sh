@@ -2015,7 +2015,7 @@ try:
  _dy=[_l.strip() for _l in lines if "[dyld]" in _l]
  _dc={}
  for _l in _dy:
-  _m=re.search(r"\[dyld\] open \d+ (\S+) (\S+) -> .* = (-?\d+)",_l)
+  _m=re.search(r"\[dyld\] (\w+) \d+ (\S+) (\S+) -> .* = (-?\d+)",_l)
   _k=(_m.group(1),_m.group(2).split("/")[-1],_m.group(3).split("/")[-1],_m.group(4)) if _m else ("other",_l[:60],"")
   _dc[_k]=_dc.get(_k,0)+1
  _mig=sum(1 for _l in lines if "migrationpluginwrapper" in _l)
