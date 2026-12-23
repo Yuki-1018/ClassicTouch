@@ -40,7 +40,7 @@ std::vector<bool> g_used(kProcs);
 size_t alloc_slot() {
     std::lock_guard<std::mutex> g(g_mu);
     for (size_t i = 0; i < kProcs; i++) if (!g_used[i]) { g_used[i] = true; return i; }
-    fprintf(stderr, "[cpu64] out of exclusive-monitor slots\n"); abort();
+    fprintf(stderr, "[cpu64] out of exclusive-monitor slots\n"); throw std::bad_alloc();
 }
 void free_slot(size_t i) { std::lock_guard<std::mutex> g(g_mu); g_used[i] = false; }
 

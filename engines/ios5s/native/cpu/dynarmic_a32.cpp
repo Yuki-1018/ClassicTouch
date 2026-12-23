@@ -44,7 +44,7 @@ static std::vector<bool> g_slot_used(kGlobalProcs);
 static size_t alloc_gslot() {
     std::lock_guard<std::mutex> g(g_slot_mu);
     for (size_t i = 0; i < kGlobalProcs; i++) if (!g_slot_used[i]) { g_slot_used[i] = true; return i; }
-    fprintf(stderr, "[cpu] out of exclusive-monitor slots\n"); abort();
+    fprintf(stderr, "[cpu] out of exclusive-monitor slots\n"); throw std::bad_alloc();
 }
 static void free_gslot(size_t i) { std::lock_guard<std::mutex> g(g_slot_mu); g_slot_used[i] = false; }
 // S1: SIGILL in JIT code (seen once: Mac default build, faulting word in memory was a valid LDR, ESR EC 0,

@@ -1903,7 +1903,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
             c->host.send_interest_held = [reg, se](uint32_t type, const void* arg, size_t n) { reg->message_interest_held(se, type, arg, n); };
         }
         c->client->host = &c->host;
-        fprintf(stderr, "[iokit] service_open_extended pid%d %s (%s, type %u) -> %s handler\n", sender.pid, sender.exe.c_str(), target->name.c_str(), type, f ? "registered" : "stub");
+        if (log_dedupe("open:" + std::to_string(sender.pid) + target->name + std::to_string(type))) fprintf(stderr, "[iokit] service_open_extended pid%d %s (%s, type %u) -> %s handler\n", sender.pid, sender.exe.c_str(), target->name.c_str(), type, f ? "registered" : "stub");
         Reply r(m); r.port(send(k_.ipc.new_port("io_connect", c))); r.ndr(); r.u32(0);
         rep = r.build();
         break;
@@ -2084,7 +2084,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         // A bare success reply lacks the output fields these MIG calls
         // expect (36B reply -> MIG_REPLY_MISMATCH / corrupted outputs in
         // the guest). Report unsupported until really unpacked.
-        fprintf(stderr, "[iokit-stub] %s on %s -> unsupported\n", k_.mig_name(m.id), conn ? conn->service->name.c_str() : "?");
+        { static int alogged = 0; if (alogged++ < 4) { fprintf(stderr, "[iokit-stub] %s on %s sz=%zu descs=%zu words:", k_.mig_name(m.id), conn ? conn->service->name.c_str() : "?", m.data.size(), m.descs.size()); for (size_t wi = 0; wi < 24 && 24 + 4 * wi + 4 <= m.data.size(); wi++) fprintf(stderr, " %x", m.u32(24 + 4 * wi)); fprintf(stderr, " -> unsupported\n"); } }
         simple(kIOReturnUnsupported);
         break;
     }
