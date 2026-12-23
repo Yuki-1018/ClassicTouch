@@ -24,7 +24,7 @@ namespace kern {
 int kq_submit_id_changes(Kernel& k, uint64_t wlh_id, uint32_t ch_addr, uint32_t nchanges);
 void kq_clear_mach_inflight_id(Task& t, uint64_t wlh_id, uint32_t name);
 void kq_rearm_mach_id(Task& t, uint64_t wlh_id, uint32_t name, uint64_t udata);
-void kq_rearm_workloop_id(Task& t, uint64_t ident, uint64_t udata);
+void kq_rearm_workloop_id(Task& t, uint64_t wlh_id, const Task::WqKevEvent& ev);
 void kq_log_dispatch_disabled(Task& t, uint64_t wlh_id);
 void wq_kick_ready_locked(Kernel& k, Task& t);
 bool kq_mach_knote_alive(Task& t, uint64_t wlh_id, uint32_t name, uint64_t udata);
@@ -252,15 +252,15 @@ bool enter_kevents(Kernel& k, Task& t, cpu::Cpu& c, const Thread& th, uint32_t e
                 if (fudgate_log.fetch_add(1) < 80) {
                     uint64_t cur = 0;
                     if (ev.ext[1] && t.mem) t.mem->read((uint32_t)ev.ext[1], &cur, 8);
-                    fprintf(stderr, "[fudwl] gate t%llu wlh=0x%llx id=0x%llx ffl=0x%x dq=%d ext=%d dqs=0x%llx cur=0x%llx ext1=0x%llx ext2=0x%llx ext3=0x%llx\n",
+                    fprintf(stderr, "[fudwl] gate t%llu wlh=0x%llx id=0x%llx fl=0x%x ffl=0x%x dq=%d ext=%d dqs=0x%llx cur=0x%llx ext1=0x%llx ext1-wlh=0x%llx ext2=0x%llx ext3=0x%llx\n",
                             (unsigned long long)th.tid, (unsigned long long)wlh_id,
-                            (unsigned long long)ev.ident, ev.fflags, (int)dq_ok, (int)ext_ok,
+                            (unsigned long long)ev.ident, ev.flags, ev.fflags, (int)dq_ok, (int)ext_ok,
                             (unsigned long long)dqs, (unsigned long long)cur,
-                            (unsigned long long)ev.ext[1], (unsigned long long)ev.ext[2],
+                            (unsigned long long)ev.ext[1], (unsigned long long)(ev.ext[1] - wlh_id), (unsigned long long)ev.ext[2],
                             (unsigned long long)ev.ext[3]);
                 }
             }
-            if (!dq_ok && !ext_ok) { kq_rearm_workloop_id(t, ev.ident, ev.udata); continue; }
+            if (!dq_ok && !ext_ok) { kq_rearm_workloop_id(t, wlh_id, ev); continue; }
         }
         ready.push_back(ev);
     }
