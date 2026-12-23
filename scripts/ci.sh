@@ -2005,7 +2005,12 @@ try:
  _gl=[_l.strip()[:160] for _l in lines if "[gles]" in _l or "[accel-es]" in _l or "SWContext" in _l]
  _wf=[_l.strip()[:160] for _l in lines if "[wifi]" in _l][:20]
  fields.append(("wifictx"," | ".join(_wf) or "none"))
- fields.append(("glesctx","n=%d "%len(_gl)+" | ".join(_gl[:8])[:1200]))
+ _gh={}
+ for _l in _gl:
+  _m=re.search(r"\[accel-es\] pid=(\d+) .* type=(\d+) sel=(\d+)",_l)
+  _k=("t"+_m.group(2)+"s"+_m.group(3)) if _m else _l[:40]
+  _gh[_k]=_gh.get(_k,0)+1
+ fields.append(("glesctx","n=%d hist=%s "%(len(_gl),_gh)+" | ".join(_gl[-6:])[:1200]))
  _dy=[_l.strip()[:900] for _l in lines if "[dyld]" in _l]
  fields.append(("dyldctx"," | ".join(_dy[:14]) or "none"))
 except Exception:
