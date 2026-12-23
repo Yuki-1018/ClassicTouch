@@ -384,7 +384,7 @@ Ret sys_open(Kernel& k, const uint32_t* a) {
     // It must only exist for GL clients: every other process that reads it
     // drops to slow dyld2 full linking (migrationpluginwrapper x27, boot
     // stall). Non-GL opens get ENOENT, as if the file were absent.
-    if (g.size() >= 12 && g.compare(g.size() - 12, 12, "dyld-bootargs") == 0) {
+    if (g.size() >= 13 && g.compare(g.size() - 13, 13, "dyld-bootargs") == 0) {
         const std::string& exe = k.task().exe;
         bool gl = exe == "/usr/libexec/backboardd" || exe.find("SpringBoard") != std::string::npos ||
                   exe.rfind("/Applications/", 0) == 0;

@@ -468,6 +468,7 @@ struct AccelClient : UserClient {
 // contract is measured; no fake GPU completion.
 struct AccelESClient : UserClient {
     uint32_t type = 0;
+    uint32_t segBase = 0, shmemAddr = 0, fenceAddr = 0; uint32_t shmemIdCached = 0;
     explicit AccelESClient(uint32_t t) : type(t) {}
     // IOAccelDevice/Shared associate IOSurface/accel clients via
     // IOConnectAddClient; association is recorded by the registry.
@@ -495,7 +496,7 @@ struct AccelESClient : UserClient {
                 uint8_t* b = (uint8_t*)sout;
                 // +0x00 segment base: a real zeroed guest page (event counters
                 // are read through it by IOAccelDeviceTestEventFast).
-                uint32_t base = host && host->map_anywhere ? host->map_anywhere(16384) : 0;
+                uint32_t base = segBase ? segBase : (segBase = host && host->map_anywhere ? host->map_anywhere(16384) : 0);
                 uint64_t va = base ? (uint64_t)base + (host->is64 ? 0x100000000ull : 0) : 0;
                 memcpy(b, &va, 8);
                 uint32_t count = 1;  // +0x14 segment count, offsets at +0x58
@@ -522,10 +523,10 @@ struct AccelESClient : UserClient {
             if (sel == 5 && nin >= 1) {  // create device shmem: addr + id
                 if (!putStruct(16) || !host || !host->map_anywhere) return kIOReturnUnsupported;
                 uint32_t size = (uint32_t)std::min<uint64_t>(in[0], 64ull << 20);
-                uint32_t addr = host->map_anywhere(size ? size : 16384);
+                uint32_t addr = shmemAddr ? shmemAddr : (shmemAddr = host->map_anywhere(size ? size : 16384));
                 if (!addr) return kIOReturnUnsupported;
                 uint64_t va = (uint64_t)addr + (host->is64 ? 0x100000000ull : 0);
-                uint32_t id = shmemId.fetch_add(1);
+                uint32_t id = shmemIdCached ? shmemIdCached : (shmemIdCached = shmemId.fetch_add(1));
                 memcpy(sout, &va, 8);
                 memcpy((uint8_t*)sout + 8, &id, 4);
                 return kIOReturnSuccess;
@@ -533,7 +534,7 @@ struct AccelESClient : UserClient {
             if (sel == 6) return kIOReturnSuccess;  // destroy device shmem (pages leak, bounded by caller)
             if (sel == 8) {  // allocate fence memory
                 if (!putStruct(8) || !host || !host->map_anywhere) return kIOReturnUnsupported;
-                uint32_t addr = host->map_anywhere(16384);
+                uint32_t addr = fenceAddr ? fenceAddr : (fenceAddr = host->map_anywhere(16384));
                 if (!addr) return kIOReturnUnsupported;
                 uint64_t va = (uint64_t)addr + (host->is64 ? 0x100000000ull : 0);
                 memcpy(sout, &va, 8);

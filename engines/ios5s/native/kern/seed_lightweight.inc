@@ -176,7 +176,9 @@ static void seed_ios12_lightweight(const std::string& overlay) {
         for (const char* rel : {"/private/var/mobile/Library/Preferences/com.apple.migration.plist",
                                 "/private/var/root/Library/Preferences/com.apple.migration.plist",
                                 "/private/var/mobile/Library/Preferences/com.apple.DataMigration.plist",
-                                "/private/var/root/Library/Preferences/com.apple.DataMigration.plist"}) {
+                                "/private/var/root/Library/Preferences/com.apple.DataMigration.plist",
+                                "/private/var/mobile/Library/Preferences/ByHost/com.apple.migration.00000000-0000-1000-8000-000000000001.plist",
+                                "/private/var/root/Library/Preferences/ByHost/com.apple.migration.00000000-0000-1000-8000-000000000001.plist"}) {
             std::string mp = overlay + rel;
             // Ensure the Preferences directory exists in the overlay.
             std::string dir = mp.substr(0, mp.rfind('/'));

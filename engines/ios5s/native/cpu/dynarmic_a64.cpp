@@ -55,6 +55,7 @@ thread_local DynarmicA64* t_cur64 = nullptr;   // the Jit running on this host t
 class DynarmicA64 final : public Cpu, public A64::UserCallbacks {
 public:
     DynarmicA64(mem::GuestMem& m, bool trace) : mem_(m), pt_(m.page_table()), trace_(trace), slot_(alloc_slot()) {
+      try {
         A64::UserConfig cfg;
         cfg.callbacks = this;
         cfg.processor_id = slot_;
@@ -124,6 +125,7 @@ public:
         base_cfg_ = cfg;
         bind_task_space(false);
 #endif
+      } catch (...) { monitor64().ClearProcessor(slot_); free_slot(slot_); throw; }
     }
     static A64::Jit* shared_jit(const A64::UserConfig& base);
     static std::shared_ptr<A64::Jit> task_jit(mem::GuestMem& m, const A64::UserConfig& base, bool fresh);

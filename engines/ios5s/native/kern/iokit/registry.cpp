@@ -1942,7 +1942,10 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         rep = r.build();
         break;
     }
-    case 2816: simple(0); break;  // io_service_close
+    case 2816: {  // io_service_close: drop the user client (41k leaked conns in device loop)
+        if (conn) { conn->client.reset(); conn->added_clients.clear(); conn->foreign.clear(); }
+        simple(0); break;
+    }
     case 2817: { Reply r(m); r.port(send(port_of(conn ? conn->service : nullptr))); rep = r.build(); break; }  // io_connect_get_service
     case 2818: case 2867: {  // io_connect_set_notification_port(port desc; NDR, type, reference)
         uint32_t type = q.arg(0), reference = q.arg(1);   // 2867: u64 reference, low word first
