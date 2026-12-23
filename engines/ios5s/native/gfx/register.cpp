@@ -579,12 +579,12 @@ void registerUserClients(std::shared_ptr<Gfx> g) {
     register_user_client("IOCoreSurfaceRoot", [g](const std::string&, uint32_t type) { return makeCoreSurfaceClient(g, type); });
     kern::iokit::register_service("AppleM2ScalerCSCDriver", {"AppleM2ScalerCSCDriver"}, "<dict></dict>");
     register_user_client("AppleM2ScalerCSCDriver", [g](const std::string&, uint32_t) { return std::make_unique<AccelClient>(g); });
-    kern::iokit::register_service("IOAcceleratorES", {"IOAcceleratorES"}, "<dict><key>IOGLESBundleName</key><string>AGXGLDriver</string><key>IOGLESMetalBundleName</key><string>AGXMetalA7</string><key>IOGLESDefaultUseMetal</key><false/></dict>", {"mediaserverd"});
+    kern::iokit::register_service("IOAcceleratorES", {"IOAcceleratorES"}, "<dict><key>IOGLESBundleName</key><string>AGXGLDriver</string><key>IOGLESMetalBundleName</key><string>AGXMetalA7</string><key>IOGLESDefaultUseMetal</key><false/></dict>", {"mediaserverd", "backboardd", "SpringBoard", "Setup"});
     register_user_client("IOAcceleratorES", [](const std::string&, uint32_t t) { return std::make_unique<AccelESClient>(t); });
-    kern::iokit::register_service("IOAcceleratorESLegacy", {"IOAcceleratorESLegacy"}, "<dict><key>IOGLESBundleName</key><string>AGXGLDriver</string><key>IOGLESMetalBundleName</key><string>AGXMetalA7</string><key>IOGLESDefaultUseMetal</key><false/></dict>", {"mediaserverd"});
+    kern::iokit::register_service("IOAcceleratorESLegacy", {"IOAcceleratorESLegacy"}, "<dict><key>IOGLESBundleName</key><string>AGXGLDriver</string><key>IOGLESMetalBundleName</key><string>AGXMetalA7</string><key>IOGLESDefaultUseMetal</key><false/></dict>", {"mediaserverd", "backboardd", "SpringBoard", "Setup"});
     register_user_client("IOAcceleratorESLegacy", [](const std::string&, uint32_t t) { return std::make_unique<AccelESClient>(t); });
     // AGXAccelerator is intentionally NOT published. IOAcceleratorES is published
-    // above but hidden from backboardd: run #234-236 eswho=backboarddmatch:1 and
+    // above but hidden from GL clients: run #234-236 eswho=backboarddmatch:1 and
     // first_frame vanished (QuartzCore takes the ES path our GLES svc compositor
     // cannot serve), while mediaserverd needs its presence (crash loop 1277 -> ~95).
     // A zero-returning stub makes QuartzCore take the Metal (AGXMetalA7)
