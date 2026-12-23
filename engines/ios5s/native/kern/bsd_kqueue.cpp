@@ -1302,10 +1302,13 @@ void wq_kq_loop(Kernel* k, Task* t, int wq_kqfd, int w) {
                         // orphaned the workloop (notifyd en=0, servicers=0).
                         if (kn.filter != kEVFILT_WORKLOOP || !(kn.fflags & kNOTE_WL_THREAD_REQUEST)) continue;
                         uint64_t dqs = 0;
+                        // Level-triggered rescue: enqueued + unowned, any
+                        // role. Role==INNER-only orphaned OUTER workloops
+                        // (iOS 11 launchd/fud intermittent stall); ext-only
+                        // spun because it also fires when idle/owned.
                         bool dq_ok = kn.ident >= 0x100400000ull && kn.ident < 0x180000000ull &&
                             t->mem && t->mem->read((uint32_t)(kn.ident + 0x38), &dqs, 8) &&
-                            (dqs & 0x0000006000000001ull) == 0x0000002000000001ull &&
-                            ((uint32_t)dqs & ~3u) == 0;
+                            (dqs & 1ull) && ((uint32_t)dqs & ~3u) == 0;
                         if (!dq_ok) {
                             if (t->exe.find("/fud") != std::string::npos) {
                                 static std::atomic<int> fudrescue_log{0};

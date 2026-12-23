@@ -239,8 +239,12 @@ bool enter_kevents(Kernel& k, Task& t, cpu::Cpu& c, const Thread& th, uint32_t e
             bool ext_ok = false;
             if (!dq_ok && ev.ext[1] != 0 && ev.ext[2] != 0 && t.mem) {
                 uint64_t cur = 0;
-                ext_ok = t.mem->read((uint32_t)ev.ext[1], &cur, 8) &&
-                         (cur & ev.ext[2]) == (ev.ext[3] & ev.ext[2]);
+                if (t.mem->read((uint32_t)ev.ext[1], &cur, 8))
+                    ext_ok = (cur & ev.ext[2]) == (ev.ext[3] & ev.ext[2]) ||
+                             // Stale-delete re-arm: state moved since ext3 was
+                             // captured, but work is still enqueued with no
+                             // owner (any role) -- dropping loses the request.
+                             ((cur & 1ull) && ((uint32_t)cur & ~3u) == 0);
             }
             if (t.exe.find("/fud") != std::string::npos) {
                 static std::atomic<int> fudgate_log{0};
