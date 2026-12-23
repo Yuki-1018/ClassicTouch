@@ -569,15 +569,14 @@ int main(int argc, char** argv) {
             for (const char* part : {"/System", "/Library", "/Caches", "/com.apple.dyld"}) { d += part; mkdir(d.c_str(), 0755); }
             int fd = open(sw.c_str(), O_CREAT | O_WRONLY, 0644);
             if (fd >= 0) close(fd);
+            else fprintf(stderr, "ios-user: cannot create %s: %s (GL override not loaded)\n", sw.c_str(), strerror(errno));
             // dyld reads force_dyld2 from this file, not kern.bootargs sysctl
             // (device #510/#515: sysctl-only, shim never loaded).
             if (profile::ios11plus()) {
                 std::string ba = overlay + "/System/Library/Caches/com.apple.dyld/dyld-bootargs";
                 int bf = open(ba.c_str(), O_CREAT | O_WRONLY | O_TRUNC, 0644);
-                if (bf >= 0) { (void)!write(bf, "force_dyld2=1
-", 14); close(bf); }
+                if (bf >= 0) { (void)!write(bf, "force_dyld2=1\n", 14); close(bf); }
             }
-            else fprintf(stderr, "ios-user: cannot create %s: %s (GL override not loaded)\n", sw.c_str(), strerror(errno));
         }
         else unlink(sw.c_str());
     }
