@@ -2019,8 +2019,8 @@ try:
   _k=(_m.group(1),_m.group(2).split("/")[-1],_m.group(3).split("/")[-1],_m.group(4)) if _m else ("other",_l[:60],"")
   _dc[_k]=_dc.get(_k,0)+1
  _mig=sum(1 for _l in lines if "migrationpluginwrapper" in _l)
- _gldy=[_l for _l in _dy if any(_x in _l for _x in ("backboardd","SpringBoard","Setup.app"))]
- fields.append(("dyldctx","mig=%d total=%d GL=%s"%(_mig,len(_dy)," | ".join(_l[:220] for _l in _gldy[:14])[:2600])))
+ _gldy=[_l.replace("/Users/runner/work/ClassicTouch/ClassicTouch/build/diagnose/","/").replace("/Users/runner/work/ClassicTouch/ClassicTouch/build/diagnose-pkg/","/") for _l in _dy if any(_x in _l for _x in ("backboardd","SpringBoard","Setup.app"))]
+ fields.append(("dyldctx","mig=%d total=%d GL=%s"%(_mig,len(_dy)," | ".join(_l[:260] for _l in _gldy[:14])[:2900])))
 except Exception:
  fields.append(("uimsg","err"))
 try:
