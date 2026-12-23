@@ -240,11 +240,7 @@ bool enter_kevents(Kernel& k, Task& t, cpu::Cpu& c, const Thread& th, uint32_t e
             if (!dq_ok && ev.ext[1] != 0 && ev.ext[2] != 0 && t.mem) {
                 uint64_t cur = 0;
                 if (t.mem->read((uint32_t)ev.ext[1], &cur, 8))
-                    ext_ok = (cur & ev.ext[2]) == (ev.ext[3] & ev.ext[2]) ||
-                             // Stale-delete re-arm: state moved since ext3 was
-                             // captured, but work is still enqueued with no
-                             // owner (any role) -- dropping loses the request.
-                             ((cur & 1ull) && ((uint32_t)cur & ~3u) == 0);
+                    ext_ok = (cur & ev.ext[2]) == (ev.ext[3] & ev.ext[2]);
             }
             if (t.exe.find("/fud") != std::string::npos) {
                 static std::atomic<int> fudgate_log{0};
@@ -308,12 +304,22 @@ bool enter_kevents(Kernel& k, Task& t, cpu::Cpu& c, const Thread& th, uint32_t e
         if (e.qos) qos = e.qos;
     }
     uint32_t flags = kFlagKevent | kFlagNewSpi | (reuse ? kFlagReuse : 0);
+    // iOS 11 libpthread expects qos_class_t (0x05..0x21), not iOS 12 thread_qos_t+kFlagQos12.
+    auto qos_class = [](uint32_t pp) -> uint32_t {
+        uint32_t c = (pp >> 8) & 0xff;
+        if (c & 0x20) return 0x21; if (c & 0x10) return 0x19; if (c & 0x08) return 0x15;
+        if (c & 0x04) return 0x11; if (c & 0x02) return 0x09; if (c & 0x01) return 0x05;
+        return 0x15;
+    };
+    const uint32_t qflags = profile::ios12plus()
+        ? (kFlagQos12 | thread_qos_from_pp(qos) | kFlagOvercommit12)
+        : qos_class(qos);
     if (wlh_id) {
-        flags |= kFlagWorkloop | kFlagQos12 | thread_qos_from_pp(qos) | kFlagOvercommit12;
+        flags |= kFlagWorkloop | qflags;
     } else if (is_mgr) {
         flags |= kFlagEventMgr;
     } else {
-        flags |= kFlagQos12 | thread_qos_from_pp(qos) | kFlagOvercommit12;
+        flags |= qflags;
     }
 
     uint32_t run_sp = (kev_va - 80) & ~15u;

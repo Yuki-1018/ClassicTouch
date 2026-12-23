@@ -989,7 +989,8 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                 if (c.ext1 != 0 && k.mem().read((uint32_t)c.ext1, &cur_state, 8))
                     stale = c.ext2 != 0 && (cur_state & c.ext2) != (c.ext3 & c.ext2);
                 if (stale) {
-                    if ((c.flags & EV_DELETE) && (cur_state & 1ull) &&
+                    if ((c.flags & EV_DELETE) &&
+                        (cur_state & 0x0000006000000001ull) == 0x0000002000000001ull &&
                         ((uint32_t)cur_state & ~3u) == 0) {
                         // Leaving workloop saw stale state AND work is still enqueued (DQ_ENQUEUED, any role) with no lock owner: re-arm.
                         auto kit = g_kqs.find(kqfd);
@@ -1308,7 +1309,8 @@ void wq_kq_loop(Kernel* k, Task* t, int wq_kqfd, int w) {
                         // spun because it also fires when idle/owned.
                         bool dq_ok = kn.ident >= 0x100400000ull && kn.ident < 0x180000000ull &&
                             t->mem && t->mem->read((uint32_t)(kn.ident + 0x38), &dqs, 8) &&
-                            (dqs & 1ull) && ((uint32_t)dqs & ~3u) == 0;
+                            (dqs & 0x0000006000000001ull) == 0x0000002000000001ull &&
+                            ((uint32_t)dqs & ~3u) == 0;
                         if (!dq_ok) {
                             if (t->exe.find("/fud") != std::string::npos) {
                                 static std::atomic<int> fudrescue_log{0};

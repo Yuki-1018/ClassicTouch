@@ -348,7 +348,7 @@ static UIImage *SettingsBadgeIcon(NSString *symbolName, UIColor *bgColor) {
             cell.selectionStyle = UITableViewCellSelectionStyleNone;
         } else if (indexPath.row == AboutRowCore) {
             cell.textLabel.text = SettingsL(@"settings_emulator_core");
-            cell.detailTextLabel.text = @"QEMU Core";
+            cell.detailTextLabel.text = @"QEMU / Purplish+Dynarmic (5s)";
             cell.imageView.image = SettingsBadgeIcon(@"gearshape.2.fill", [UIColor systemGrayColor]);
             cell.accessoryType = UITableViewCellAccessoryNone;
             cell.selectionStyle = UITableViewCellSelectionStyleNone;

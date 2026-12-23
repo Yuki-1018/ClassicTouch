@@ -13,6 +13,18 @@ This program is distributed in the hope that it will be useful, but WITHOUT ANY 
 
 ClassicTouch is built upon, incorporates code from, and references the following open-source projects:
 
+### Purplish
+- **Repository**: [https://github.com/olliemunday/Purplish](https://github.com/olliemunday/Purplish)
+- **Authors**: Ollie Munday and contributors
+- **License**: GNU General Public License Version 3 (GPL-3.0)
+- **Description**: The iPhone 5s engine (engines/ios5s, libios5s.dylib) is derived from Purplish usermode Darwin/XNU emulation and remains subject to GPL-3.0. It is not QEMU.
+
+### Dynarmic
+- **Repository**: [https://github.com/azahar-emu/dynarmic](https://github.com/azahar-emu/dynarmic)
+- **Authors**: MerryMage and contributors (Azahar fork)
+- **License**: BSD Zero Clause License (0BSD)
+- **Description**: ARM A32/A64 dynamic recompiler used by the iPhone 5s (Purplish-derived) engine.
+
 ### LightTouch
 - **Repository**: [https://github.com/blake-lucas/LightTouch](https://github.com/blake-lucas/LightTouch)
 - **Authors**: Blake Lucas and contributors
@@ -29,7 +41,7 @@ ClassicTouch is built upon, incorporates code from, and references the following
 - **Authors**: Fabrice Bellard, QEMU team, devos50, Blake Lucas, Sam Henri Gold
 - **License**: GNU General Public License Version 2 (GPL-2.0) / GNU Lesser General Public License Version 2.1 (LGPL-2.1)
 - **Copyright**: Copyright (c) 2003-2026 Fabrice Bellard and the QEMU Project developers
-- **Description**: Apple SoC hardware emulation (S5L8900, S5L8720, S5L8920, S5L8930, S5L8950), dynamic binary translation (TCG), and Darwin service bridges.
+- **Description**: Apple SoC hardware emulation (S5L8900, S5L8720, S5L8920, S5L8930, S5L8950), dynamic binary translation (TCG), and Darwin service bridges. QEMU is used for the older-device engines only; the iPhone 5s engine is Purplish-derived usermode emulation with Dynarmic, not QEMU.
 
 ### LightTouchMac
 - **Repository**: [https://github.com/samhenrigold/LightTouchMac](https://github.com/samhenrigold/LightTouchMac)

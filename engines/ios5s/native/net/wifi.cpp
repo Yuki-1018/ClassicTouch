@@ -207,6 +207,9 @@ kern::Ret ioctl80211(kern::Kernel& k, const char* ifname, bool get, uint32_t a) 
     uint32_t len = k.mem().r32(a + 24);
     uint32_t data = lp64 ? (uint32_t)kern::abi64::win(k.mem().r64(a + 32)) : k.mem().r32(a + 28);
     if (strncmp(ifname, "en0", 16) != 0) return kern::Ret::fail(ENXIO);
+    { static std::atomic<int> wlog{0};
+      if ((type == 10 || type == 11 || type == 20 || type == 22 || type == 201 || type == 103 || type == 1 || type == 13) && wlog.fetch_add(1) < 60)
+          fprintf(stderr, "[wifi] %d %s %s (%d) len %u\n", k.task().pid, get ? "GET" : "SET", type_name(type), type, len); }
     const std::string& ssid = config().ssid;
     if (!get) {   // SET: power, scan, associate, ... all accepted
         if (config().trace) fprintf(stderr, "[wifi] %d SET %s (%d) val %d len %u\n", k.task().pid, type_name(type), type, val, len);

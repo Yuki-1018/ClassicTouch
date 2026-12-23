@@ -496,9 +496,10 @@ struct CoreSurfaceClient : UserClient {
         // returns NULL before reaching us (mediaserverd HDR CVPixelBufferCreate crash).
         if (profile::ios11plus()) {
             if (sel == 13 && stInSize == 0) {
-                if (!stOut || outCap < 24) return kIOReturnBadArgument;
+                if (!stOut || outCap < 20) return kIOReturnBadArgument;
                 uint32_t lim[6] = {31, 31, 0x7fffffff, 0x7fffffff, 0x7fffffff, 0x00010000};
-                memcpy(stOut, lim, 24); *stOutSize = 24;
+                size_t nw = outCap < 24 ? outCap : 24;
+                memcpy(stOut, lim, nw); *stOutSize = nw;
                 return kIOReturnSuccess;
             }
             // Remap iOS12 selectors onto the existing implementations below:

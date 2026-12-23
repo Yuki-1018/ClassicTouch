@@ -399,10 +399,11 @@ bool Kernel::load_image64(mem::GuestMem& m, const std::string& guest, const std:
                     // Walk cachedDylibsImageArray (hdr+248 addr, +256 size):
                     // img = arr + 4 + r32(arr + 12 + i*4); path at img+0x18.
                     // Set overridableDylib (img+0x0d bit1) for OpenGLES only.
-                    uint64_t arr_va = cache_template64->r64(b + 248);
-                    uint64_t arr_sz = cache_template64->r64(b + 256);
-                    fprintf(stderr, "[dyld] dylibsImageArray addr=0x%llx size=0x%llx
-",
+                    const uint32_t fmtver = fmt & 0xff;
+                    const uint32_t arr_off = fmtver == 8 ? 0x98 : 248;
+                    uint64_t arr_va = cache_template64->r64(b + arr_off);
+                    uint64_t arr_sz = fmtver == 8 ? 0x1000000ull : cache_template64->r64(b + 256);
+                    fprintf(stderr, "[dyld] dylibsImageArray addr=0x%llx size=0x%llx\n",
                             (unsigned long long)arr_va, (unsigned long long)arr_sz);
                     bool patched = false;
                     if (arr_va >= 0x180000000ull && arr_sz && arr_sz < 0x10000000ull) {
@@ -412,20 +413,20 @@ bool Kernel::load_image64(mem::GuestMem& m, const std::string& guest, const std:
                             uint32_t img = arr + 4 + cache_template64->r32(arr + 12 + i * 4);
                             uint8_t hdr[0x18] = {};
                             if (!cache_template64->read(img, hdr, sizeof hdr)) continue;
-                            if (hdr[0] != 0x03 || hdr[4] != 0x07 || hdr[0x10] != 0x08) continue;
+                            if (fmtver != 8 && (hdr[0] != 0x03 || hdr[4] != 0x07 || hdr[0x10] != 0x08)) continue;
                             if (cache_template64->read_cstr(img + 0x18, 96) !=
                                 "/System/Library/Frameworks/OpenGLES.framework/OpenGLES") continue;
-                            uint8_t fl = hdr[0x0d], nf = (uint8_t)(fl | 0x02);
+                            const uint32_t foff = fmtver == 8 ? 1 : 0x0d;
+                            const uint8_t fbit = fmtver == 8 ? 0x10 : 0x02;
+                            uint8_t fl = hdr[foff], nf = (uint8_t)(fl | fbit);
                             cache_template64->host_loading = true;
-                            bool ok = cache_template64->write(img + 0x0d, &nf, 1);
+                            bool ok = cache_template64->write(img + foff, &nf, 1);
                             cache_template64->host_loading = false;
-                            fprintf(stderr, "[dyld] OpenGLES closure::Image@0x%x overridableDylib 0x%02x->0x%02x ok=%d
-",
+                            fprintf(stderr, "[dyld] OpenGLES closure::Image@0x%x overridableDylib 0x%02x->0x%02x ok=%d\n",
                                     img, fl, nf, (int)ok);
                             patched = ok;
                         }
-                        if (!patched) fprintf(stderr, "[dyld] OpenGLES closure::Image not found cnt=%u
-", cnt);
+                        if (!patched) fprintf(stderr, "[dyld] OpenGLES closure::Image not found cnt=%u\n", cnt);
                     }
                 }
             }
