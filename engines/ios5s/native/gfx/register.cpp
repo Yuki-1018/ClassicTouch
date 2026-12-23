@@ -485,8 +485,8 @@ struct AccelESClient : UserClient {
                             const uint64_t ref[8]) override {
         memcpy(asyncRef, ref, sizeof asyncRef);
         static int alogged = 0;
-        if (alogged++ < 16) fprintf(stderr, "[accel-es] async type=%u sel=%u nin=%u sin=%zu soutcap=%zu ref=%llx,%llx,%llx,%llx\n",
-                type, sel, nin, sinSize, soutSize ? *soutSize : 0,
+        if (alogged++ < 16) fprintf(stderr, "[accel-es] async pid=%d exe=%s type=%u sel=%u nin=%u sin=%zu soutcap=%zu ref=%llx,%llx,%llx,%llx\n",
+                caller ? caller->pid : 0, caller ? caller->exe.c_str() : "?", type, sel, nin, sinSize, soutSize ? *soutSize : 0,
                 (unsigned long long)ref[0], (unsigned long long)ref[1],
                 (unsigned long long)ref[2], (unsigned long long)ref[3]);
         if (type == 2) {
@@ -496,7 +496,7 @@ struct AccelESClient : UserClient {
             // boot (#540).
             if (nout) *nout = 0;
             if (soutSize) *soutSize = 0;
-            return kIOReturnUnsupported;  // bisect: completion off
+            return kIOReturnSuccess;
         }
         return externalMethod(sel, in, nin, sin, sinSize, out, nout, sout, soutSize);
     }
