@@ -490,13 +490,13 @@ struct AccelESClient : UserClient {
                 (unsigned long long)ref[0], (unsigned long long)ref[1],
                 (unsigned long long)ref[2], (unsigned long long)ref[3]);
         if (type == 2) {
-            // sel12 with immediate completion broke boot (#540 first_frame=0);
-            // success without completion looped 18576x (#538). Unsupported
-            // lets the guest fall through to type0 context creation, as in
-            // the device log. Completion contract still unmeasured.
+            // Registration: success + async completion (registry sends
+            // msg53 type150, 124B body, args at +0x4c). Success without
+            // completion looped 18576x (#538); short completion broke
+            // boot (#540).
             if (nout) *nout = 0;
             if (soutSize) *soutSize = 0;
-            return kIOReturnUnsupported;
+            return kIOReturnSuccess;
         }
         return externalMethod(sel, in, nin, sin, sinSize, out, nout, sout, soutSize);
     }

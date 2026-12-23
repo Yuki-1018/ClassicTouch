@@ -876,29 +876,13 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                 auto key = std::make_tuple(&k.task(), k.task().pid, wlh_id, c.ident);
                 if (c.flags & EV_DELETE) {
                     std::lock_guard<std::mutex> slk(g_wl_sync_mu);
-                    // wlh_id in the key depends on the syscall path
-                    // (kevent_qos=0, kevent_id=id, submit=cur_wlh): a wake
-                    // routed differently than the wait must still land.
-                    // ident (dsc_waiter) is unique per task.
-                    bool woke_any = false;
-                    for (auto it = g_wl_sync.begin(); it != g_wl_sync.end();) {
-                        auto& [kt, kpid, kwlh, kident] = it->first;
-                        if (kt == &k.task() && kpid == k.task().pid && kident == c.ident) {
-                            it->second->woken = true;
-                            it->second->deleted = true;
-                            it->second->cv.notify_all();
-                            it = g_wl_sync.erase(it);
-                            woke_any = true;
-                        } else ++it;
-                    }
-                    if (!woke_any && (c.fflags & kNOTE_WL_END_OWNERSHIP)) {
-                        // Wake before any waiter registered: latch it, or
-                        // the later SYNC_WAIT blocks forever with dq_state
-                        // owner stuck on the old tid.
-                        auto& kn = g_wl_sync[key];
-                        if (!kn) kn = std::make_shared<WlSyncKnote>();
-                        kn->woken = true;
-                    } else if (!woke_any && !(c.fflags & kNOTE_WL_END_OWNERSHIP)) {
+                    auto it = g_wl_sync.find(key);
+                    if (it != g_wl_sync.end()) {
+                        it->second->woken = true;
+                        it->second->deleted = true;
+                        it->second->cv.notify_all();
+                        g_wl_sync.erase(it);
+                    } else if (!(c.fflags & kNOTE_WL_END_OWNERSHIP)) {
                         // Unregistered SYNC_WAKE delete: libdispatch creates a
                         // pre-woken knote on ENOENT. END_OWNERSHIP cleanup
                         // (fflags 0x28) must return 0 or libdispatch brks.
@@ -909,19 +893,10 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                     err = ESTALE;
                 } else {
                     std::lock_guard<std::mutex> slk(g_wl_sync_mu);
-                    bool woke_any = false;
-                    for (auto& [kk, kn] : g_wl_sync) {
-                        auto& [kt, kpid, kwlh, kident] = kk;
-                        if (kt == &k.task() && kpid == k.task().pid && kident == c.ident) {
-                            kn->woken = true; kn->cv.notify_all(); woke_any = true;
-                        }
-                    }
-                    if (!woke_any) {
-                        auto& kn = g_wl_sync[key];
-                        if (!kn) kn = std::make_shared<WlSyncKnote>();
-                        kn->woken = true;
-                        kn->cv.notify_all();
-                    }
+                    auto& kn = g_wl_sync[key];
+                    if (!kn) kn = std::make_shared<WlSyncKnote>();
+                    kn->woken = true;
+                    kn->cv.notify_all();
                 }
             } else if (!err && (c.fflags & kNOTE_WL_SYNC_WAIT)) {
                 auto key = std::make_tuple(&k.task(), k.task().pid, wlh_id, c.ident);
@@ -1014,12 +989,9 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                 if (c.ext1 != 0 && k.mem().read((uint32_t)c.ext1, &cur_state, 8))
                     stale = c.ext2 != 0 && (cur_state & c.ext2) != (c.ext3 & c.ext2);
                 if (stale) {
-                    if ((c.flags & EV_DELETE) && (c.fflags & kNOTE_WL_THREAD_REQUEST)) {
-                        // Keep the thread request whatever dq_state is now:
-                        // ESTALE is invisible on the workloop-return path
-                        // (max=0), so guest will not re-register; dropping
-                        // it orphans the workloop. pending stays false;
-                        // level rescue delivers at INNER|ENQUEUED unowned.
+                    if ((c.flags & EV_DELETE) &&
+                        (cur_state & 0x0000006000000001ull) == 0x0000002000000001ull &&
+                        ((uint32_t)cur_state & ~3u) == 0) {
                         // Leaving workloop saw stale state AND work is still enqueued (DQ_ENQUEUED, any role) with no lock owner: re-arm.
                         auto kit = g_kqs.find(kqfd);
                         if (kit != g_kqs.end()) {
@@ -1032,11 +1004,10 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                             it->qos = c.qos;
                             it->ext1 = c.ext1; it->ext2 = c.ext2; it->ext3 = c.ext3;
                             it->enabled = true;
-                            it->pending = (cur_state & 0x0000006000000001ull) == 0x0000002000000001ull &&
-                                          ((uint32_t)cur_state & ~3u) == 0;
+                            it->pending = true;
                             it->pend_fflags = it->fflags;
                             it->data = c.data;
-                            wake_wl = it->pending;
+                            wake_wl = true;
                         }
                     }
                     // Stale EV_DELETE: dq_state moved (new work / ownership). XNU
@@ -1056,22 +1027,16 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                     } else {
                         if (it == v.end() && (c.flags & EV_ADD)) { v.push_back(SoftKnote{c.filter, c.ident}); it = v.end() - 1; }
                         if (it != v.end()) {
-                            // Bare EV_ENABLE/DISABLE/UPDATE_QOS keeps the
-                            // registered attributes (mach side already does);
-                            // overwriting zeroed THREAD_REQUEST/ext and the
-                            // level rescue could never fire again.
-                            if (c.flags & EV_ADD) {
-                                it->flags = (c.flags & (EV_ONESHOT | EV_CLEAR | EV_DISPATCH)) | EV_CLEAR;
-                                it->fflags = c.fflags;
-                                it->udata = c.udata;
-                                it->qos = c.qos;
-                                it->ext1 = c.ext1; it->ext2 = c.ext2; it->ext3 = c.ext3;
-                            }
+                            it->flags = (c.flags & (EV_ONESHOT | EV_CLEAR | EV_DISPATCH)) | EV_CLEAR;
+                            it->fflags = c.fflags;
+                            it->udata = c.udata;
+                            it->qos = c.qos;
+                            it->ext1 = c.ext1; it->ext2 = c.ext2; it->ext3 = c.ext3;
                             if (c.flags & EV_DISABLE) it->enabled = false;
                             if (c.flags & (EV_ENABLE | EV_ADD)) it->enabled = !(c.flags & EV_DISABLE);
-                            if (it->enabled && (it->fflags & kNOTE_WL_THREAD_REQUEST)) {
+                            if (it->enabled && (c.fflags & kNOTE_WL_THREAD_REQUEST)) {
                                 it->pending = true;
-                                it->pend_fflags = it->fflags;
+                                it->pend_fflags = c.fflags;
                                 it->data = c.data;
                                 wake_wl = true;
                             }
@@ -1835,43 +1800,18 @@ void kq_rearm_mach_id(Task& t, uint64_t wlh_id, uint32_t name, uint64_t udata) {
 // (iOS 11 fud/launchd stall). Re-enable the surviving knote only; the
 // level-triggered rescue re-delivers once INNER|ENQUEUED unowned holds.
 // Delivery conditions are unchanged, so iOS 12 brk avoidance is intact.
-void kq_rearm_workloop_id(Task& t, uint64_t wlh_id, const Task::WqKevEvent& ev) {
+void kq_rearm_workloop_id(Task& t, uint64_t ident, uint64_t udata) {
     std::lock_guard<std::mutex> g(g_mu);
-    int kqfd = t.wq_kq_hfd;
-    if (wlh_id) {
-        auto it = g_id_kqs.find({&t, wlh_id});
-        if (it != g_id_kqs.end()) kqfd = it->second;
+    for (auto& kv : g_kqs) {
+        if (kv.second.owner != &t) continue;
+        for (auto& kn : kv.second.soft) {
+            if (kn.filter != kEVFILT_WORKLOOP || kn.ident != ident || kn.udata != udata) continue;
+            if (kn.flags & EV_ONESHOT) continue;
+            kn.enabled = true;
+            kn.pending = false;
+            kn.fflags |= kNOTE_WL_THREAD_REQUEST;
+        }
     }
-    auto kit = g_kqs.find(kqfd);
-    if (kit == g_kqs.end()) return;
-    auto& v = kit->second.soft;
-    auto it = std::find_if(v.begin(), v.end(), [&](const SoftKnote& n) {
-        return n.filter == kEVFILT_WORKLOOP && n.ident == ev.ident;
-    });
-    bool recreated = false;
-    if (it == v.end()) {
-        // Pick erased it (ONESHOT) or a leaving servicer deleted it: the
-        // guest never saw this request, so restore it from the event.
-        v.push_back(SoftKnote{kEVFILT_WORKLOOP, ev.ident});
-        it = v.end() - 1;
-        recreated = true;
-    }
-    it->flags = EV_CLEAR;  // level-triggered; ONESHOT would erase on pick
-    it->fflags = ev.fflags | kNOTE_WL_THREAD_REQUEST;
-    it->udata = ev.udata;
-    it->qos = ev.qos;
-    it->ext1 = ev.ext[1]; it->ext2 = ev.ext[2]; it->ext3 = ev.ext[3];
-    it->enabled = true;
-    // pending=false: level rescue re-delivers at INNER|ENQUEUED unowned.
-    // Do not clear a pending a fresh registration set meanwhile.
-    if (recreated) it->pending = false;
-    static std::atomic<int> rearm_log{0};
-    if (rearm_log.fetch_add(1) < 40)
-        fprintf(stderr, "[wlrearm] pid%d %s wlh=0x%llx id=0x%llx recreated=%d ffl=0x%x ext1=0x%llx\n",
-                t.pid, t.exe.c_str(), (unsigned long long)wlh_id,
-                (unsigned long long)ev.ident, (int)recreated, it->fflags,
-                (unsigned long long)it->ext1);
-    wake_one(kqfd);
 }
 
 void kq_log_dispatch_disabled(Task& t, uint64_t wlh_id) {

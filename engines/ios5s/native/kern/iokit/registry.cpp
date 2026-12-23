@@ -2082,6 +2082,27 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
                         sender.pid, conn->service->name.c_str(), conn->type, selector, nsin, bin.size(), bout_size,
                         (unsigned long long)async_ref[0], (unsigned long long)async_ref[1], (uint32_t)kr);
         }
+        if (is_async && !kr && conn->async_wake && !conn->async_wake->dead) {
+            // IOUserClient::_sendAsyncResult64: msg53, body 124B =
+            // OSNotificationHeader64 {size=0x34, type=150, ref[8]} (72B)
+            // + result at +0x48 + 6 u64 args at +0x4c. Short body
+            // (#540) broke boot; pad to full 124B.
+            auto cm = std::make_unique<Message>();
+            cm->bits = 0;
+            cm->id = kOSNotificationMessageID;
+            conn->async_wake->srights++;
+            cm->dest = Right{conn->async_wake, PORT_SEND};
+            cm->data.assign(24 + 124, 0);
+            uint8_t* b = cm->data.data() + 24;
+            uint32_t sz = 0x34, tp = 150;
+            memcpy(b, &sz, 4); memcpy(b + 4, &tp, 4);
+            memcpy(b + 8, async_ref, 64);
+            // result (0) at b+0x48, args (0) at b+0x4c..b+0x7c
+            uint32_t total = (uint32_t)cm->data.size();
+            memcpy(&cm->data[4], &total, 4);
+            memcpy(&cm->data[20], &cm->id, 4);
+            k_.ipc.deliver(std::move(cm));
+        }
         conn->client->caller = nullptr;
         if (k_.trace || (kr && log_dedupe("cm:" + conn->service->name + std::to_string(selector)))) fprintf(stderr, "[fail] iokit [%d] connect_method(%s, sel %u, %u scalars in, %zu bytes in) -> 0x%x, %u scalars, %zu bytes\n",
                               sender.pid, conn->service->name.c_str(), selector, nsin, bin.size(), (uint32_t)kr, nsout, bout_size);
