@@ -73,6 +73,12 @@ struct UserClient {
     virtual void setNotificationPort(uint32_t type, uint32_t reference) { setNotificationPort(type); }
     // iokit_user_client_trap (Mach trap -100, IOConnectTrap0-6): index and its six arguments. Ipc::mu held.
     virtual int trap(uint32_t index, const uint32_t* args) { return kIOReturnUnsupported; }
+    // io_connect_add_client: another connection was associated with this one
+    // (IOConnectAddClient). Default mirrors IOUserClient: unsupported.
+    virtual int addClient(const std::string& other_service_class) { (void)other_service_class; return kIOReturnUnsupported; }
+    // io_connect_set_properties: parsed property keys (IOConnectSetCFProperties).
+    // Registry applies them to the service entry first; handler may veto.
+    virtual int setProperties(const std::vector<std::string>& keys) { (void)keys; return 0; }
     UserClientHost* host = nullptr;
     // The task making the current externalMethod call: `host` when it is the task that opened the connection;
     // another task's host when the connection's port was handed on (IOSurfaceCreateMachPort ->

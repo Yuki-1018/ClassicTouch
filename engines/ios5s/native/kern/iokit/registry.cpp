@@ -466,6 +466,7 @@ struct Conn : KObject {
     struct Foreign { mem::GuestMem* mem = nullptr; std::unique_ptr<UserClientHost> host; };
     std::map<int, Foreign> foreign;
     std::map<uint32_t, uint32_t> mapped32;   // io_connect_map_memory (old32) views: guest address -> size
+    std::vector<std::weak_ptr<ipc::KObject>> added_clients;  // io_connect_add_client associations
     std::unique_ptr<UserClient> client;  // declared after host: destroyed first, host still valid
     ~Conn() { if (client) for (auto& [pid, f] : foreign) client->hostGone(f.host.get()); }
     const char* kind() const override { return "io_connect"; }
@@ -1904,6 +1905,40 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         c->client->host = &c->host;
         fprintf(stderr, "[iokit] service_open_extended pid%d %s (%s, type %u) -> %s handler\n", sender.pid, sender.exe.c_str(), target->name.c_str(), type, f ? "registered" : "stub");
         Reply r(m); r.port(send(k_.ipc.new_port("io_connect", c))); r.ndr(); r.u32(0);
+        rep = r.build();
+        break;
+    }
+    case 2820: {  // io_connect_add_client(client connect port) -> result
+        Desc* d = q.desc(0);
+        Conn* other = nullptr;
+        if (d && d->right.port && d->right.port->kobj &&
+            std::strcmp(d->right.port->kobj->kind(), "io_connect") == 0)
+            other = static_cast<Conn*>(d->right.port->kobj.get());
+        if (!conn || !other) { simple(kIOReturnBadArgument); break; }
+        int rc = conn->client ? conn->client->addClient(other->service->classes.empty() ? "" : other->service->classes[0])
+                              : kIOReturnUnsupported;
+        if (rc == 0) conn->added_clients.push_back(d->right.port->kobj);
+        static int logged2820 = 0;
+        if (logged2820++ < 16)
+            fprintf(stderr, "[iokit] add_client pid%d %s <- %s rc=0x%x\n", sender.pid,
+                    conn->service->name.c_str(), other->service->name.c_str(), (uint32_t)rc);
+        simple(rc);
+        break;
+    }
+    case 2821: {  // io_connect_set_properties(properties OOL xml) -> result
+        if (!conn) { simple(kIOReturnBadArgument); break; }
+        Desc* d = q.desc(0);
+        std::string text = d ? std::string(d->ool.begin(), d->ool.end()) : "";
+        ValueRef v = parse_xml(text.c_str());
+        if (!v || v->kind != Value::Dict) { simple(kIOReturnBadArgument); break; }
+        std::vector<std::string> keys;
+        for (auto& [k, x] : v->dict) { keys.push_back(k); conn->service->set(k, x); }
+        int rc = conn->client ? conn->client->setProperties(keys) : 0;
+        static int logged2821 = 0;
+        if (logged2821++ < 16)
+            fprintf(stderr, "[iokit] connect_set_properties pid%d %s keys=%zu rc=0x%x\n", sender.pid,
+                    conn->service->name.c_str(), keys.size(), (uint32_t)rc);
+        Reply r(m); r.ndr(); r.u32((uint32_t)rc); r.u32((uint32_t)rc);
         rep = r.build();
         break;
     }

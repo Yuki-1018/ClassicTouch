@@ -469,6 +469,9 @@ struct AccelClient : UserClient {
 struct AccelESClient : UserClient {
     uint32_t type = 0;
     explicit AccelESClient(uint32_t t) : type(t) {}
+    // IOAccelDevice/Shared associate IOSurface/accel clients via
+    // IOConnectAddClient; association is recorded by the registry.
+    int addClient(const std::string&) override { return kIOReturnSuccess; }
     int externalMethod(uint32_t sel, const uint64_t* in, uint32_t nin, const void* sin, size_t sinSize, uint64_t* out,
                        uint32_t* nout, void* sout, size_t* soutSize) override {
         static int logged = 0;
