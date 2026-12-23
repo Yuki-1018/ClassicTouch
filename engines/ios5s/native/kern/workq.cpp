@@ -237,7 +237,11 @@ bool enter_kevents(Kernel& k, Task& t, cpu::Cpu& c, const Thread& th, uint32_t e
                          (dqs & 0x0000006000000001ull) == 0x0000002000000001ull &&
                          ((uint32_t)dqs & ~3u) == 0;
             bool ext_ok = false;
-            if (!dq_ok && ev.ext[1] != 0 && ev.ext[2] != 0 && t.mem) {
+            // dq_state with both role/enqueued bits (0x6000000001) is already
+            // owned/enqueued: delivering via ext made libdispatch brk
+            // (notifyd t=62.3 device #510, x25=0x6000000001). Never deliver.
+            bool dq_busy = (dqs & 0x0000006000000001ull) == 0x0000006000000001ull;
+            if (!dq_ok && !dq_busy && ev.ext[1] != 0 && ev.ext[2] != 0 && t.mem) {
                 uint64_t cur = 0;
                 if (t.mem->read((uint32_t)ev.ext[1], &cur, 8))
                     ext_ok = (cur & ev.ext[2]) == (ev.ext[3] & ev.ext[2]);

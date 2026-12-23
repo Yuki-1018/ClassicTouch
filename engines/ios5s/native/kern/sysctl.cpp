@@ -329,6 +329,10 @@ Node& build_tree() {
     rwint(kn, 64, "speculative_reads_disabled", 0);
     lstr(kn, 65, "osversion", [] { return os_str("osversion"); });
     lint(kn, 66, "safeboot", [] { return (int64_t)0; });
+    rwint(kn, 0x10b, "progressmeter", 0);        // xnu kern.progressmeter (fsck/launchd bar)
+    rwint(kn, 0x10c, "progressmeterenable", 1);
+    lint(kn, 0x10d, "darkboot", [] { return (int64_t)0; });
+    lint(kn, 0x10e, "memorystatus_vm_pressure_level", [] { return (int64_t)1; });
     {
         Node& tty = nd(kn, 69, "tty");
         lint(tty, 1, "ptmx_max", [] { return (int64_t)127; });
@@ -343,6 +347,8 @@ Node& build_tree() {
             if (hact &&
                 (exe == "/usr/libexec/mobileactivationd" ||
                  exe == "/usr/libexec/lockdownd" ||
+                 exe == "/usr/libexec/budd" ||
+                 exe.find("Setup.app") != std::string::npos ||
                  exe == "/System/Library/PrivateFrameworks/MobileActivation.framework/Support/mobactivationd"))
                 s = "enable-hactivation-ma=1";
             // force_dyld2 only for GL clients (backboardd/SpringBoard/apps):
@@ -422,7 +428,9 @@ Node& build_tree() {
                 // iTunes activation stall: only these two see the internal/
                 // development variant bits (0x55 = slots 0,2,4,6 known-true).
                 if (c.k.task().exe == "/usr/libexec/mobileactivationd" ||
-                    c.k.task().exe == "/usr/libexec/lockdownd") v |= 0x55ull;
+                    c.k.task().exe == "/usr/libexec/lockdownd" ||
+                    c.k.task().exe == "/usr/libexec/budd" ||
+                    c.k.task().exe.find("Setup.app") != std::string::npos) v |= 0x55ull;
                 pack(o, &v, 8);
                 return 0;
             };
@@ -465,6 +473,7 @@ Node& build_tree() {
     lint(vm, 0x105, "page_free_wanted", [] { return (int64_t)0; });
     lint(vm, 0x106, "page_reusable_count", [] { return (int64_t)0; });
     lint(vm, 0x107, "memory_pressure", [] { return (int64_t)0; });
+    lint(vm, 0x108, "freeze_enabled", [] { return (int64_t)0; });
 
     // ---- net (4) ----
     Node& net = nd(root, 4, "net");
@@ -772,6 +781,8 @@ Ret sysctl_dispatch_mib(Kernel& k, const int* mib, uint32_t namelen, const uint3
     if (hact && namelen == 2 && mib[0] == 6 && mib[1] == 2 && !newp &&
         (k.task().exe == "/usr/libexec/lockdownd" ||
          k.task().exe == "/usr/libexec/mobileactivationd" ||
+         k.task().exe == "/usr/libexec/budd" ||
+         k.task().exe.find("Setup.app") != std::string::npos ||
          k.task().exe == "/System/Library/PrivateFrameworks/MobileActivation.framework/Support/mobactivationd")) {
         const char* dm = profile::dev().dev_model;
         return emit(k, oldp, oldlenp, (const uint8_t*)dm, strlen(dm) + 1);
