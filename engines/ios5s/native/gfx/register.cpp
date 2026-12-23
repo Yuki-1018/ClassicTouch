@@ -458,16 +458,83 @@ struct AccelClient : UserClient {
 // it is absent (run #232 mscls IOAcceleratorES0:29). Diagnostic client: record every
 // selector the guest actually calls and return Unsupported (no fake success) so the real
 // contract can be implemented from evidence.
+// Contract from 16H88 IOAccelerator.framework disassembly (IOAccelDeviceCreate
+// 0x182f9b1ac, IOAccelSharedCreate 0x182f9bb54): connect type 1 = device,
+// 2 = shared. Device: sel7 struct-in 16B API property (result ignored),
+// sel2 struct-out 600B device info, sel0 struct-out 48B config, sel5
+// struct-out 24B. Shared: sel7 struct-out 8B global trace id, sel5 scalar
+// size -> struct-out 16B device shmem, sel6 scalar destroy, sel8 fence
+// memory. Submit/resource selectors stay Unsupported (logged) until their
+// contract is measured; no fake GPU completion.
 struct AccelESClient : UserClient {
+    uint32_t type = 0;
+    explicit AccelESClient(uint32_t t) : type(t) {}
     int externalMethod(uint32_t sel, const uint64_t* in, uint32_t nin, const void* sin, size_t sinSize, uint64_t* out,
                        uint32_t* nout, void* sout, size_t* soutSize) override {
         static int logged = 0;
-        if (logged++ < 40)
-            fprintf(stderr, "[accel-es] sel=%u nin=%u sin=%zu in0=%llx in1=%llx noutcap=%u soutcap=%zu\n", sel, nin,
-                    sinSize, nin > 0 ? (unsigned long long)in[0] : 0ull, nin > 1 ? (unsigned long long)in[1] : 0ull,
-                    nout ? *nout : 0, soutSize ? *soutSize : 0);
+        size_t soutCap = soutSize ? *soutSize : 0;
+        if (logged++ < 60)
+            fprintf(stderr, "[accel-es] pid=%d exe=%s type=%u sel=%u nin=%u sin=%zu in0=%llx soutcap=%zu\n",
+                    caller ? caller->pid : 0, caller ? caller->exe.c_str() : "?", type, sel, nin, sinSize,
+                    nin > 0 ? (unsigned long long)in[0] : 0ull, soutCap);
         if (nout) *nout = 0;
         if (soutSize) *soutSize = 0;
+        auto putStruct = [&](size_t n) {
+            if (!sout || soutCap < n) return false;
+            memset(sout, 0, n);
+            *soutSize = n;
+            return true;
+        };
+        if (type == 1) {  // IOAccelDevice
+            if (sel == 7 && sinSize == 16) return kIOReturnSuccess;  // API property
+            if (sel == 2) {  // device info, 600B
+                if (!putStruct(600)) return kIOReturnUnsupported;
+                uint8_t* b = (uint8_t*)sout;
+                // +0x00 segment base: a real zeroed guest page (event counters
+                // are read through it by IOAccelDeviceTestEventFast).
+                uint32_t base = host && host->map_anywhere ? host->map_anywhere(16384) : 0;
+                uint64_t va = base ? (uint64_t)base + (host->is64 ? 0x100000000ull : 0) : 0;
+                memcpy(b, &va, 8);
+                uint32_t count = 1;  // +0x14 segment count, offsets at +0x58
+                memcpy(b + 0x14, &count, 4);
+                // +0x18 test-event symbol, dlsym(RTLD_SELF) by the framework
+                const char* name = "IOAccelDeviceTestEventFast";
+                memcpy(b + 0x18, name, strlen(name) + 1);
+                return kIOReturnSuccess;
+            }
+            if (sel == 0) return putStruct(48) ? kIOReturnSuccess : kIOReturnUnsupported;   // config
+            if (sel == 5) return putStruct(24) ? kIOReturnSuccess : kIOReturnUnsupported;   // versioned info
+        }
+        if (type == 2) {  // IOAccelShared
+            static std::atomic<uint64_t> traceId{1};
+            static std::atomic<uint32_t> shmemId{1};
+            if (sel == 7) {  // global trace id
+                if (!putStruct(8)) return kIOReturnUnsupported;
+                uint64_t id = traceId.fetch_add(1);
+                memcpy(sout, &id, 8);
+                return kIOReturnSuccess;
+            }
+            if (sel == 5 && nin >= 1) {  // create device shmem: addr + id
+                if (!putStruct(16) || !host || !host->map_anywhere) return kIOReturnUnsupported;
+                uint32_t size = (uint32_t)std::min<uint64_t>(in[0], 64ull << 20);
+                uint32_t addr = host->map_anywhere(size ? size : 16384);
+                if (!addr) return kIOReturnUnsupported;
+                uint64_t va = (uint64_t)addr + (host->is64 ? 0x100000000ull : 0);
+                uint32_t id = shmemId.fetch_add(1);
+                memcpy(sout, &va, 8);
+                memcpy((uint8_t*)sout + 8, &id, 4);
+                return kIOReturnSuccess;
+            }
+            if (sel == 6) return kIOReturnSuccess;  // destroy device shmem (pages leak, bounded by caller)
+            if (sel == 8) {  // allocate fence memory
+                if (!putStruct(8) || !host || !host->map_anywhere) return kIOReturnUnsupported;
+                uint32_t addr = host->map_anywhere(16384);
+                if (!addr) return kIOReturnUnsupported;
+                uint64_t va = (uint64_t)addr + (host->is64 ? 0x100000000ull : 0);
+                memcpy(sout, &va, 8);
+                return kIOReturnSuccess;
+            }
+        }
         return kIOReturnUnsupported;
     }
 };
@@ -480,9 +547,9 @@ void registerUserClients(std::shared_ptr<Gfx> g) {
     kern::iokit::register_service("AppleM2ScalerCSCDriver", {"AppleM2ScalerCSCDriver"}, "<dict></dict>");
     register_user_client("AppleM2ScalerCSCDriver", [g](const std::string&, uint32_t) { return std::make_unique<AccelClient>(g); });
     kern::iokit::register_service("IOAcceleratorES", {"IOAcceleratorES"}, "<dict><key>IOGLESBundleName</key><string>AGXGLDriver</string><key>IOGLESMetalBundleName</key><string>AGXMetalA7</string></dict>", {"mediaserverd"});
-    register_user_client("IOAcceleratorES", [](const std::string&, uint32_t) { return std::make_unique<AccelESClient>(); });
+    register_user_client("IOAcceleratorES", [](const std::string&, uint32_t t) { return std::make_unique<AccelESClient>(t); });
     kern::iokit::register_service("IOAcceleratorESLegacy", {"IOAcceleratorESLegacy"}, "<dict><key>IOGLESBundleName</key><string>AGXGLDriver</string><key>IOGLESMetalBundleName</key><string>AGXMetalA7</string></dict>", {"mediaserverd"});
-    register_user_client("IOAcceleratorESLegacy", [](const std::string&, uint32_t) { return std::make_unique<AccelESClient>(); });
+    register_user_client("IOAcceleratorESLegacy", [](const std::string&, uint32_t t) { return std::make_unique<AccelESClient>(t); });
     // AGXAccelerator is intentionally NOT published. IOAcceleratorES is published
     // above but hidden from backboardd: run #234-236 eswho=backboarddmatch:1 and
     // first_frame vanished (QuartzCore takes the ES path our GLES svc compositor

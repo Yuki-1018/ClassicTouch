@@ -1588,6 +1588,8 @@ static void bindTaskMemory(UserClientHost& h, Task& t) {
     mem::GuestMem* gm = t.mem;
     Task* st = &t;
     h.is64 = gm->is64;
+    h.pid = t.pid;
+    h.exe = t.exe;
     h.read = [gm](uint32_t a, void* d, size_t n) { return gm->read(a, d, n); };
     h.write = [gm](uint32_t a, const void* s, size_t n) { return gm->write(a, s, n); };
     h.map_anywhere = [gm, st](uint32_t size) {

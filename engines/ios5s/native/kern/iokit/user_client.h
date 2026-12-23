@@ -43,6 +43,8 @@ struct UserClientHost {
     std::function<void(uint32_t port_type, int32_t msgh_id, const void* body, size_t n)> send_async;
     // The opening task is 64-bit (kern/abi64.h): guest addresses handed back in structs are va = offset + 4 GB.
     bool is64 = false;
+    int pid = 0;  // opening/calling task, for diagnostics
+    std::string exe;
     // Set one registry property of the opened service (value as IOCFSerialize XML). Takes
     // Ipc::mu, so never call it from inside a handler call (externalMethod etc. hold it).
     std::function<void(const std::string& key, const std::string& value_xml)> set_property;
