@@ -2011,10 +2011,15 @@ try:
   _k=("t"+_m.group(2)+"s"+_m.group(3)) if _m else _l[:40]
   _gh[_k]=_gh.get(_k,0)+1
  _gn=sum(1 for _l in lines if "[gles]" in _l)
- fields.append(("glesctx","gles=%d n=%d hist=%s "%(_gn,len(_gl),_gh)+" | ".join(_gl[-6:])[:1200]))
- _dy=[_l.strip()[:300] for _l in lines if "[dyld]" in _l]
- _dgl=[_l for _l in _dy if "backboardd" in _l or "SpringBoard" in _l or "/Applications/" in _l]
- fields.append(("dyldctx","gl=%d "%len(_dgl)+" | ".join(_dy[:5]+_dgl[:10])[:2400] or "none"))
+ fields.append(("glesctx","gles=%d n=%d hist=%s "%(_gn,len(_gl),_gh)+" | ".join(_gl[-3:])[:600]))
+ _dy=[_l.strip() for _l in lines if "[dyld]" in _l]
+ _dc={}
+ for _l in _dy:
+  _m=re.search(r"\[dyld\] open \d+ (\S+) (\S+) -> .* = (-?\d+)",_l)
+  _k=(_m.group(1).split("/")[-1],_m.group(2).split("/")[-1],_m.group(3)) if _m else ("other",_l[:60],"")
+  _dc[_k]=_dc.get(_k,0)+1
+ _mig=sum(1 for _l in lines if "migrationpluginwrapper" in _l)
+ fields.append(("dyldctx","mig=%d counts=%s first=%s"%(_mig,_dc," | ".join(_dy[:3])[:500])))
 except Exception:
  fields.append(("uimsg","err"))
 try:
@@ -2237,7 +2242,7 @@ try:
  fields.append(("cpu64",(" | ".join(_c64[-3:]) or "none")+" || "+(" | ".join(_tch[-4:]) or "notouch")))
 except Exception:
  fields.append(("cpu64","err"))
-_pri=["cpu64","first_frame","csstore","csapps","sb_term","nonblack","pngbest","pngall","hidipc","glesctx","wifictx","dyldctx","touchctx","hidctx","lockctx","stall","clcd_sel","gfxctx","pngmini","surfctx","swap","sudump","mesactx","sbdump","faultctx","fudspawn","fudctx","fudwait","fudtraps","fudplist","dycache","sysctx","memctx","boothead","clcdwho","uimsg","topcpu","taskcpu","bbdump","xpcspin","procchk","xpcint","wlspin","pidmap","ntdump","ndring","msdump","runctx","runthr","asctx","wqstate","host_exit","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","caerr","pngmini","msctx","figfile","unimplctx","sbctx","daemons"]
+_pri=["cpu64","first_frame","csstore","csapps","sb_term","nonblack","pngbest","pngall","hidipc","dyldctx","glesctx","wifictx","touchctx","hidctx","lockctx","stall","clcd_sel","gfxctx","pngmini","surfctx","swap","sudump","mesactx","sbdump","faultctx","fudspawn","fudctx","fudwait","fudtraps","fudplist","dycache","sysctx","memctx","boothead","clcdwho","uimsg","topcpu","taskcpu","bbdump","xpcspin","procchk","xpcint","wlspin","pidmap","ntdump","ndring","msdump","runctx","runthr","asctx","wqstate","host_exit","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","caerr","pngmini","msctx","figfile","unimplctx","sbctx","daemons"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("topdup","fails","iokit123","unimpl","mg","svcopen_u","sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]
