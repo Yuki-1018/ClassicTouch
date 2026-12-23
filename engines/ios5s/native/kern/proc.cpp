@@ -252,24 +252,15 @@ static void apply_setuid_image(Kernel& k, Task& t, const std::string& guest) {
 static void dyld_env_inject(std::vector<std::string>& env, const std::string& exe) {
     static const bool on = [] { const char* e = getenv("PURPLISH_DYLD_NO_CLOSURES"); return e && atoi(e) != 0; }();
     if (!on) return;
-    // GL clients only: no DYLD_USE_CLOSURES (its presence forces closures ON,
-    // device verified) so force_dyld2=1 bootarg can select dyld2 and the
-    // overlay OpenGLES shim overrides the cache. Everyone else keeps =0:
-    // global removal stalled boot (run #468/#471 tasks=18).
-    // GL clients too: leaving DYLD_USE_CLOSURES unset kept backboardd/
-    // SpringBoard in closure mode and the overlay OpenGLES shim never
-    // loaded (device #510: overridable patch ok, no shim hello, SWContext).
-    // Uniform =0 with DEV_FIRM=1 is the dyld2 path; global *removal*
-    // stalled boot (#468/#471), uniform =0 did not.
-    // DYLD_USE_CLOSURES=0 for GL clients only (backboardd/SpringBoard/apps);
-    // everyone else: strip it so closures stay on the fast cache path.
-    const bool gl = exe == "/usr/libexec/backboardd" ||
-                    exe.find("SpringBoard") != std::string::npos ||
-                    exe.rfind("/Applications/", 0) == 0;
+    // Strip DYLD_USE_CLOSURES for everyone: its mere presence forces
+    // closures ON (device verified), which binds OpenGLES to the cache
+    // and the overlay shim never loads. GL clients get dyld2 via the
+    // dyld-bootargs file (bsd_file gates it to GL clients only, so
+    // non-GL daemons stay on the fast dyld3 closure path by default).
+    (void)exe;
     env.erase(std::remove_if(env.begin(), env.end(),
                              [](const std::string& v) { return v.rfind("DYLD_USE_CLOSURES=", 0) == 0; }),
               env.end());
-    if (gl) env.push_back("DYLD_USE_CLOSURES=0");
 }
 
 Ret exec_in_place(Kernel& k, const std::string& path, const std::vector<std::string>& argv, const std::vector<std::string>& envp,

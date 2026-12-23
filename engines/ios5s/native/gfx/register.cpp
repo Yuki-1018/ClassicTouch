@@ -484,9 +484,10 @@ struct AccelESClient : UserClient {
                             uint64_t* out, uint32_t* nout, void* sout, size_t* soutSize,
                             const uint64_t ref[8]) override {
         memcpy(asyncRef, ref, sizeof asyncRef);
-        fprintf(stderr, "[accel-es] async type=%u sel=%u nin=%u sin=%zu soutcap=%zu ref=%llx,%llx\n",
+        fprintf(stderr, "[accel-es] async type=%u sel=%u nin=%u sin=%zu soutcap=%zu ref=%llx,%llx,%llx,%llx\n",
                 type, sel, nin, sinSize, soutSize ? *soutSize : 0,
-                (unsigned long long)ref[0], (unsigned long long)ref[1]);
+                (unsigned long long)ref[0], (unsigned long long)ref[1],
+                (unsigned long long)ref[2], (unsigned long long)ref[3]);
         if (type == 2) {
             if (nout) *nout = 0;
             if (soutSize) *soutSize = 0;
@@ -522,12 +523,29 @@ struct AccelESClient : UserClient {
                 memcpy(b, &va, 8);
                 uint32_t count = 1;  // +0x14 segment count, offsets at +0x58
                 memcpy(b + 0x14, &count, 4);
+                // Non-zero device fields: zero stride/shared size made
+                // IOAccelDeviceCreate reject the info and retry forever.
+                uint64_t segSize = 16384; memcpy(b + 0x08, &segSize, 8);
+                uint32_t stride = 256; memcpy(b + 0x10, &stride, 4);
+                uint64_t segOff = 0; memcpy(b + 0x58, &segOff, 8);
+                memcpy(b + 0x60, &segSize, 8);
+                uint32_t sharedSize = 16384; memcpy(b + 0x68, &sharedSize, 4);
+                uint32_t version = 1; memcpy(b + 0x6c, &version, 4);
                 // +0x18 test-event symbol, dlsym(RTLD_SELF) by the framework
                 const char* name = "IOAccelDeviceTestEventFast";
                 memcpy(b + 0x18, name, strlen(name) + 1);
                 return kIOReturnSuccess;
             }
-            if (sel == 0) return putStruct(48) ? kIOReturnSuccess : kIOReturnUnsupported;   // config
+            if (sel == 0) {  // config, 48B: version/caps must be non-zero
+                if (!putStruct(48)) return kIOReturnUnsupported;
+                uint32_t* w = (uint32_t*)sout;
+                w[0] = 1;        // version
+                w[1] = 16384;    // shared memory size
+                w[2] = 256;      // stride
+                w[3] = 1;        // segment count
+                w[4] = 640; w[5] = 1136;  // display size (5s)
+                return kIOReturnSuccess;
+            }
             if (sel == 5) return putStruct(24) ? kIOReturnSuccess : kIOReturnUnsupported;   // versioned info
             if (sel == 9) return putStruct(56) ? kIOReturnSuccess : kIOReturnUnsupported;   // device info ext (backboardd, #522)
             if (sel == 13) return putStruct(176) ? kIOReturnSuccess : kIOReturnUnsupported;  // device info ext2 (#523)
