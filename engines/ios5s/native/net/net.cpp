@@ -628,7 +628,7 @@ bool ioctl_hook(kern::Kernel& k, kern::HostFile& f, uint32_t req, uint32_t arg, 
         return true;
     }
     if (req == 0xc0086924) {   // SIOCGIFCONF {int len; char* buf}: one 32-byte ifreq per IPv4 address
-        uint32_t cap = rd32(k, arg), buf = rd32(k, arg + 4), used = 0;
+        uint32_t cap = rd32(k, arg), buf = k.mem().is64 ? (uint32_t)kern::abi64::win(k.mem().r64(arg + 8)) : rd32(k, arg + 4), used = 0;  // LP64 ifconf buf at +8
         for (auto& i : interfaces()) {
             if (used + 32 > cap) break;
             uint8_t ent[32] = {};

@@ -302,7 +302,7 @@ kern::Ret ioctl80211(kern::Kernel& k, const char* ifname, bool get, uint32_t a) 
         // 0x84, pointer 0x88, 140-byte record); its Apple80211Parse80211dIE fails on a NULL buffer.
         const uint32_t ie_off = config().scan_ie_v1 ? 0x84 : 0x88;
         const uint32_t ptr_off = lp64 ? (ie_off + 8) & ~7u : ie_off + 4;
-        if (data && len >= ptr_off + (lp64 ? 8 : 4) && config().known_network) {
+        if (data && len >= ptr_off + (lp64 ? 8 : 4)) {  // IEs always: iOS 11/12 parser drops results without them
             // Fill the IEs (SSID, rates, DS channel): the parser drops a result whose IE parsers fail
             // on an empty buffer.
             uint16_t cap = (uint16_t)k.mem().r32(data + ie_off);

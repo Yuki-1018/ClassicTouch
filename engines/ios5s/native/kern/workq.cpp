@@ -313,7 +313,7 @@ bool enter_kevents(Kernel& k, Task& t, cpu::Cpu& c, const Thread& th, uint32_t e
     };
     const uint32_t qflags = profile::ios12plus()
         ? (kFlagQos12 | thread_qos_from_pp(qos) | kFlagOvercommit12)
-        : qos_class(qos);
+        : (qos_class(qos) | kFlagOvercommit12);  // overcommit bit is above low16 qos_class_t
     if (wlh_id) {
         flags |= kFlagWorkloop | qflags;
     } else if (is_mgr) {
