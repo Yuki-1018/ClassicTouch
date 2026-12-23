@@ -479,9 +479,9 @@ void registerUserClients(std::shared_ptr<Gfx> g) {
     register_user_client("IOCoreSurfaceRoot", [g](const std::string&, uint32_t type) { return makeCoreSurfaceClient(g, type); });
     kern::iokit::register_service("AppleM2ScalerCSCDriver", {"AppleM2ScalerCSCDriver"}, "<dict></dict>");
     register_user_client("AppleM2ScalerCSCDriver", [g](const std::string&, uint32_t) { return std::make_unique<AccelClient>(g); });
-    kern::iokit::register_service("IOAcceleratorES", {"IOAcceleratorES"}, "<dict></dict>", {"backboardd","mediaserverd"});
+    kern::iokit::register_service("IOAcceleratorES", {"IOAcceleratorES"}, "<dict></dict>", {"mediaserverd"});
     register_user_client("IOAcceleratorES", [](const std::string&, uint32_t) { return std::make_unique<AccelESClient>(); });
-    kern::iokit::register_service("IOAcceleratorESLegacy", {"IOAcceleratorESLegacy"}, "<dict></dict>", {"backboardd","mediaserverd"});
+    kern::iokit::register_service("IOAcceleratorESLegacy", {"IOAcceleratorESLegacy"}, "<dict></dict>", {"mediaserverd"});
     register_user_client("IOAcceleratorESLegacy", [](const std::string&, uint32_t) { return std::make_unique<AccelESClient>(); });
     // AGXAccelerator is intentionally NOT published. IOAcceleratorES is published
     // above but hidden from backboardd: run #234-236 eswho=backboarddmatch:1 and

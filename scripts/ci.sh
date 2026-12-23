@@ -2002,7 +2002,7 @@ try:
  fields.append(("hidipc","bb->SB=%d bb->Setup=%d SB->bb=%d Setup->bb=%d"%(_hc.get(("backboardd","SpringBoard"),0),_hc.get(("backboardd","Setup"),0),_hc.get(("SpringBoard","backboardd"),0),_hc.get(("Setup","backboardd"),0))))
  _tc=[_l.strip()[:160] for _l in lines if "[touch]" in _l][:8]+[_l.strip()[:160] for _l in lines if "id=40400" in _l][-6:]+[_l.strip()[:160] for _l in lines if "[vsync] client armed" in _l or "[vsync] notify port" in _l][-6:]
  fields.append(("touchctx"," | ".join(_tc)[:1600] or "none"))
- _gl=[_l.strip()[:160] for _l in lines if "[gles] shim hello" in _l or "[gles] first GL call" in _l or "SWContext" in _l]
+ _gl=[_l.strip()[:160] for _l in lines if "[gles]" in _l or "[accel-es]" in _l or "SWContext" in _l]
  _wf=[_l.strip()[:160] for _l in lines if "[wifi]" in _l][:20]
  fields.append(("wifictx"," | ".join(_wf) or "none"))
  fields.append(("glesctx","n=%d "%len(_gl)+" | ".join(_gl[:8])[:1200]))
