@@ -505,6 +505,7 @@ struct AccelESClient : UserClient {
             if (sel == 0) return putStruct(48) ? kIOReturnSuccess : kIOReturnUnsupported;   // config
             if (sel == 5) return putStruct(24) ? kIOReturnSuccess : kIOReturnUnsupported;   // versioned info
             if (sel == 9) return putStruct(56) ? kIOReturnSuccess : kIOReturnUnsupported;   // device info ext (backboardd, #522)
+            if (sel == 13) return putStruct(176) ? kIOReturnSuccess : kIOReturnUnsupported;  // device info ext2 (#523)
         }
         if (type == 2) {  // IOAccelShared
             static std::atomic<uint64_t> traceId{1};
