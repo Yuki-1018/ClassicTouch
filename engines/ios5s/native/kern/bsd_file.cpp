@@ -475,6 +475,15 @@ Ret sys_ftruncate(Kernel& k, const uint32_t* a) {
 Ret sys_close(Kernel& k, const uint32_t* a) {
     return k.task().fds.close((int)a[0]) ? Ret::ok(0) : Ret::fail(EBADF);
 }
+
+static void dyld_path_log(Kernel& k, const char* what, const std::string& g, const std::string& h, int r) {
+    if (g.find("OpenGLES") == std::string::npos && g.find("enable-dylibs") == std::string::npos &&
+        g.find("dyld-bootargs") == std::string::npos) return;
+    const std::string& ex = k.task().exe;
+    bool gl = ex == "/usr/libexec/backboardd" || ex.find("SpringBoard") != std::string::npos ||
+              ex.rfind("/Applications/", 0) == 0;
+    if (gl) fprintf(stderr, "[dyld] %s %d %s %s -> %s = %d\n", what, k.task().pid, ex.c_str(), g.c_str(), h.c_str(), r);
+}
 Ret sys_access(Kernel& k, const uint32_t* a) {
     std::string h = k.hpath(a[0]);
     int amode = (int)a[1] & ~W_OK;  // rootfs is read-only on the host; pretend writable
@@ -496,7 +505,8 @@ Ret sys_access(Kernel& k, const uint32_t* a) {
         amode &= ~X_OK;
         if (!amode) return Ret::ok(0);
     }
-    return access(h.c_str(), amode) < 0 ? Ret::fail(errno) : Ret::ok(0);
+    int r = access(h.c_str(), amode); dyld_path_log(k, "access", k.gpath(a[0]), h, r < 0 ? -errno : 0);
+    return r < 0 ? Ret::fail(errno) : Ret::ok(0);
 }
 // What the guest sees for a path it reached: one st_dev per fake mount, and the fake disk
 // nodes as block (disk0sN) / char (rdisk0sN) devices, major 14 as on the device.
@@ -517,9 +527,11 @@ Ret do_stat(Kernel& k, const uint32_t* a, bool is64, bool l) {
     std::string h = k.vfs.resolve(k.str(a[0]), k.task().cwd, !l, &g);
     struct stat s;
     if ((l ? lstat(h.c_str(), &s) : stat(h.c_str(), &s)) < 0) {
-        if (k.trace) fprintf(stderr, "[vfs] %d %sstat %s -> %s\n", k.task().pid, l ? "l" : "", g.c_str(), strerror(errno));
+        dyld_path_log(k, l ? "lstat" : "stat", g, h, -errno);
+    if (k.trace) fprintf(stderr, "[vfs] %d %sstat %s -> %s\n", k.task().pid, l ? "l" : "", g.c_str(), strerror(errno));
         return Ret::fail(errno);
     }
+    dyld_path_log(k, l ? "lstat" : "stat", g, h, 0);
     if (k.trace) fprintf(stderr, "[vfs] %d %sstat %s\n", k.task().pid, l ? "l" : "", g.c_str());
     if (h[0] == '/' && (h.rfind(k.vfs.root, 0) == 0 || (!k.vfs.overlay.empty() && h.rfind(k.vfs.overlay, 0) == 0))) guest_stat(k, g, s);
     GAttr ga;
