@@ -1975,15 +1975,18 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         if (!conn || !conn->client) { simple(kIOReturnBadArgument); break; }
         uint32_t off = q.args_off();
         auto rd = [&](uint32_t o) { return o + 4 <= m.data.size() ? m.u32(o) : 0; };
-        // 2866 (xnu iokit.defs): wake_port descriptor, io_async_ref64_t
-        // reference[8] (64B), then the 2865 body (selector, scalar_input,
-        // inband_input, ool in/out). Reply layout is identical to 2865.
+        // 2866 (xnu iokit.defs): wake_port descriptor, referenceCnt,
+        // io_async_ref64_t reference[referenceCnt], then the 2865 body.
+        // Measured #537: cnt=3, ref={0, callback, refcon}, selector=12.
+        // Reply layout is identical to 2865.
         const bool is_async = m.id == 2866;
         uint64_t async_ref[8] = {};
         if (is_async) {
-            if (off + 72 > m.data.size()) { simple(kIOReturnBadArgument); break; }
-            for (int i = 0; i < 8; i++) async_ref[i] = (uint64_t)rd(off + 8 * i) | ((uint64_t)rd(off + 8 * i + 4) << 32);
-            off += 64;
+            uint32_t ref_cnt = std::min<uint32_t>(rd(off), 8);
+            if (off + 4 + 8 * ref_cnt + 8 > m.data.size()) { simple(kIOReturnBadArgument); break; }
+            for (uint32_t i = 0; i < ref_cnt; i++)
+                async_ref[i] = (uint64_t)rd(off + 4 + 8 * i) | ((uint64_t)rd(off + 8 + 8 * i) << 32);
+            off += 4 + 8 * ref_cnt;
             if (Desc* d = q.desc(0); d && d->right.port) {
                 if (conn->async_wake) { Right old{conn->async_wake, PORT_SEND}; k_.ipc.release(old); }
                 conn->async_wake = d->right.port;
