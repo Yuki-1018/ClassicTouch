@@ -476,13 +476,13 @@ Ret sys_close(Kernel& k, const uint32_t* a) {
     return k.task().fds.close((int)a[0]) ? Ret::ok(0) : Ret::fail(EBADF);
 }
 
-static void dyld_path_log(Kernel& k, const char* what, const std::string& g, const std::string& h, int r) {
+static void dyld_path_log(Kernel& k, const char* what, const std::string& g, const std::string& h, int r, const struct stat* st = nullptr) {
     if (g.find("OpenGLES") == std::string::npos && g.find("enable-dylibs") == std::string::npos &&
         g.find("dyld-bootargs") == std::string::npos) return;
     const std::string& ex = k.task().exe;
     bool gl = ex == "/usr/libexec/backboardd" || ex.find("SpringBoard") != std::string::npos ||
               ex.rfind("/Applications/", 0) == 0;
-    if (gl) fprintf(stderr, "[dyld] %s %d %s %s -> %s = %d\n", what, k.task().pid, ex.c_str(), g.c_str(), h.c_str(), r);
+    if (gl) fprintf(stderr, "[dyld] %s %d %s %s -> %s = %d mode=%o size=%lld mtime=%lld\n", what, k.task().pid, ex.c_str(), g.c_str(), h.c_str(), r, st ? (unsigned)st->st_mode : 0u, st ? (long long)st->st_size : -1LL, st ? (long long)st->st_mtimespec.tv_sec : -1LL);
 }
 Ret sys_access(Kernel& k, const uint32_t* a) {
     std::string h = k.hpath(a[0]);
@@ -531,7 +531,7 @@ Ret do_stat(Kernel& k, const uint32_t* a, bool is64, bool l) {
     if (k.trace) fprintf(stderr, "[vfs] %d %sstat %s -> %s\n", k.task().pid, l ? "l" : "", g.c_str(), strerror(errno));
         return Ret::fail(errno);
     }
-    dyld_path_log(k, l ? "lstat" : "stat", g, h, 0);
+    dyld_path_log(k, l ? "lstat" : "stat", g, h, 0, &s);
     if (k.trace) fprintf(stderr, "[vfs] %d %sstat %s\n", k.task().pid, l ? "l" : "", g.c_str());
     if (h[0] == '/' && (h.rfind(k.vfs.root, 0) == 0 || (!k.vfs.overlay.empty() && h.rfind(k.vfs.overlay, 0) == 0))) guest_stat(k, g, s);
     GAttr ga;
