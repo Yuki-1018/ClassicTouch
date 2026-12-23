@@ -341,7 +341,9 @@ Node& build_tree() {
         Node& ba = kn.add(200, "bootargs", T_STR | F_RD | F_LOCKED, "A");   // ours (not an xnu number)
         ba.get = [](Ctx& c, Out& o) {
             static const bool hact = !getenv("IOSUSER_NO_HACTIVATE");
-            static const bool dyld2 = [] { const char* e = getenv("PURPLISH_DYLD_NO_CLOSURES"); return e && atoi(e) != 0; }();
+            static const bool dyld2 = [] { const char* e = getenv("PURPLISH_DYLD_NO_CLOSURES");
+                                           const char* n = getenv("PURPLISH_NO_FORCE_DYLD2");
+                                           return e && atoi(e) != 0 && !(n && atoi(n) != 0); }();
             const std::string& exe = c.k.task().exe;
             std::string s;
             if (hact &&

@@ -7,6 +7,7 @@
 #include "ipsw/ipsw.h"
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
@@ -261,7 +262,16 @@ extern "C" int ios5s_prepare_ipsw_ex(const char *ipsw_path_or_url,
         lookup_catalog_keys(ipsw_path_or_url, opts.keys);
     }
     if (progress_cb) {
-        opts.progress = [progress_cb, progress_ctx](const char *stage, uint64_t done, uint64_t total) -> bool {
+        opts.progress = [progress_cb, progress_ctx, last = std::chrono::steady_clock::time_point{},
+                         last_stage = std::string{}](const char *stage, uint64_t done, uint64_t total) mutable -> bool {
+            // Throttle UI progress to 100 ms (stage change / completion always
+            // pass) so per-file callbacks cannot flood the main queue.
+            auto now = std::chrono::steady_clock::now();
+            if (done < total && last_stage == stage &&
+                now - last < std::chrono::milliseconds(100))
+                return true;
+            last = now;
+            last_stage = stage;
             return progress_cb(stage, done, total, progress_ctx) != 0;
         };
     }
@@ -294,6 +304,16 @@ extern "C" int ios5s_run(const char *root_dir,
 
     const std::string prof = (profile_spec && *profile_spec) ? profile_spec : "";
     mkdir(overlay_dir, 0755);
+    // Pre-create mobileactivationd storage (Library/mad) so activation can
+    // write its records on first boot instead of failing on a missing dir.
+    {
+        std::string d = overlay_dir;
+        for (const char *part : {"private", "var", "mobile", "Library", "mad"}) {
+            d += "/";
+            d += part;
+            mkdir(d.c_str(), 0755);
+        }
+    }
 
     // Persistent JIT block cache FILE path inside overlay so subsequent boots skip re-translating dyld_shared_cache.
     {

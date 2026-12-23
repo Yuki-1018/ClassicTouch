@@ -74,6 +74,12 @@ struct UdifDev : BlockDev {
             while (lo + 1 < hi) { size_t m = (lo + hi) / 2; if (chunks[m].out <= off) lo = m; else hi = m; }
             const Chunk& c = chunks[lo];
             if (off < c.out || off >= c.out + c.len) return false;   // hole
+            size_t in0 = (size_t)(off - c.out), take0 = (size_t)std::min<uint64_t>(len, c.len - in0);
+            if (c.type == 0 || c.type == 2) {   // zero fill / ignore: return zeros without allocating or caching the chunk
+                memset(p, 0, take0);
+                p += take0; off += take0; len -= take0;
+                continue;
+            }
             auto* d = load(lo);
             if (!d) return false;
             size_t in = (size_t)(off - c.out), take = (size_t)std::min<uint64_t>(len, c.len - in);
