@@ -380,16 +380,6 @@ Ret sys_open(Kernel& k, const uint32_t* a) {
 #else
     int flags = linux_compat::darwin_to_linux_oflags((int)a[1]);
 #endif
-    // dyld-bootargs carries force_dyld2=1 for the overlay OpenGLES shim.
-    // It must only exist for GL clients: every other process that reads it
-    // drops to slow dyld2 full linking (migrationpluginwrapper x27, boot
-    // stall). Non-GL opens get ENOENT, as if the file were absent.
-    if (g.size() >= 13 && g.compare(g.size() - 13, 13, "dyld-bootargs") == 0) {
-        const std::string& exe = k.task().exe;
-        bool gl = exe == "/usr/libexec/backboardd" || exe.find("SpringBoard") != std::string::npos ||
-                  exe.rfind("/Applications/", 0) == 0;
-        if (!gl) return Ret::fail(ENOENT);
-    }
     if (Ret r; net::open_hook(k, g, flags, r)) return r;   // /dev/bpf* (net/)
     if (Ret r; fsevents_open(k, g, flags, r)) return r;
     if (Ret r; pf_open(k, g, flags, r)) return r;

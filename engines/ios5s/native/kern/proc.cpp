@@ -252,17 +252,13 @@ static void apply_setuid_image(Kernel& k, Task& t, const std::string& guest) {
 static void dyld_env_inject(std::vector<std::string>& env, const std::string& exe) {
     static const bool on = [] { const char* e = getenv("PURPLISH_DYLD_NO_CLOSURES"); return e && atoi(e) != 0; }();
     if (!on) return;
-    // GL clients only: strip DYLD_USE_CLOSURES (its mere presence forces
-    // closures ON, binding OpenGLES to the cache; overlay shim never
-    // loads). GL gets dyld2 via GL-only dyld-bootargs. Non-GL keep
-    // DYLD_USE_CLOSURES=0 so daemons stay on fast dyld3 closures.
-    const bool gl = exe == "/usr/libexec/backboardd" ||
-                    exe.find("SpringBoard") != std::string::npos ||
-                    exe.rfind("/Applications/", 0) == 0;
+    // Plan A: every process gets DYLD_USE_CLOSURES=0. With DEV_FIRM=1 its
+    // mere presence selects dyld3 closures; no force_dyld2 anywhere.
+    (void)exe;
     env.erase(std::remove_if(env.begin(), env.end(),
                              [](const std::string& v) { return v.rfind("DYLD_USE_CLOSURES=", 0) == 0; }),
               env.end());
-    if (!gl) env.push_back("DYLD_USE_CLOSURES=0");
+    env.push_back("DYLD_USE_CLOSURES=0");
 }
 
 Ret exec_in_place(Kernel& k, const std::string& path, const std::vector<std::string>& argv, const std::vector<std::string>& envp,

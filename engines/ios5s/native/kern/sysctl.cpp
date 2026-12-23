@@ -341,9 +341,6 @@ Node& build_tree() {
         Node& ba = kn.add(200, "bootargs", T_STR | F_RD | F_LOCKED, "A");   // ours (not an xnu number)
         ba.get = [](Ctx& c, Out& o) {
             static const bool hact = !getenv("IOSUSER_NO_HACTIVATE");
-            static const bool dyld2 = [] { const char* e = getenv("PURPLISH_DYLD_NO_CLOSURES");
-                                           const char* n = getenv("PURPLISH_NO_FORCE_DYLD2");
-                                           return e && atoi(e) != 0 && !(n && atoi(n) != 0); }();
             const std::string& exe = c.k.task().exe;
             std::string s;
             if (hact &&
@@ -353,14 +350,6 @@ Node& build_tree() {
                  exe.find("Setup.app") != std::string::npos ||
                  exe == "/System/Library/PrivateFrameworks/MobileActivation.framework/Support/mobactivationd"))
                 s = "enable-hactivation-ma=1";
-            // force_dyld2 only for GL clients (backboardd/SpringBoard/apps):
-            // global dyld2 stalled boot (tasks=18).
-            if (dyld2 && (exe == "/usr/libexec/backboardd" ||
-                          exe.find("SpringBoard") != std::string::npos ||
-                          exe.rfind("/Applications/", 0) == 0)) {
-                if (!s.empty()) s += " ";
-                s += "force_dyld2=1";
-            }
             pack_str(o, s.c_str());
             return 0;
         };
