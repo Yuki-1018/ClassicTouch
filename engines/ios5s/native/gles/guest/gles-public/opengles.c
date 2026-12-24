@@ -49,6 +49,9 @@ enum {
 #undef GLES_FN
 
 extern int access(const char *, int);
+extern long write(int, const void *, unsigned long);
+static void fe_log(const char *m){ unsigned long n=0; while(m[n]) n++; write(2,m,n); }
+__attribute__((constructor)) static void fe_load_log(void){ fe_log("[glesload] overlay OpenGLES loaded\n"); }
 extern int syscall(int, ...);
 extern void *memset(void *, int, unsigned long);
 extern int memcmp(const void *, const void *, unsigned long);
@@ -1754,6 +1757,7 @@ __attribute__((visibility("default")))
 @implementation EAGLSharegroup
 - (id)init
 {
+    fe_log("[eaglinit] EAGLSharegroup init\n");
     if (!(self = [super init])) return 0;
     fe_hello();
     if (!GLESCreateSharegroup(&_private)) { [self release]; return 0; }
@@ -1788,6 +1792,7 @@ __attribute__((visibility("default")))
 /* API 1 everywhere, 2 where the firmware has the SGX engine; the stock init answers anything else with nil. */
 - (id)initWithAPI:(NSUInteger)api sharegroup:(EAGLSharegroup *)sharegroup
 {
+    { char b[64]="[eaglinit] EAGLContext api=? sg=? es2=?\n"; b[27]=(char)('0'+(api<10?api:9)); b[32]=sharegroup?'1':'0'; b[38]=(char)('0'+fe_es2()); fe_log(b); }
     if (!(self = [super init])) return 0;
     /* iOS 12 QuartzCore requires API 3 (ES3) and rejects API 2; the host
      * bridge implements ES2, so accept 3 and create the guest GC as 2
