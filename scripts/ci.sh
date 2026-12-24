@@ -202,7 +202,7 @@ do_diagnose() {
     # Any source change changes the hash and forces a clean rebuild, so a
     # stale-object link cannot happen (checkout mtimes are never trusted).
     mkdir -p build/diagnose-cache
-    SRC_HASH="$( { find engines/ios5s/native -type f \( -name '*.cpp' -o -name '*.h' -o -name '*.mm' -o -name '*.c' -o -name 'CMakeLists.txt' \) -print0 | sort -z | xargs -0 cat; cat patches/dynarmic.patch patches/dynarmic-oaknut.patch; echo diagnose-gles-on-v1; echo "$DYNARMIC_REV"; } | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1 )"
+    SRC_HASH="$( { find engines/ios5s/native -type f \( -name '*.cpp' -o -name '*.h' -o -name '*.mm' -o -name '*.c' -o -name '*.inc' -o -name 'CMakeLists.txt' \) -print0 | sort -z | xargs -0 cat; cat patches/dynarmic.patch patches/dynarmic-oaknut.patch; echo diagnose-gles-on-v1; echo "$DYNARMIC_REV"; } | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1 )"
     HARNESS=build/diagnose-cache/harness-build
     IPSW2ROOT_BUILD=build/diagnose-cache/ipsw2root-build
     if [ "$(cat build/diagnose-cache/.src-hash 2>/dev/null)" = "$SRC_HASH" ] \
@@ -2014,7 +2014,7 @@ try:
   else: _k=_l[:48]
   _gh[_k]=_gh.get(_k,0)+1
  _gn=sum(1 for _l in lines if "[gles]" in _l)
- _glerr=[_l.strip()[:220] for _l in lines if "[gles]" in _l and any(x in _l for x in ("failed","REFUSED","UNHANDLED","raised GL error","src:"))]
+ _glerr=[_l.strip()[:220] for _l in lines if "[gles]" in _l and any(x in _l for x in ("failed","REFUSED","UNHANDLED","raised GL error","src:","TRACK-MISMATCH"))]
  _glonly=[_l.strip()[:140] for _l in lines if "[gles]" in _l]
  _glshow=_glerr[:8] if _glerr else _glonly[:4]
  fields.append(("glesctx","gles=%d n=%d hist=%s "%(_gn,len(_gl),_gh)+" | ".join(_glshow)[:1200]))
@@ -2026,19 +2026,20 @@ try:
   _dc[_k]=_dc.get(_k,0)+1
  _mig=sum(1 for _l in lines if "migrationpluginwrapper" in _l)
  _migw=[_l.strip()[:120] for _l in lines if "migrationpluginwrapper" in _l][:2]
- _migl=[_l.strip()[:160] for _l in lines if "[mig]" in _l][:12]
+ _migl=[_l.strip()[:160] for _l in lines if "[mig]" in _l][:10]
+ _migipc=[_l.strip()[:180] for _l in lines if "[mig-ipc]" in _l][:12]
  _migpl="none"
  try:
   import plistlib as _plm
   _mp="build/diagnose/overlay/private/var/mobile/Library/Preferences/com.apple.migration.plist"
-  if os.path.exists(_mp): _migpl=str(_plm.load(open(_mp,"rb")))[:220]
+  if os.path.exists(_mp): _migpl=str(_plm.load(open(_mp,"rb")))[:180]
  except Exception as _em:
   _migpl="err:"+str(_em)[:80]
  _budd_c=sum(1 for _l in lines if "Dealloc without invalidate" in _l or ("budd" in _l and "SIG" in _l))
  _sh_c=sum(1 for _l in lines if "sharingd" in _l and ("exit" in _l or "SIG" in _l or "exec" in _l))
  _ct=[_l.strip()[:90] for _l in lines if "cacheType" in _l or "overridableDylib" in _l][:2]
  _gldy=[_l.replace("/Users/runner/work/ClassicTouch/ClassicTouch/build/diagnose/","/").replace("/Users/runner/work/ClassicTouch/ClassicTouch/build/diagnose-pkg/","/") for _l in _dy if any(_x in _l for _x in ("backboardd","SpringBoard","Setup.app")) and "open " in _l]
- fields.append(("dyldctx","mig=%d budd_c=%d sh=%d migpl=%s migw=%s migopen=%s ct=%s total=%d GL=%s"%(_mig,_budd_c,_sh_c,_migpl," | ".join(_migw) or "none"," | ".join(_migl) or "none"," | ".join(_ct) or "none",len(_dy)," | ".join(_l[:140] for _l in _gldy[:4])[:600])))
+ fields.append(("dyldctx","mig=%d budd_c=%d sh=%d migpl=%s migipc=%s migopen=%s ct=%s total=%d GL=%s"%(_mig,_budd_c,_sh_c,_migpl," | ".join(_migipc) or "none"," | ".join(_migl) or "none"," | ".join(_ct) or "none",len(_dy)," | ".join(_l[:140] for _l in _gldy[:4])[:500])))
 except Exception:
  fields.append(("uimsg","err"))
 try:

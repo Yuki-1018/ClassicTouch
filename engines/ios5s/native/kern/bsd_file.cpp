@@ -421,7 +421,8 @@ Ret sys_open(Kernel& k, const uint32_t* a) {
     if (fd < 0 && errno == EPERM && g == "/dev/tty") errno = ENXIO;
     if (k.trace) fprintf(stderr, "[vfs] %d open %s -> %s = %d%s\n", k.task().pid, g.c_str(), h.c_str(), fd, fd < 0 ? strerror(errno) : "");
     if (g.find("OpenGLES") != std::string::npos || g.find("enable-dylibs") != std::string::npos || g.find("dyld-bootargs") != std::string::npos) { static int gn = 0; const std::string& ex = k.task().exe; bool gl = ex == "/usr/libexec/backboardd" || ex.find("SpringBoard") != std::string::npos || ex.rfind("/Applications/", 0) == 0; if (gl || gn++ < 24) fprintf(stderr, "[dyld] open %d %s %s -> %s = %d\n", k.task().pid, ex.c_str(), g.c_str(), h.c_str(), fd); }
-    if ((g.find("com.apple.migration") != std::string::npos || g.find("com.apple.DataMigration") != std::string::npos) && g.find("Logging/Subsystems") == std::string::npos) {
+    if ((g.find("com.apple.migration") != std::string::npos || g.find("com.apple.DataMigration") != std::string::npos) &&
+        g.find("Logging/Subsystems") == std::string::npos && g.find("migrationpluginwrapper") == std::string::npos) {
         static int mn = 0;
         if (mn++ < 32) {
             const char* bn = strrchr(k.task().exe.c_str(), '/');

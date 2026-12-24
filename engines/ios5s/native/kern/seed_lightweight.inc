@@ -59,6 +59,7 @@ static void seed_ios12_lightweight(const std::string& overlay) {
                 // 1.3M launchd lookups when the daemon is disabled (run #284 xpc-spin).
                 "com.apple.cloudd",
                 "com.apple.coreduetd",
+                "com.apple.coreservices.useractivityd",
                 "com.apple.dataaccess.dataaccessd",
                 // com.apple.dmd NOT pruned: Setup.app Catalyst lookup of com.apple.dmd
                 // error-spins on its main thread when disabled (run #314 setup-xpc n=5000+).
