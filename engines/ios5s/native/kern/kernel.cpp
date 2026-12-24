@@ -457,6 +457,23 @@ bool Kernel::load_image64(mem::GuestMem& m, const std::string& guest, const std:
                     } else {
                         fprintf(stderr, "[dyld] OpenGLES override: unsupported cache format %u\n", fmtver);
                     }
+                    if (patched) {
+                        // Production shared caches (cacheType=1 at hdr+0x68) cause libdyld's
+                        // ClosureBuilder::makeDlopenClosure (0x180937318) to short-circuit dlopen()
+                        // of any cached framework (e.g. lsd -> dlopen(ManagedConfiguration)) without
+                        // walking transitive deps; Loader::mapAndFixupAllImages (0x1809264e4) then
+                        // errors on overridableDylib OpenGLES existing on disk and returns NULL.
+                        // Setting cacheType=0 (kDyldSharedCacheTypeDevelopment) lets makeDlopenClosure
+                        // scan dependents and build a valid dlopen closure using overlay OpenGLES.
+                        uint64_t ct = cache_template64->r64(b + 0x68);
+                        if (ct == 1) {
+                            uint64_t dev = 0;
+                            cache_template64->host_loading = true;
+                            bool ok = cache_template64->write(b + 0x68, &dev, sizeof dev);
+                            cache_template64->host_loading = false;
+                            fprintf(stderr, "[dyld] cache header cacheType 1->0 (development) ok=%d\n", (int)ok);
+                        }
+                    }
                 }
             }
             cache_template64->sc_private = false;

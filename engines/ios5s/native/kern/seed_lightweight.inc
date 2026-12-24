@@ -176,7 +176,11 @@ static void seed_ios12_lightweight(const std::string& overlay) {
         for (const char* rel : {"/private/var/mobile/Library/Preferences/com.apple.migration.plist",
                                 "/private/var/root/Library/Preferences/com.apple.migration.plist",
                                 "/private/var/mobile/Library/Preferences/ByHost/com.apple.migration..plist",
-                                "/private/var/root/Library/Preferences/ByHost/com.apple.migration..plist"}) {
+                                "/private/var/root/Library/Preferences/ByHost/com.apple.migration..plist",
+                                "/private/var/mobile/Library/Preferences/ByHost/com.apple.migration.6D1C4E2A-935B-4F10-8A21-0C3E5F7A9001.plist",
+                                "/private/var/root/Library/Preferences/ByHost/com.apple.migration.6D1C4E2A-935B-4F10-8A21-0C3E5F7A9001.plist",
+                                "/private/var/mobile/Library/Preferences/ByHost/com.apple.migration.00000000-0000-1000-8000-000000000001.plist",
+                                "/private/var/root/Library/Preferences/ByHost/com.apple.migration.00000000-0000-1000-8000-000000000001.plist"}) {
             std::string mp = overlay + rel;
             bool is_mobile = strncmp(rel, "/private/var/mobile/", 20) == 0;
             // Ensure the Preferences directory exists in the overlay.
