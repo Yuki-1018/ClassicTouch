@@ -2014,7 +2014,7 @@ try:
   else: _k=_l[:48]
   _gh[_k]=_gh.get(_k,0)+1
  _gn=sum(1 for _l in lines if "[gles]" in _l)
- _glerr=[_l.strip()[:220] for _l in lines if "[gles]" in _l and any(x in _l for x in ("failed","REFUSED","UNHANDLED","raised GL error","src:","TRACK-MISMATCH"))]
+ _glerr=[_l.strip()[:220] for _l in lines if "[gles]" in _l and any(x in _l for x in ("TRACK-MISMATCH","REFUSED","UNHANDLED","raised GL error","src:"))]
  _glonly=[_l.strip()[:140] for _l in lines if "[gles]" in _l]
  _glshow=_glerr[:8] if _glerr else _glonly[:4]
  fields.append(("glesctx","gles=%d n=%d hist=%s "%(_gn,len(_gl),_gh)+" | ".join(_glshow)[:1200]))

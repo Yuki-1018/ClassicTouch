@@ -6968,13 +6968,13 @@ static int64_t gles_bind_surface(CPUState *cpu, const uint32_t *a, uint32_t id)
                           : gh.bound_texrect[gh.active_unit]);
 #ifndef GLES_HOST_EAGL2
         {
-            static unsigned chk = 0;
-            if (chk < 64) {
-                chk++;
+            static unsigned chk = 0, bad = 0;
+            if ((chk++ & 1023) == 0 && bad < 16) {
                 GLint real_tex = 0, real_act = 0;
                 glGetIntegerv(GL_ACTIVE_TEXTURE, &real_act);
                 glGetIntegerv(binding, &real_tex);
                 if (real_tex != texture || (GLuint)(real_act - GL_TEXTURE0) != gh.active_unit) {
+                    bad++;
                     fprintf(stderr, "[gles] TRACK-MISMATCH bind_surface tracked=%d real=%d unit=%u real_act=0x%x target=0x%x\n",
                             texture, real_tex, gh.active_unit, real_act, target);
                     texture = real_tex;
@@ -7160,9 +7160,8 @@ static GLuint gles_bound_color0_tex(void)
     if (!gh.bound_framebuffer || gles_is_drawable(gh.bound_framebuffer) || !gh.fbo_color0_tex) {
 #ifndef GLES_HOST_EAGL2
         if (gh.bound_framebuffer && !gles_is_drawable(gh.bound_framebuffer)) {
-            static unsigned zchk = 0;
-            if (zchk < 32) {
-                zchk++;
+            static unsigned zchk = 0, zbad = 0;
+            if ((zchk++ & 1023) == 0 && zbad < 16) {
                 GLint kind = 0, name = 0;
                 glGetFramebufferAttachmentParameterivEXT(GL_FRAMEBUFFER_EXT,
                     GL_COLOR_ATTACHMENT0_EXT, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE_EXT, &kind);
@@ -7170,6 +7169,7 @@ static GLuint gles_bound_color0_tex(void)
                     glGetFramebufferAttachmentParameterivEXT(GL_FRAMEBUFFER_EXT,
                         GL_COLOR_ATTACHMENT0_EXT, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME_EXT, &name);
                     if (name) {
+                        zbad++;
                         fprintf(stderr, "[gles] TRACK-MISMATCH color0(empty) fb=%u real_tex=%d\n",
                                 gh.bound_framebuffer, name);
                         return (GLuint)name;
@@ -7183,9 +7183,8 @@ static GLuint gles_bound_color0_tex(void)
     GLuint tracked = GPOINTER_TO_UINT(g_hash_table_lookup(gh.fbo_color0_tex, GUINT_TO_POINTER(gh.bound_framebuffer)));
 #ifndef GLES_HOST_EAGL2
     {
-        static unsigned fchk = 0;
-        if (fchk < 64) {
-            fchk++;
+        static unsigned fchk = 0, fbad = 0;
+        if ((fchk++ & 1023) == 0 && fbad < 16) {
             GLint kind = 0, name = 0;
             glGetFramebufferAttachmentParameterivEXT(GL_FRAMEBUFFER_EXT,
                 GL_COLOR_ATTACHMENT0_EXT, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE_EXT, &kind);
@@ -7194,6 +7193,7 @@ static GLuint gles_bound_color0_tex(void)
                     GL_COLOR_ATTACHMENT0_EXT, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME_EXT, &name);
             }
             if ((GLuint)name != tracked) {
+                fbad++;
                 fprintf(stderr, "[gles] TRACK-MISMATCH color0 fb=%u tracked=%u real=%d kind=0x%x\n",
                         gh.bound_framebuffer, tracked, name, kind);
                 return (GLuint)name;
@@ -7834,6 +7834,26 @@ static bool gles_refresh_surfaces_1(CPUState *cpu)
     GLenum saved_active = gh.active_unit_enum ? gh.active_unit_enum : GL_TEXTURE0;
     unsigned saved_unit = gh.active_unit;
     bool switched = false;
+#ifndef GLES_HOST_EAGL2
+    {
+        static unsigned rchk = 0, rbad = 0;
+        if ((rchk++ & 1023) == 0 && rbad < 16) {
+            GLint real_act = 0;
+            glGetIntegerv(GL_ACTIVE_TEXTURE, &real_act);
+            for (unsigned u = 0; u < max_u; u++) {
+                GLint r2d = 0;
+                glActiveTexture(GL_TEXTURE0 + u);
+                glGetIntegerv(GL_TEXTURE_BINDING_2D, &r2d);
+                if ((GLuint)r2d != gh.bound_tex2d[u]) {
+                    rbad++;
+                    fprintf(stderr, "[gles] TRACK-MISMATCH refresh u=%u tracked=%u real=%d act=0x%x\n",
+                            u, gh.bound_tex2d[u], r2d, real_act);
+                }
+            }
+            glActiveTexture(real_act);
+        }
+    }
+#endif
     for (unsigned unit = 0; unit < max_u && ok; unit++) {
         for (unsigned t = 0; t < ntargets; t++) {
             GLuint name = (t == 0) ? gh.bound_tex2d[unit] : gh.bound_texrect[unit];
