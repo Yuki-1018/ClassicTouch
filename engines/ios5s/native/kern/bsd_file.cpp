@@ -421,7 +421,15 @@ Ret sys_open(Kernel& k, const uint32_t* a) {
     if (fd < 0 && errno == EPERM && g == "/dev/tty") errno = ENXIO;
     if (k.trace) fprintf(stderr, "[vfs] %d open %s -> %s = %d%s\n", k.task().pid, g.c_str(), h.c_str(), fd, fd < 0 ? strerror(errno) : "");
     if (g.find("OpenGLES") != std::string::npos || g.find("enable-dylibs") != std::string::npos || g.find("dyld-bootargs") != std::string::npos) { static int gn = 0; const std::string& ex = k.task().exe; bool gl = ex == "/usr/libexec/backboardd" || ex.find("SpringBoard") != std::string::npos || ex.rfind("/Applications/", 0) == 0; if (gl || gn++ < 24) fprintf(stderr, "[dyld] open %d %s %s -> %s = %d\n", k.task().pid, ex.c_str(), g.c_str(), h.c_str(), fd); }
-    if ((g.find("com.apple.migration") != std::string::npos || g.find("com.apple.DataMigration") != std::string::npos) && g.find("Logging/Subsystems") == std::string::npos) { static int mn = 0; if (mn++ < 24) fprintf(stderr, "[mig] open %d euid=%u %s %s -> %s = %d%s\n", k.task().pid, k.task().euid, k.task().exe.c_str(), g.c_str(), h.c_str(), fd, fd < 0 ? strerror(errno) : ""); }
+    if ((g.find("com.apple.migration") != std::string::npos || g.find("com.apple.DataMigration") != std::string::npos) && g.find("Logging/Subsystems") == std::string::npos) {
+        static int mn = 0;
+        if (mn++ < 32) {
+            const char* bn = strrchr(k.task().exe.c_str(), '/');
+            bn = bn ? bn + 1 : k.task().exe.c_str();
+            fprintf(stderr, "[mig] open %d u=%u %s f=0x%x %s = %d%s\n",
+                    k.task().pid, k.task().euid, bn, flags, g.c_str(), fd, fd < 0 ? strerror(errno) : "");
+        }
+    }
     if (fd < 0) return Ret::fail(errno);
     auto f = std::make_shared<HostFile>(fd);
     f->gpath = k.vfs.canonical(g, k.task().cwd);
@@ -1173,6 +1181,10 @@ Ret sys_unlink(Kernel& k, const uint32_t* a) {
     }
     int r = unlink(h.c_str());
     if (k.trace) fprintf(stderr, "[vfs] %d unlink %s -> %d\n", k.task().pid, h.c_str(), r);
+    if (g.find("com.apple.migration") != std::string::npos || g.find("com.apple.DataMigration") != std::string::npos) {
+        const char* bn = strrchr(k.task().exe.c_str(), '/');
+        fprintf(stderr, "[mig] unlink %d u=%u %s %s = %d\n", k.task().pid, k.task().euid, bn ? bn + 1 : k.task().exe.c_str(), g.c_str(), r);
+    }
     if (r < 0) return Ret::fail(errno);
     // The overlay file may have shadowed a rootfs one: keep that from coming back.
     if (!var_run_path(g) && k.vfs.lower_exists(g)) k.vfs.add_whiteout(g);
@@ -1217,6 +1229,10 @@ Ret sys_rename(Kernel& k, const uint32_t* a) {
     if (k.str(a[0]).empty() || k.str(a[1]).empty()) return Ret::fail(ENOENT);   // xnu namei: empty path
     std::string gf, hf = k.vfs.resolve(k.str(a[0]), k.task().cwd, false, &gf);
     std::string gt, ht0 = k.vfs.resolve(k.str(a[1]), k.task().cwd, false, &gt);
+    if (gt.find("com.apple.migration") != std::string::npos || gf.find("com.apple.migration") != std::string::npos) {
+        const char* bn = strrchr(k.task().exe.c_str(), '/');
+        fprintf(stderr, "[mig] rename %d u=%u %s %s -> %s\n", k.task().pid, k.task().euid, bn ? bn + 1 : k.task().exe.c_str(), gf.c_str(), gt.c_str());
+    }
     struct stat sf, tst;
     if (lstat(hf.c_str(), &sf) < 0) return Ret::fail(errno);
     if (gf == gt) return Ret::ok(0);

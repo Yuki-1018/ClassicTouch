@@ -631,6 +631,10 @@ typedef struct {
     bool wb_broken;
     GLint max_tex_units;        /* cached GL_MAX_TEXTURE_UNITS / GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS */
     unsigned max_active_unit;   /* highest texture unit index activated by guest (bounds refresh loop) */
+    unsigned active_unit;       /* current glActiveTexture index (0..GLES_MAX_TEXUNITS-1, or GLES_MAX_TEXUNITS if out-of-range) */
+    GLenum active_unit_enum;    /* current glActiveTexture enum (0 means GL_TEXTURE0) */
+    GLuint bound_tex2d[GLES_MAX_TEXUNITS];
+    GLuint bound_texrect[GLES_MAX_TEXUNITS];
     bool has_rect_surface;      /* true once any GL_TEXTURE_RECTANGLE_ARB surface is bound in this context */
 
     GLESArray vertex;
@@ -711,6 +715,7 @@ typedef struct {
      */
     GHashTable *rb_sized;       /* renderbuffer name -> given explicit storage */
     GHashTable *fbo_drawable;   /* framebuffer name -> guest drawable renderbuffer */
+    GHashTable *fbo_color0_tex; /* framebuffer name -> attached COLOR_ATTACHMENT0 texture name */
     uint32_t bound_renderbuffer;
     uint32_t bound_framebuffer;
     /* Set whenever the render target or its attachments change; the draw path
@@ -6957,9 +6962,16 @@ static int64_t gles_bind_surface(CPUState *cpu, const uint32_t *a, uint32_t id)
         return -1;
 #endif
     }
-    glGetIntegerv(binding, &texture);
+    if (gh.active_unit < GLES_MAX_TEXUNITS) {
+        texture = (GLint)(target == GL_TEXTURE_2D
+                          ? gh.bound_tex2d[gh.active_unit]
+                          : gh.bound_texrect[gh.active_unit]);
+    } else {
+        glGetIntegerv(binding, &texture);
+    }
     WSTAT(0);
     if (!texture) {
+        if (!a[1]) return 0;    /* detaching an IOSurface when texture 0 is bound is a no-op */
         gles_refuse("surface:no-texture");
         return -1;
     }
@@ -7127,15 +7139,19 @@ static bool gles_refresh_surfaces(CPUState *cpu)
  * framebuffer switch was latched as a black (dimmed wallpaper only) frame on 4.2.1's
  * app-close zoom. */
 
+static GLuint gles_bound_color0_tex(void)
+{
+    if (!gh.bound_framebuffer || gles_is_drawable(gh.bound_framebuffer) || !gh.fbo_color0_tex) {
+        return 0;
+    }
+    return GPOINTER_TO_UINT(g_hash_table_lookup(gh.fbo_color0_tex, GUINT_TO_POINTER(gh.bound_framebuffer)));
+}
+
 static int64_t gles_sync_surface_1(CPUState *cpu)
 {
-    GLint kind = 0, texture = 0;
     if (!gh.surfaces || !gh.bound_framebuffer) return 0;
-    glGetFramebufferAttachmentParameterivEXT(GL_FRAMEBUFFER_EXT,
-        GL_COLOR_ATTACHMENT0_EXT, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE_EXT, &kind);
-    if (kind != GL_TEXTURE) return 0;
-    glGetFramebufferAttachmentParameterivEXT(GL_FRAMEBUFFER_EXT,
-        GL_COLOR_ATTACHMENT0_EXT, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME_EXT, &texture);
+    GLuint texture = gles_bound_color0_tex();
+    if (!texture) return 0;
     GLESSurface *s = g_hash_table_lookup(gh.surfaces, GUINT_TO_POINTER(texture));
     if (!s) return 0;
     if (s->detached) {                  /* rendering into a plain texture: no longer the surface's copy */
@@ -7739,63 +7755,56 @@ int gles_host_writeback_ctx(CPUState *cpu, uint32_t ctx, uint32_t base) { (void)
 static bool gles_refresh_surfaces_1(CPUState *cpu)
 {
     if (!gh.surfaces || !g_hash_table_size(gh.surfaces)) return true;
-    GLint active, units = 0, kind = 0, attachment = 0;
-    GLenum targets[] = { GL_TEXTURE_2D,
-#if !defined(GLES_HOST_EAGL) || defined(GLES_HOST_ANGLE)
-        GL_TEXTURE_RECTANGLE_ARB,
-#endif
-    };
-    GLenum bindings[] = { GL_TEXTURE_BINDING_2D,
-#if !defined(GLES_HOST_EAGL) || defined(GLES_HOST_ANGLE)
-        GL_TEXTURE_BINDING_RECTANGLE_ARB,
-#endif
-    };
-    glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
-    if (gh.max_tex_units <= 0) {
-        glGetIntegerv(gles_fixed_host() ? GL_MAX_TEXTURE_UNITS : GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, &gh.max_tex_units);
-    }
-    units = gh.max_tex_units;
-    glGetFramebufferAttachmentParameterivEXT(GL_FRAMEBUFFER_EXT,
-        GL_COLOR_ATTACHMENT0_EXT, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE_EXT, &kind);
-    if (kind == GL_TEXTURE) glGetFramebufferAttachmentParameterivEXT(GL_FRAMEBUFFER_EXT,
-        GL_COLOR_ATTACHMENT0_EXT, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME_EXT, &attachment);
+    GLuint attachment = gles_bound_color0_tex();
     if (gles_recheck_on < 0) {
         const char *e = getenv("PURPLISH_GL_RECHECK");
         gles_recheck_on = e ? atoi(e) : 1;
     }
     bool recheck = gles_recheck_on > 0;
     uint64_t epoch = __atomic_load_n(&gles_check_epoch, __ATOMIC_RELAXED), now = 0;
-    if (recheck) {
-        struct timespec ts;
-        clock_gettime(CLOCK_MONOTONIC, &ts);
-        now = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
-    }
+    bool have_now = false;
     bool ok = true;
     unsigned max_u = gh.max_active_unit + 1;
     if (max_u > GLES_MAX_TEXUNITS) max_u = GLES_MAX_TEXUNITS;
-    if (max_u > (unsigned)units) max_u = (unsigned)units;
-    unsigned ntargets = gh.has_rect_surface ? ARRAY_SIZE(targets) : 1u;
+    GLenum targets[2] = { GL_TEXTURE_2D,
+#if !defined(GLES_HOST_EAGL) || defined(GLES_HOST_ANGLE)
+        GL_TEXTURE_RECTANGLE_ARB,
+#else
+        GL_TEXTURE_2D,
+#endif
+    };
+    unsigned ntargets = gh.has_rect_surface ? 2u : 1u;
+    GLenum saved_active = gh.active_unit_enum ? gh.active_unit_enum : GL_TEXTURE0;
+    unsigned saved_unit = gh.active_unit;
     bool switched = false;
     for (unsigned unit = 0; unit < max_u && ok; unit++) {
-        if (switched || (GLint)(GL_TEXTURE0 + unit) != active) {
-            glActiveTexture(GL_TEXTURE0 + unit);
-            switched = true;
-        }
         for (unsigned t = 0; t < ntargets; t++) {
-            GLint name = 0;
-            /* ES1 samples only enabled targets; an ES 2.0 program samples
-             * whatever is bound (no glEnable), so every bound surface counts.
-             * Checking the enable under ES 2.0 left CoreAnimation's in-place
-             * IOSurface updates (the slide-to-unlock shimmer) un-refreshed. */
-            if (!gh.program && !glIsEnabled(targets[t])) continue;
-            glGetIntegerv(bindings[t], &name);
+            GLuint name = (t == 0) ? gh.bound_tex2d[unit] : gh.bound_texrect[unit];
             if (!name || name == attachment) continue;
             GLESSurface *surface = g_hash_table_lookup(gh.surfaces, GUINT_TO_POINTER(name));
             if (!surface) continue;
             if (surface->dirty) { WSTAT(6); continue; }
             if (surface->detached) { WSTAT(7); continue; }
+            /* ES1 samples only enabled targets; an ES 2.0 program samples
+             * whatever is bound (no glEnable), so every bound surface counts.
+             * Checking the enable under ES 2.0 left CoreAnimation's in-place
+             * IOSurface updates (the slide-to-unlock shimmer) un-refreshed. */
+            if (!gh.program) {
+                if (switched || (GLenum)(GL_TEXTURE0 + unit) != saved_active) {
+                    glActiveTexture(GL_TEXTURE0 + unit);
+                    gh.active_unit = unit;
+                    switched = true;
+                }
+                if (!glIsEnabled(targets[t])) continue;
+            }
             if (surface->npages) {      /* re-read only memory written since its upload */
                 if (recheck) {
+                    if (!have_now) {
+                        struct timespec ts;
+                        clock_gettime(CLOCK_MONOTONIC, &ts);
+                        now = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+                        have_now = true;
+                    }
                     if (surface->checked_epoch == epoch && now - surface->checked_ns < GLES_RECHECK_NS) continue;
                     surface->checked_epoch = epoch;
                     surface->checked_ns = now;
@@ -7813,15 +7822,28 @@ static bool gles_refresh_surfaces_1(CPUState *cpu)
                     surface->gen = gles_gen;    /* the texture already holds this memory */
                     continue;
                 }
+                if (switched || (GLenum)(GL_TEXTURE0 + unit) != saved_active) {
+                    glActiveTexture(GL_TEXTURE0 + unit);
+                    gh.active_unit = unit;
+                    switched = true;
+                }
                 if (gles_surface_reload(surface)) { ok = false; break; }
                 continue;
+            }
+            if (switched || (GLenum)(GL_TEXTURE0 + unit) != saved_active) {
+                glActiveTexture(GL_TEXTURE0 + unit);
+                gh.active_unit = unit;
+                switched = true;
             }
             uint32_t a[] = { targets[t] | (surface->window ? GLES_SURFACE_WINDOW_ORDER : 0), surface->base, surface->stride,
                 surface->width, surface->height, surface->format, surface->uv, surface->uvstride };
             if (gles_bind_surface(cpu, a, 0)) { ok = false; break; }
         }
     }
-    if (switched) glActiveTexture(active);
+    if (switched) {
+        glActiveTexture(saved_active);
+        gh.active_unit = saved_unit;
+    }
     return ok;
 }
 
@@ -9620,6 +9642,16 @@ static int64_t gles_host_call_1(CPUState *cpu, uint32_t slot, uint32_t ctx,
             return gles_reject(GL_INVALID_OPERATION);
         }
         glBindTexture(a[0], a[1]);
+        if (gh.active_unit < GLES_MAX_TEXUNITS) {
+            if (a[0] == GL_TEXTURE_2D) {
+                gh.bound_tex2d[gh.active_unit] = a[1];
+            }
+#if !defined(GLES_HOST_EAGL) || defined(GLES_HOST_ANGLE)
+            else if (a[0] == GL_TEXTURE_RECTANGLE_ARB) {
+                gh.bound_texrect[gh.active_unit] = a[1];
+            }
+#endif
+        }
         return 0;
 
     case GLES_SLOT_GET_LIGHTFV:
@@ -10021,6 +10053,22 @@ static int64_t gles_host_call_1(CPUState *cpu, uint32_t slot, uint32_t ctx,
         if (gh.pvrtc) {
             for (unsigned i = 0; i < n; i++) {
                 g_hash_table_remove(gh.pvrtc, GUINT_TO_POINTER(ids[i]));
+            }
+        }
+        for (unsigned i = 0; i < n; i++) {
+            GLuint id = ids[i];
+            if (!id) continue;
+            for (unsigned u = 0; u < GLES_MAX_TEXUNITS; u++) {
+                if (gh.bound_tex2d[u] == id) gh.bound_tex2d[u] = 0;
+                if (gh.bound_texrect[u] == id) gh.bound_texrect[u] = 0;
+            }
+            if (gh.fbo_color0_tex && g_hash_table_size(gh.fbo_color0_tex)) {
+                GHashTableIter it;
+                gpointer fk, fv;
+                g_hash_table_iter_init(&it, gh.fbo_color0_tex);
+                while (g_hash_table_iter_next(&it, &fk, &fv)) {
+                    if (GPOINTER_TO_UINT(fv) == id) g_hash_table_iter_remove(&it);
+                }
             }
         }
         gles_charge_forget_textures(ids, n);
@@ -10654,7 +10702,12 @@ static int64_t gles_host_call_1(CPUState *cpu, uint32_t slot, uint32_t ctx,
     case GLES_SLOT_ACTIVE_TEXTURE:              /* texture */
         if (a[0] >= GL_TEXTURE0 && a[0] < GL_TEXTURE0 + GLES_MAX_TEXUNITS) {
             unsigned u = a[0] - GL_TEXTURE0;
+            gh.active_unit = u;
+            gh.active_unit_enum = a[0];
             if (u > gh.max_active_unit) gh.max_active_unit = u;
+        } else {
+            gh.active_unit = GLES_MAX_TEXUNITS;
+            gh.active_unit_enum = a[0];
         }
         glActiveTexture(a[0]);
         return 0;
@@ -11442,6 +11495,9 @@ static int64_t gles_host_call_1(CPUState *cpu, uint32_t slot, uint32_t ctx,
             gles_set_drawable(gh.bound_framebuffer,
                               rb && !g_hash_table_contains(
                                   gh.rb_sized, GUINT_TO_POINTER(rb)) ? rb : 0);
+            if (gh.bound_framebuffer && gh.fbo_color0_tex) {
+                g_hash_table_remove(gh.fbo_color0_tex, GUINT_TO_POINTER(gh.bound_framebuffer));
+            }
         }
         gles_trace_attach("glFramebufferRenderbuffer", attach, rb);
         gh.fb_dirty = true;
@@ -11477,6 +11533,18 @@ static int64_t gles_host_call_1(CPUState *cpu, uint32_t slot, uint32_t ctx,
         if (a[1] == GL_COLOR_ATTACHMENT0_EXT) {
             if (gles_sync_surface(cpu)) return -1;   /* as above */
             gles_set_drawable(gh.bound_framebuffer, 0);
+            if (gh.bound_framebuffer) {
+                if (a[3]) {
+                    if (!gh.fbo_color0_tex) {
+                        gh.fbo_color0_tex = g_hash_table_new(g_direct_hash, g_direct_equal);
+                    }
+                    g_hash_table_insert(gh.fbo_color0_tex,
+                                        GUINT_TO_POINTER(gh.bound_framebuffer),
+                                        GUINT_TO_POINTER(a[3]));
+                } else if (gh.fbo_color0_tex) {
+                    g_hash_table_remove(gh.fbo_color0_tex, GUINT_TO_POINTER(gh.bound_framebuffer));
+                }
+            }
         }
         gles_trace_attach("glFramebufferTexture2D", a[1], a[3]);
         gh.fb_dirty = true;
@@ -11531,6 +11599,9 @@ static int64_t gles_host_call_1(CPUState *cpu, uint32_t slot, uint32_t ctx,
                  * which then was an orphan with a dead color renderbuffer
                  * (INCOMPLETE_ATTACHMENT, black screen). */
                 g_hash_table_remove(gh.fbo_drawable, GUINT_TO_POINTER(ids[i]));
+                if (gh.fbo_color0_tex) {
+                    g_hash_table_remove(gh.fbo_color0_tex, GUINT_TO_POINTER(ids[i]));
+                }
                 /* GL: deleting the bound framebuffer binds 0. Left pointing at the
                  * dead name, the next bind's surface sync asked the default
                  * framebuffer for COLOR_ATTACHMENT0 (INVALID_ENUM; 2.x CA's
@@ -11713,6 +11784,7 @@ static void gles_context_free(GLESHost *state)
     g_free(state->ibuf); g_free(state->txbuf); g_free(state->zerobuf);
     g_free(state->decbuf); g_free(state->readback); g_free(state->skin);
     if (state->fbo_drawable) g_hash_table_destroy(state->fbo_drawable);
+    if (state->fbo_color0_tex) g_hash_table_destroy(state->fbo_color0_tex);
     if (state->glsl) g_hash_table_destroy(state->glsl);
     if (state->uloc) g_hash_table_destroy(state->uloc);
     if (state->fetch_programs) g_hash_table_destroy(state->fetch_programs);

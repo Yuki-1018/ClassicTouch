@@ -104,7 +104,11 @@ static void seed_ios12_lightweight(const std::string& overlay) {
                 "com.apple.rolld",
                 "com.apple.routined",
                 "com.apple.security.cloudkeychainproxy3",
-                "com.apple.sharingd",
+                // com.apple.sharingd NOT pruned: Setup.app -> budd
+                // (BYDaemonProximityController -> SFDeviceSetupServiceiOS -> SFService)
+                // connects to com.apple.SharingServices; when disabled, Cocoa error 4099
+                // causes -[SFService dealloc] -> CoreUtils FatalErrorF("Dealloc without
+                // invalidate") BRK #1 crash.
                 "com.apple.sosd",
                 "com.apple.suggestd",
                 "com.apple.symptomsd",
@@ -152,8 +156,9 @@ static void seed_ios12_lightweight(const std::string& overlay) {
     // user data to migrate. DataMigration.framework -[DMEnvironment lastBuildVersionPref]
     // calls CFPreferencesCopyValue(@"LastSystemVersion", @"com.apple.migration",
     // kCFPreferencesCurrentUser, kCFPreferencesCurrentHost). On iOS 12,
-    // __CFXPreferencesGetByHostIdentifierString() returns @"" and CFPDSource formats
-    // ByHost/<domain>.<host>.plist -> ByHost/com.apple.migration..plist.
+    // CoreFoundation -[_CFXPreferences withSourceForIdentifier:user:byHost:...] zeroes
+    // byHost for all non-AnyUser domains, so cfprefsd reads strictly
+    // /private/var/mobile/Library/Preferences/com.apple.migration.plist (binary plist).
     // Do NOT seed com.apple.DataMigration.plist (DMContext: forces migration); unlink
     // any stale copy from earlier containers.
     if (profile::ios9plus() && !getenv("IOSUSER_NO_MIG_SEED")) {
@@ -162,42 +167,86 @@ static void seed_ios12_lightweight(const std::string& overlay) {
             unlink((overlay + stale).c_str());
         }
         std::string bld = profile::os().build;
-        std::string xml =
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-            "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
-            "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
-            "<plist version=\"1.0\">\n<dict>\n"
-            "\t<key>LastSystemVersion</key>\n\t<string>" + bld + "</string>\n"
-            "\t<key>DMLastMigrationResults</key>\n\t<dict>\n"
-            "\t\t<key>buildVersion</key>\n\t\t<string>" + bld + "</string>\n"
-            "\t\t<key>success</key>\n\t\t<true/>\n"
-            "\t</dict>\n"
-            "</dict>\n</plist>\n";
+        std::string payload;
+#ifdef __APPLE__
+        {
+            CFStringRef cfBld = CFStringCreateWithCString(nullptr, bld.c_str(), kCFStringEncodingUTF8);
+            int32_t zero = 0;
+            CFNumberRef cfZero = CFNumberCreate(nullptr, kCFNumberSInt32Type, &zero);
+            if (cfBld && cfZero) {
+                const void* resKeys[2] = {CFSTR("buildVersion"), CFSTR("success")};
+                const void* resVals[2] = {cfBld, kCFBooleanTrue};
+                CFDictionaryRef resDict = CFDictionaryCreate(
+                    nullptr, resKeys, resVals, 2, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+                const void* dispKeys[2] = {CFSTR("buildVersion"), CFSTR("disposition")};
+                const void* dispVals[2] = {cfBld, cfZero};
+                CFDictionaryRef dispDict = CFDictionaryCreate(
+                    nullptr, dispKeys, dispVals, 2, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+                if (resDict && dispDict) {
+                    const void* topKeys[3] = {CFSTR("LastSystemVersion"), CFSTR("DMLastMigrationResults"),
+                                              CFSTR("DMUserDataDisposition")};
+                    const void* topVals[3] = {cfBld, resDict, dispDict};
+                    CFDictionaryRef topDict = CFDictionaryCreate(
+                        nullptr, topKeys, topVals, 3, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+                    if (topDict) {
+                        CFDataRef data = CFPropertyListCreateData(
+                            nullptr, topDict, kCFPropertyListBinaryFormat_v1_0, 0, nullptr);
+                        if (data) {
+                            payload.assign(reinterpret_cast<const char*>(CFDataGetBytePtr(data)),
+                                           static_cast<size_t>(CFDataGetLength(data)));
+                            CFRelease(data);
+                        }
+                        CFRelease(topDict);
+                    }
+                }
+                if (dispDict) CFRelease(dispDict);
+                if (resDict) CFRelease(resDict);
+            }
+            if (cfZero) CFRelease(cfZero);
+            if (cfBld) CFRelease(cfBld);
+        }
+#endif
+        if (payload.empty()) {
+            payload =
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
+                "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+                "<plist version=\"1.0\">\n<dict>\n"
+                "\t<key>LastSystemVersion</key>\n\t<string>" + bld + "</string>\n"
+                "\t<key>DMLastMigrationResults</key>\n\t<dict>\n"
+                "\t\t<key>buildVersion</key>\n\t\t<string>" + bld + "</string>\n"
+                "\t\t<key>success</key>\n\t\t<true/>\n"
+                "\t</dict>\n"
+                "\t<key>DMUserDataDisposition</key>\n\t<dict>\n"
+                "\t\t<key>buildVersion</key>\n\t\t<string>" + bld + "</string>\n"
+                "\t\t<key>disposition</key>\n\t\t<integer>0</integer>\n"
+                "\t</dict>\n"
+                "</dict>\n</plist>\n";
+        }
+#ifdef __APPLE__
+        // Guest files/dirs without com.purplish.attr appear owned by uid 0 (root);
+        // cfprefsd validates mobile (501) ownership on the Preferences path hierarchy.
+        for (const char* md : {"/private/var/mobile",
+                               "/private/var/mobile/Library",
+                               "/private/var/mobile/Library/Preferences"}) {
+            uint32_t da[3] = {501, 501, 0755};
+            setxattr((overlay + md).c_str(), "com.purplish.attr", da, sizeof da, 0, XATTR_NOFOLLOW);
+        }
+#endif
         for (const char* rel : {"/private/var/mobile/Library/Preferences/com.apple.migration.plist",
-                                "/private/var/root/Library/Preferences/com.apple.migration.plist",
-                                "/private/var/mobile/Library/Preferences/ByHost/com.apple.migration..plist",
-                                "/private/var/root/Library/Preferences/ByHost/com.apple.migration..plist",
-                                "/private/var/mobile/Library/Preferences/ByHost/com.apple.migration.6D1C4E2A-935B-4F10-8A21-0C3E5F7A9001.plist",
-                                "/private/var/root/Library/Preferences/ByHost/com.apple.migration.6D1C4E2A-935B-4F10-8A21-0C3E5F7A9001.plist",
-                                "/private/var/mobile/Library/Preferences/ByHost/com.apple.migration.00000000-0000-1000-8000-000000000001.plist",
-                                "/private/var/root/Library/Preferences/ByHost/com.apple.migration.00000000-0000-1000-8000-000000000001.plist"}) {
+                                "/private/var/root/Library/Preferences/com.apple.migration.plist"}) {
             std::string mp = overlay + rel;
             bool is_mobile = strncmp(rel, "/private/var/mobile/", 20) == 0;
-            // Ensure the Preferences directory exists in the overlay.
             std::string dir = mp.substr(0, mp.rfind('/'));
             for (size_t i = 1; i < dir.size(); i++)
                 if (dir[i] == '/') mkdir(dir.substr(0, i).c_str(), 0755);
             mkdir(dir.c_str(), 0755);
             if (FILE* f = fopen(mp.c_str(), "wb")) {
-                fwrite(xml.data(), 1, xml.size(), f);
+                fwrite(payload.data(), 1, payload.size(), f);
                 fclose(f);
                 chmod(mp.c_str(), 0644);
 #ifdef __APPLE__
-                // Guest files without com.purplish.attr appear owned by uid 0 (root);
-                // cfprefsd runs as mobile (501) for mobile domains and checks ownership.
                 if (is_mobile) {
-                    uint32_t da[3] = {501, 501, 0755};
-                    setxattr(dir.c_str(), "com.purplish.attr", da, sizeof da, 0, XATTR_NOFOLLOW);
                     uint32_t fa[3] = {501, 501, 0644};
                     setxattr(mp.c_str(), "com.purplish.attr", fa, sizeof fa, 0, XATTR_NOFOLLOW);
                 }
