@@ -24,16 +24,26 @@ static void seed_ios12_lightweight(const std::string& overlay) {
 
     if (!getenv("IOSUSER_IOS12_ALL_DAEMONS")) {
         std::string dp = overlay + "/private/var/db/com.apple.xpc.launchd/disabled.plist";
-        struct stat st;
-        if (stat(dp.c_str(), &st) != 0) {
+        bool need_write = true;
+        if (FILE* rf = fopen(dp.c_str(), "rb")) {
+            char buf[512] = {};
+            size_t n = fread(buf, 1, sizeof(buf) - 1, rf);
+            fclose(rf);
+            if (n > 0 && strstr(buf, "ct-prune-v2") != nullptr) need_write = false;
+        }
+        if (need_write) {
             static const char* kPruned[] = {
                 "com.apple.AppleCredentialManagerDaemon",
+                "com.apple.AssetCacheLocatorService",
                 "com.apple.BTServer.cloudpairing",
+                "com.apple.BlueTool",
+                "com.apple.CallHistorySyncHelper",
                 // com.apple.CommCenter NOT pruned: SpringBoard CoreTelephony
                 // CTServerConnection lookup error-spins when disabled (run #283/#286).
                 "com.apple.CoreAuthentication.daemon",
                 "com.apple.CrashHousekeeping",
                 "com.apple.DumpPanic",
+                "com.apple.Maps.mapspushd",
                 "com.apple.MobileAccessoryUpdater",
                 "com.apple.MobileInternetSharing",
                 "com.apple.OTACrashCopier",
@@ -41,13 +51,18 @@ static void seed_ios12_lightweight(const std::string& overlay) {
                 "com.apple.PurpleReverseProxy",
                 "com.apple.ReportCrash",
                 "com.apple.ReportCrash.SimulateCrash",
+                "com.apple.ReportMemoryException",
+                "com.apple.VoiceOverTouch",
+                "com.apple.WebBookmarks.webbookmarksd",
                 "com.apple.WirelessRadioManager",
+                "com.apple.adid",
                 "com.apple.aggregated",
                 "com.apple.airtunesd",
                 "com.apple.analyticsd",
                 "com.apple.appstored",
                 "com.apple.apsd",
                 "com.apple.askpermissiond",
+                "com.apple.aslmanager",
                 "com.apple.assetsd",
                 "com.apple.assetsd.nebulad",
                 "com.apple.assistantd",
@@ -58,24 +73,40 @@ static void seed_ios12_lightweight(const std::string& overlay) {
                 // com.apple.bluetoothd NOT pruned: mediaserverd HAL plugin lookup of
                 // com.apple.BTAudioHALPlugin.xpc (MachService of bluetoothd) error-spins
                 // 1.3M launchd lookups when the daemon is disabled (run #284 xpc-spin).
+                "com.apple.cache_delete",
+                "com.apple.calaccessd",
+                "com.apple.captiveagent",
+                "com.apple.carkitd",
                 "com.apple.cloudd",
+                "com.apple.contacts.donation-agent",
+                "com.apple.contactsd",
+                "com.apple.contextstored",
                 "com.apple.coreduetd",
                 "com.apple.coreservices.useractivityd",
+                "com.apple.coresymbolicationd",
+                "com.apple.dasd",
                 "com.apple.dataaccess.dataaccessd",
+                "com.apple.diagnosticextensionsd",
                 // com.apple.dmd NOT pruned: Setup.app Catalyst lookup of com.apple.dmd
                 // error-spins on its main thread when disabled (run #314 setup-xpc n=5000+).
                 "com.apple.duetexpertd",
                 "com.apple.fairplayd.H2",
                 "com.apple.familynotification",
+                "com.apple.fileprovider.fileproviderd",
                 "com.apple.followupd",
                 "com.apple.fseventsd",
                 "com.apple.ftp-proxy-embedded",
                 "com.apple.healthd",
                 "com.apple.homed",
                 "com.apple.iaptransportd",
+                "com.apple.icloud.findmydeviced",
+                "com.apple.icloud.fmfd",
+                "com.apple.icloud.fmflocatord",
                 // com.apple.identityservicesd NOT pruned: IDS lookup clients spin when disabled.
                 "com.apple.imagent",
+                "com.apple.ind",
                 "com.apple.iomfb_bics_daemon",
+                "com.apple.itunescloudd",
                 "com.apple.itunesstored",
                 "com.apple.locationd",
                 "com.apple.logd",
@@ -83,8 +114,11 @@ static void seed_ios12_lightweight(const std::string& overlay) {
                 "com.apple.managedconfiguration.mdmd",
                 "com.apple.managedconfiguration.profiled",
                 "com.apple.mediaanalysisd",
+                "com.apple.medialibraryd",
                 "com.apple.mediaremoted",
                 "com.apple.mediastream.mstreamd",
+                "com.apple.mobile.cache_delete_app_container_caches",
+                "com.apple.mobile.cache_delete_mobile_backup",
                 "com.apple.mobile.softwareupdated",
                 // com.apple.mobileassetd NOT pruned: mediaserverd MobileAsset XPC
                 // crash-loops (Connection invalid) when the daemon is disabled.
@@ -95,16 +129,25 @@ static void seed_ios12_lightweight(const std::string& overlay) {
                 // com.apple.nanoregistryd NOT pruned: SpringBoard main thread sync-XPCs
                 // NanoRegistry/NanoPreferencesSync/DND during init and hangs forever
                 // (mach -36, run #226) when the daemon is disabled.
+                "com.apple.nanoregistrylaunchd",
+                "com.apple.nanotimekitcompaniond",
                 "com.apple.navd",
+                "com.apple.ndoagent",
                 "com.apple.nehelper",
+                "com.apple.networkserviceproxy",
                 "com.apple.parsecd",
+                "com.apple.passd",
                 "com.apple.photoanalysisd",
                 "com.apple.powerd",
                 "com.apple.ptpd",
+                "com.apple.quicklook.ThumbnailsAgent",
                 "com.apple.rapportd",
+                "com.apple.replayd",
                 "com.apple.revisiond",
                 "com.apple.rolld",
                 "com.apple.routined",
+                "com.apple.rtcreportingd",
+                "com.apple.searchd",
                 "com.apple.security.cloudkeychainproxy3",
                 // com.apple.sharingd NOT pruned: Setup.app -> budd
                 // (BYDaemonProximityController -> SFDeviceSetupServiceiOS -> SFService)
@@ -112,11 +155,16 @@ static void seed_ios12_lightweight(const std::string& overlay) {
                 // causes -[SFService dealloc] -> CoreUtils FatalErrorF("Dealloc without
                 // invalidate") BRK #1 crash.
                 "com.apple.sosd",
+                "com.apple.storebookkeeperd",
                 "com.apple.suggestd",
                 "com.apple.symptomsd",
+                "com.apple.syncdefaultsd",
+                "com.apple.sysdiagnose",
                 "com.apple.syslogd",
+                "com.apple.telephonyutilities.callservicesd",
                 "com.apple.timed",
                 "com.apple.timezoneupdates.tzd",
+                "com.apple.voiced",
                 "com.apple.wcd",
                 "com.apple.wifiFirmwareLoaderLegacy",
                 "com.apple.wifivelocityd",
@@ -124,6 +172,7 @@ static void seed_ios12_lightweight(const std::string& overlay) {
             };
             std::string xml =
                 "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                "<!-- ct-prune-v2 -->\n"
                 "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
                 "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
                 "<plist version=\"1.0\">\n<dict>\n";
@@ -141,6 +190,7 @@ static void seed_ios12_lightweight(const std::string& overlay) {
         } else {
             chmod(dp.c_str(), 0644);
         }
+        struct stat st;
         // iOS 12 launchd wipes disabled.plist during legacy overrides.plist migration unless disabled.migrated exists!
         std::string dm = overlay + "/private/var/db/com.apple.xpc.launchd/disabled.migrated";
         if (stat(dm.c_str(), &st) != 0) {

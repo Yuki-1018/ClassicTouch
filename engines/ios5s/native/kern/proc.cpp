@@ -2240,6 +2240,9 @@ bool Kernel::kill_for_code_pool(bool suspended_only) {
     for (auto& tp : tasks) {
         Task& t = *tp;
         if (t.zombie || t.exiting || t.pid <= 1) continue;
+        // Never kill Setup.app: it holds 0 KB of private JIT code (all shared cache) and SpringBoard
+        // immediately respawns it in a dark-screen loop when killed under memory pressure.
+        if (t.exe == "/Applications/Setup.app/Setup") continue;
         const bool stock = t.exe.rfind("/Applications/", 0) == 0;
         if (!stock && t.exe.find("/var/mobile/Applications/") == std::string::npos &&
             !(profile::ios8plus() && t.exe.find("/Containers/Bundle/Application/") != std::string::npos)) continue;
@@ -2247,6 +2250,35 @@ bool Kernel::kill_for_code_pool(bool suspended_only) {
         if (suspended_only && !susp) continue;
         const size_t n = t.code_pages.count();
         if (!best || (susp && !best_susp) || (susp == best_susp && n > best_n)) { best = &t; best_n = n; best_susp = susp; }
+    }
+    if (!best && !suspended_only && profile::ios9plus()) {
+        // Under critical host memory pressure with no killable user app, evict expendable
+        // background daemons/XPC services (each holds ~20-30 MB of SoftMem page tables + heap)
+        // rather than letting host iOS jetsam the entire emulator.
+        static const char* kExpendable[] = {
+            "/sysdiagnose", "/coresymbolicationd", "/ContextService", "/searchd", "/geod",
+            "/passd", "/medialibraryd", "/calaccessd", "/contactsd", "/contactsdonationagent",
+            "/itunescloudd", "/storebookkeeperd", "/mapspushd", "/webbookmarksd",
+            "/ThumbnailsAgent", "/deleted", "/CacheDeleteAppContainerCaches",
+            "/MobileBackupCacheDeleteService", "/carkitd", "/replayd", "/voiced", "/heard",
+            "/fmfd", "/fmflocatord", "/findmydeviced", "/ndoagent", "/ind", "/vot",
+            "/diagnosticextensionsd", "/ReportMemoryException", "/rtcreportingd",
+            "/syncdefaultsd", "/fileproviderd", "/callservicesd", "/CallHistorySyncHelper",
+            "/CallDirectoryMaintenance", "/nanotimekitcompaniond", "/dasd", "/contextstored",
+        };
+        for (auto& tp : tasks) {
+            Task& t = *tp;
+            if (t.zombie || t.exiting || t.pid <= 1) continue;
+            for (const char* suf : kExpendable) {
+                size_t sl = strlen(suf);
+                if (t.exe.size() >= sl && t.exe.compare(t.exe.size() - sl, sl, suf) == 0) {
+                    best = &t;
+                    best_n = t.code_pages.count();
+                    break;
+                }
+            }
+            if (best) break;
+        }
     }
     if (!best) {
         if (!suspended_only) fprintf(stderr, "[jit] JIT cache full and no app to close\n");

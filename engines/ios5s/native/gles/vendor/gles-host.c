@@ -140,6 +140,12 @@ static inline uint64_t gp_now(void)
 #ifndef GL_UNSIGNED_INT_8_8_8_8_REV
 #define GL_UNSIGNED_INT_8_8_8_8_REV 0x8367
 #endif
+#ifndef GL_RGBA16F_ARB
+#define GL_RGBA16F_ARB 0x881A
+#endif
+#ifndef GL_HALF_FLOAT_ARB
+#define GL_HALF_FLOAT_ARB 0x140B
+#endif
 #ifdef GLES_HOST_EAGL2
 #include "gles-host-eagl2.c.inc"
 #elif defined(GLES_HOST_WEBGL)
@@ -6188,7 +6194,9 @@ static bool gles_surface_pack_mono(uint32_t fmt, uint8_t *pixels, size_t count)
 
 static GLint gles_surface_internal_format(uint32_t fmt)
 {
-#ifndef GLES_HOST_EAGL
+#ifdef GLES_HOST_EAGL2
+    if (fmt == GLES_SURFACE_RGBA16F && gh.api_version == 2) return GL_RGBA16F_ARB;
+#elif !defined(GLES_HOST_EAGL)
     if (fmt == GLES_SURFACE_RGBA16F) return GL_RGBA16F_ARB;
     if (fmt == GLES_SURFACE_ARGB64 || fmt == GLES_SURFACE_AG32) return GL_RGBA16;
 #endif
@@ -6547,11 +6555,13 @@ static int gles_surface_upload_1(GLESSurface *s, uint32_t fmt, uint8_t *pixels)
     case GLES_SURFACE_LA8_IOS10:
     case GLES_SURFACE_LA88_IOS7: glfmt = GL_LUMINANCE_ALPHA; break;
     case GLES_SURFACE_RGBA32:   glfmt = GL_RGBA;      break;
-#ifndef GLES_HOST_EAGL
+#if !defined(GLES_HOST_EAGL) || defined(GLES_HOST_EAGL2)
     case GLES_SURFACE_RGBA16F:
         glfmt = GL_RGBA;
         type = GL_HALF_FLOAT_ARB;
         break;
+#endif
+#ifndef GLES_HOST_EAGL
     case GLES_SURFACE_ARGB64:
         /* Big-endian A,R,G,B -> native-endian R,G,B,A, retaining all 16 bits. */
         for (size_t i = 0; i < (size_t)w * h; i++) {
@@ -7167,9 +7177,11 @@ static int64_t gles_sync_surface_1(CPUState *cpu)
     if (s->format != GLES_SURFACE_BGRA32 && s->format != GLES_SURFACE_RGBA32 &&
         s->format != GLES_SURFACE_RGB565 && s->format != GLES_SURFACE_RGB555 &&
         s->format != GLES_SURFACE_RGB555_BE
+#if !defined(GLES_HOST_EAGL) || defined(GLES_HOST_EAGL2)
+        && s->format != GLES_SURFACE_RGBA16F
+#endif
 #ifndef GLES_HOST_EAGL
-        && s->format != GLES_SURFACE_ARGB64 && s->format != GLES_SURFACE_AG32 &&
-        s->format != GLES_SURFACE_RGBA16F
+        && s->format != GLES_SURFACE_ARGB64 && s->format != GLES_SURFACE_AG32
 #endif
 #if !defined(GLES_HOST_EAGL) || defined(GLES_HOST_ANGLE)
         && s->format != 0x34323076 && s->format != 0x34323066
@@ -7508,11 +7520,17 @@ static int gles_surface_writeback_1(CPUState *cpu, GLuint texture, GLESSurface *
         s->format == GLES_SURFACE_RGBA32 ? GL_RGBA : GL_BGRA;
     GLenum readtype = bpp == 2 && !rgb555 && !mono ? GL_UNSIGNED_SHORT_5_6_5 : GL_UNSIGNED_BYTE;
     unsigned readbpp = bpp == 2 && !rgb555 && !mono ? 2 : 4;
-#ifndef GLES_HOST_EAGL
-    if (s->format == GLES_SURFACE_RGBA16F || s->format == GLES_SURFACE_ARGB64 ||
-        s->format == GLES_SURFACE_AG32) {
+#if !defined(GLES_HOST_EAGL) || defined(GLES_HOST_EAGL2)
+    if (s->format == GLES_SURFACE_RGBA16F) {
         readfmt = GL_RGBA;
-        readtype = s->format == GLES_SURFACE_RGBA16F ? GL_HALF_FLOAT_ARB : GL_UNSIGNED_SHORT;
+        readtype = GL_HALF_FLOAT_ARB;
+        readbpp = 8;
+    }
+#endif
+#ifndef GLES_HOST_EAGL
+    if (s->format == GLES_SURFACE_ARGB64 || s->format == GLES_SURFACE_AG32) {
+        readfmt = GL_RGBA;
+        readtype = GL_UNSIGNED_SHORT;
         readbpp = 8;
     }
 #endif

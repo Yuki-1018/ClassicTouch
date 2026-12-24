@@ -901,7 +901,17 @@ int32_t Ipc::receive(Task& t, uint32_t addr, uint32_t option, uint32_t rcv_size,
             key = (e->type & TYPE_PORT_SET) ? (const void*)e->pset.get() : (const void*)e->port.get();
             if (!wport && !wset) {
                 if (e->type & TYPE_PORT_SET) wset = e->pset;
-                else { wport = e->port; wport_in_set = !wport->sets.empty(); }
+                else {
+                    wport = e->port; wport_in_set = !wport->sets.empty();
+                    if (t.exe.find("/fud") != std::string::npos) {
+                        static std::atomic<int> frn{0};
+                        if (frn.fetch_add(1) < 24)
+                            fprintf(stderr, "[fudwl] rcv-wait t%llu name=0x%x serial=%llu label=%s srights=%u sorights=%u opt=0x%x to=%u\n",
+                                    (unsigned long long)(Kernel::current() ? Kernel::current()->tid : 0ULL),
+                                    name, (unsigned long long)wport->serial, wport->label.c_str(),
+                                    wport->srights, wport->sorights, option, timeout);
+                    }
+                }
             }
         }
         if (option & kRcvTimeout) {

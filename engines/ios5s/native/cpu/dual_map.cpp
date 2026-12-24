@@ -622,7 +622,9 @@ struct Pool {
     // Set when red would end the run (no app left to close, purplish_jit_pool_relax): new code may take given-back
     // pages again until the governor leaves red. A little more footprint beats stopping iOS.
     std::atomic<bool> tight_off{false};
-    static constexpr size_t kBootFloor = 160u << 20;
+    // Below boot_floor() of live code the pool is never refused: iOS 6 needs ~140 MB at Home, while
+    // 64-bit iOS 11/12 (512 MB pool) needs ~340 MB for shared cache + SpringBoard + backboardd + Setup.
+    size_t boot_floor() const { return size >= (512u << 20) ? (368u << 20) : (160u << 20); }
     unsigned long long gov_refusals = 0;
     bool resident_range(size_t off, size_t len) const {
         if (given.empty()) return true;
@@ -640,7 +642,7 @@ struct Pool {
     bool alloc(size_t len, size_t hint, size_t* out) {
         size_t best_i = SIZE_MAX, best_off = 0, best_d = SIZE_MAX, best_len = SIZE_MAX;
         bool best_in = false;
-        const bool tight = gov_level.load(std::memory_order_relaxed) >= 2 && live >= kBootFloor &&
+        const bool tight = gov_level.load(std::memory_order_relaxed) >= 2 && live >= boot_floor() &&
                            !tight_off.load(std::memory_order_relaxed);
         auto consider = [&](size_t i, size_t off, size_t slice_len) {
             if (tight && !resident_range(off, len)) return;   // would need new resident pages
@@ -895,7 +897,7 @@ extern "C" bool purplish_jit_pool_usage(size_t* live, size_t* high_water, size_t
 // now (the caller waits again), false when it was not in effect or already lifted (the pool is really full).
 extern "C" bool purplish_jit_pool_relax(void) {
     std::lock_guard<std::mutex> g(g_pool.mu);
-    if (!g_pool.on || g_pool.gov_level.load() < 2 || g_pool.live < g_pool.kBootFloor || g_pool.tight_off.load()) return false;
+    if (!g_pool.on || g_pool.gov_level.load() < 2 || g_pool.live < g_pool.boot_floor() || g_pool.tight_off.load()) return false;
     g_pool.tight_off.store(true);
     size_t given = g_pool.given_bytes;
     fprintf(stderr, "[jit] JIT cache full in red and no app to close: new code may use given-back pages again "
