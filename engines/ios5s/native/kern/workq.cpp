@@ -426,12 +426,6 @@ Ret sys_workq_kernreturn(Kernel& k, const uint32_t* a) {
     Thread& me = k.thread();
     std::unique_lock<std::mutex> lk(k.ipc.mu);
     static const bool trace_ld = getenv("IOSUSER_TRACE_LD") != nullptr;
-    if (t.exe.find("/fud") != std::string::npos) {
-        static std::atomic<int> fwq{0};
-        if (fwq.fetch_add(1) < 40)
-            fprintf(stderr, "[fudwl] wq t%llu op=0x%x item=0x%x aff=%u prio=0x%x idle=%d thr=%d items=%zu\n",
-                    (unsigned long long)me.tid, a[0], a[1], a[2], a[3], t.wq_idle, t.wq_threads, t.wq_items.size());
-    }
     if (trace_ld && t.exe.find("lockdownd") != std::string::npos) {
         fprintf(stderr, "[ld-wq] pid %d tid %llu op=0x%x item=0x%x aff=%u prio=0x%x (idle=%d thr=%d)\n",
                 t.pid, (unsigned long long)me.tid, a[0], a[1], a[2], a[3], t.wq_idle, t.wq_threads);
@@ -737,13 +731,6 @@ void wq_enqueue_workloop_kevents(Kernel& k, Task& t, uint64_t wlh_id, std::vecto
     std::lock_guard<std::mutex> lk(k.ipc.mu);
     if (t.exiting || !t.wqthread) return;
     static const bool trace_ld = getenv("IOSUSER_TRACE_LD") != nullptr;
-    if (t.exe.find("/fud") != std::string::npos) {
-        static std::atomic<int> fenq{0};
-        if (fenq.fetch_add(1) < 32)
-            fprintf(stderr, "[fudwl] wqenq wlh=0x%llx n=%zu filt=%d ident=0x%llx ffl=0x%x idle=%d thr=%d\n",
-                    (unsigned long long)wlh_id, batch.size(), batch[0].filter,
-                    (unsigned long long)batch[0].ident, batch[0].fflags, t.wq_idle, t.wq_threads);
-    }
     if (trace_ld && t.exe.find("lockdownd") != std::string::npos) {
         fprintf(stderr, "[ld-wqenq] pid %d wlh=0x%llx n=%zu filt=%d ident=0x%llx ffl=0x%x (idle=%d thr=%d)\n",
                 t.pid, (unsigned long long)wlh_id, batch.size(), batch[0].filter,

@@ -29,7 +29,7 @@ static void seed_ios12_lightweight(const std::string& overlay) {
             char buf[512] = {};
             size_t n = fread(buf, 1, sizeof(buf) - 1, rf);
             fclose(rf);
-            if (n > 0 && strstr(buf, "ct-prune-v2") != nullptr) need_write = false;
+            if (n > 0 && strstr(buf, "ct-prune-v3") != nullptr) need_write = false;
         }
         if (need_write) {
             static const char* kPruned[] = {
@@ -59,6 +59,7 @@ static void seed_ios12_lightweight(const std::string& overlay) {
                 "com.apple.aggregated",
                 "com.apple.airtunesd",
                 "com.apple.analyticsd",
+                "com.apple.ap.adtrackingd",
                 "com.apple.appstored",
                 "com.apple.apsd",
                 "com.apple.askpermissiond",
@@ -77,6 +78,7 @@ static void seed_ios12_lightweight(const std::string& overlay) {
                 "com.apple.calaccessd",
                 "com.apple.captiveagent",
                 "com.apple.carkitd",
+                "com.apple.ckkeyrolld",
                 "com.apple.cloudd",
                 "com.apple.contacts.donation-agent",
                 "com.apple.contactsd",
@@ -139,6 +141,7 @@ static void seed_ios12_lightweight(const std::string& overlay) {
                 "com.apple.passd",
                 "com.apple.photoanalysisd",
                 "com.apple.powerd",
+                "com.apple.prdaily",
                 "com.apple.ptpd",
                 "com.apple.quicklook.ThumbnailsAgent",
                 "com.apple.rapportd",
@@ -149,6 +152,7 @@ static void seed_ios12_lightweight(const std::string& overlay) {
                 "com.apple.rtcreportingd",
                 "com.apple.searchd",
                 "com.apple.security.cloudkeychainproxy3",
+                "com.apple.seld",
                 // com.apple.sharingd NOT pruned: Setup.app -> budd
                 // (BYDaemonProximityController -> SFDeviceSetupServiceiOS -> SFService)
                 // connects to com.apple.SharingServices; when disabled, Cocoa error 4099
@@ -164,6 +168,8 @@ static void seed_ios12_lightweight(const std::string& overlay) {
                 "com.apple.telephonyutilities.callservicesd",
                 "com.apple.timed",
                 "com.apple.timezoneupdates.tzd",
+                "com.apple.tipsd",
+                "com.apple.touchsetupd",
                 "com.apple.voiced",
                 "com.apple.wcd",
                 "com.apple.wifiFirmwareLoaderLegacy",
@@ -172,7 +178,7 @@ static void seed_ios12_lightweight(const std::string& overlay) {
             };
             std::string xml =
                 "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-                "<!-- ct-prune-v2 -->\n"
+                "<!-- ct-prune-v3 -->\n"
                 "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
                 "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
                 "<plist version=\"1.0\">\n<dict>\n";
