@@ -7029,11 +7029,15 @@ static int64_t gles_bind_surface(CPUState *cpu, const uint32_t *a, uint32_t id)
         while (g_hash_table_iter_next(&it, &key, &value)) {
             GLESSurface *src = value;
             if (src->detached && GPOINTER_TO_UINT(key) != (unsigned)texture &&
-                gles_surface_same(src, surface) && !gles_surface_changed(src)) {
+                gles_surface_same(src, surface) &&
+                (!gles_surface_changed(src) || (gles_shadow_enabled() && gles_surface_matches_shadow(src)))) {
                 if (!gles_surface_copy(GPOINTER_TO_UINT(key), src, texture, target)) break;
                 WSTAT(2);
                 gles_trace_surface(cpu, surface, texture, id, "texture-copy", NULL);
-                surface->gen = src->gen;
+                surface->gen = gles_gen;
+                if (src->shadow && !nv12) {
+                    surface->shadow = g_memdup2(src->shadow, (size_t)w * h * bpp);
+                }
                 g_hash_table_replace(gh.surfaces, GUINT_TO_POINTER(texture), g_steal_pointer(&surface));
                 return 0;
             }
