@@ -3,8 +3,10 @@
 
 #include <fcntl.h>
 #include <unistd.h>
+#include <CommonCrypto/CommonDigest.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -36,12 +38,75 @@ constexpr uint32_t LC_MAIN = 0x80000028;
 constexpr uint32_t MH_MAGIC_64 = 0xfeedfacf;
 constexpr uint32_t CPU_TYPE_ARM64 = 0x0100000c;
 constexpr uint32_t LC_SEGMENT_64 = 0x19;
+constexpr uint32_t LC_CODE_SIGNATURE = 0x1d;
 constexpr uint32_t MH_PIE = 0x200000;
 constexpr uint64_t kWin = 1ull << 32;   // 64-bit task window (kern/abi64.h)
 uint64_t le64(const uint8_t* p) { uint64_t v; memcpy(&v, p, 8); return v; }
 
 uint32_t be32(const uint8_t* p) { return (p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3]; }
 uint32_t le32(const uint8_t* p) { uint32_t v; memcpy(&v, p, 4); return v; }
+
+// Matches iOS 12 dyld3::hash_rank (dyld @ 0x52610): SHA1 < SHA256_TRUNC < SHA256 < SHA384.
+uint32_t cdhash_rank(uint8_t hash_type) {
+    switch (hash_type) {
+    case 1: return 1;  // CS_HASHTYPE_SHA1
+    case 3: return 2;  // CS_HASHTYPE_SHA256_TRUNCATED
+    case 2: return 3;  // CS_HASHTYPE_SHA256
+    case 4: return 4;  // CS_HASHTYPE_SHA384
+    default: return 0;
+    }
+}
+
+bool cdhash_of_blob(const uint8_t* sb, size_t dsz, uint8_t out[20]) {
+    if (dsz < 12 || be32(sb) != 0xfade0cc0u) return false;  // CSMAGIC_EMBEDDED_SIGNATURE
+    uint32_t cnt = be32(sb + 8);
+    if ((dsz - 12) / 8 < cnt) return false;
+    const uint8_t* best = nullptr;
+    uint32_t best_len = 0, best_rank = 0;
+    for (uint32_t i = 0; i < cnt; i++) {
+        uint32_t slot = be32(sb + 12 + i * 8);
+        uint32_t boff = be32(sb + 12 + i * 8 + 4);
+        if (slot != 0 && (slot < 0x1000u || slot >= 0x1005u)) continue;  // CSSLOT_CODEDIRECTORY / ALTERNATE
+        if ((size_t)boff + 40 > dsz) continue;
+        const uint8_t* cd = sb + boff;
+        if (be32(cd) != 0xfade0c02u) continue;  // CSMAGIC_CODEDIRECTORY
+        uint32_t clen = be32(cd + 4);
+        if (clen < 40 || (size_t)boff + clen > dsz) continue;
+        uint32_t r = cdhash_rank(cd[37]);
+        if (r > best_rank) { best = cd; best_len = clen; best_rank = r; }
+    }
+    if (!best) return false;
+    uint8_t hash_type = best[37];
+    if (hash_type == 1) {
+        CC_SHA1(best, (CC_LONG)best_len, out);
+        return true;
+    }
+    if (hash_type == 2 || hash_type == 3) {
+        uint8_t digest[CC_SHA256_DIGEST_LENGTH];
+        CC_SHA256(best, (CC_LONG)best_len, digest);
+        memcpy(out, digest, 20);
+        return true;
+    }
+    if (hash_type == 4) {
+        uint8_t digest[CC_SHA384_DIGEST_LENGTH];
+        CC_SHA384(best, (CC_LONG)best_len, digest);
+        memcpy(out, digest, 20);
+        return true;
+    }
+    return false;
+}
+
+struct CdHashEntry { bool valid = false; std::array<uint8_t, 20> hash{}; };
+std::mutex g_cdhash_mu;
+std::unordered_map<std::string, CdHashEntry> g_cdhash_cache;
+
+void cache_cdhash(const std::string& path, bool want64, bool valid, const uint8_t h[20]) {
+    CdHashEntry e;
+    e.valid = valid;
+    if (valid) memcpy(e.hash.data(), h, 20);
+    std::lock_guard<std::mutex> lk(g_cdhash_mu);
+    g_cdhash_cache[(want64 ? "64:" : "32:") + path] = e;
+}
 
 #ifdef IOS_USER_VFS_EXTERN
 // Web: `path` is a guest path (kern::Vfs::resolve); files open through the vfs, handles go
@@ -106,12 +171,18 @@ bool load_macho(mem::GuestMem& m, const std::string& path, Image& out, std::stri
             if (be32(a) == CPU_TYPE_ARM64) {
                 off = be32(a + 8); size = be32(a + 12);
                 if (off + size > f.size()) { err = "fat slice past EOF"; return false; }
-                return load_macho64(m, &f[off], size, out, err, slide64);
+                bool ok = load_macho64(m, &f[off], size, out, err, slide64);
+                if (ok) cache_cdhash(path, true, out.has_cdhash, out.cdhash);
+                return ok;
             }
         }
         // no arm64 slice: fall through to the 32-bit one
     }
-    if (want64 && le32(f.data()) == MH_MAGIC_64) return load_macho64(m, f.data(), f.size(), out, err, slide64);
+    if (want64 && le32(f.data()) == MH_MAGIC_64) {
+        bool ok = load_macho64(m, f.data(), f.size(), out, err, slide64);
+        if (ok) cache_cdhash(path, true, out.has_cdhash, out.cdhash);
+        return ok;
+    }
     if (be32(f.data()) == FAT_MAGIC_BE) {
         uint32_t n = be32(&f[4]);
         // Slice: the device's subtype (armv7 / armv7s), else armv7, else the first ARM one.
@@ -167,10 +238,14 @@ bool load_macho(mem::GuestMem& m, const std::string& path, Image& out, std::stri
             out.has_main = true;
         } else if (cmd == LC_LOAD_DYLINKER) {
             out.dylinker = (const char*)(lc + le32(lc + 8));
+        } else if (cmd == LC_CODE_SIGNATURE && cmdsize >= 16) {
+            uint32_t doff = le32(lc + 8), dsz = le32(lc + 12);
+            if ((uint64_t)doff + dsz <= size) out.has_cdhash = cdhash_of_blob(h + doff, dsz, out.cdhash);
         }
         lc += cmdsize;
     }
     if (out.has_main) out.entry += out.mach_header;
+    cache_cdhash(path, false, out.has_cdhash, out.cdhash);
     return true;
 }
 
@@ -225,11 +300,80 @@ static bool load_macho64(mem::GuestMem& m, const uint8_t* h, size_t size, Image&
             out.has_main = true;
         } else if (cmd == LC_LOAD_DYLINKER) {
             out.dylinker = (const char*)(lc + le32(lc + 8));
+        } else if (cmd == LC_CODE_SIGNATURE && cmdsize >= 16) {
+            uint32_t doff = le32(lc + 8), dsz = le32(lc + 12);
+            if ((uint64_t)doff + dsz <= size) out.has_cdhash = cdhash_of_blob(h + doff, dsz, out.cdhash);
         }
         lc += cmdsize;
     }
     out.entry = out.has_main ? (uint32_t)(out.mach_header + entry) : (uint32_t)(entry - kWin);
     return true;
+}
+
+bool macho_cdhash(const std::string& path, uint8_t out[20], bool want64) {
+    const std::string key = (want64 ? "64:" : "32:") + path;
+    {
+        std::lock_guard<std::mutex> lk(g_cdhash_mu);
+        auto it = g_cdhash_cache.find(key);
+        if (it != g_cdhash_cache.end()) {
+            if (it->second.valid) memcpy(out, it->second.hash.data(), 20);
+            return it->second.valid;
+        }
+    }
+    bool valid = false;
+    uint8_t hash[20] = {};
+    int fd = open(path.c_str(), O_RDONLY);
+    if (fd >= 0) {
+        uint8_t fh[4096];
+        ssize_t n = pread(fd, fh, sizeof fh, 0);
+        if (n >= 32) {
+            off_t slice_off = 0;
+            uint32_t magic = le32(fh);
+            if (be32(fh) == FAT_MAGIC_BE) {
+                uint32_t cnt = be32(fh + 4);
+                bool picked = false;
+                for (uint32_t i = 0; i < cnt && 8 + (i + 1) * 20 <= (size_t)n; i++) {
+                    uint32_t ct = be32(fh + 8 + i * 20);
+                    if ((want64 && ct == CPU_TYPE_ARM64) || (!want64 && ct == CPU_TYPE_ARM)) {
+                        slice_off = be32(fh + 8 + i * 20 + 8);
+                        picked = true;
+                        break;
+                    }
+                    if (!picked) slice_off = be32(fh + 8 + i * 20 + 8);
+                }
+                n = pread(fd, fh, 32, slice_off);
+                magic = n >= 32 ? le32(fh) : 0;
+            }
+            if (magic == MH_MAGIC_64 || magic == MH_MAGIC) {
+                uint32_t ncmds = le32(fh + 16), scmds = le32(fh + 20);
+                size_t hsz = (magic == MH_MAGIC_64) ? 32 : 28;
+                if (scmds > 0 && scmds <= 1024 * 1024) {
+                    std::vector<uint8_t> cmds(scmds);
+                    if (pread(fd, cmds.data(), scmds, slice_off + (off_t)hsz) == (ssize_t)scmds) {
+                        size_t pos = 0;
+                        for (uint32_t i = 0; i < ncmds && pos + 8 <= scmds; i++) {
+                            uint32_t cmd = le32(cmds.data() + pos), csz = le32(cmds.data() + pos + 4);
+                            if (csz < 8) break;
+                            if (cmd == LC_CODE_SIGNATURE && pos + 16 <= scmds) {
+                                uint32_t doff = le32(cmds.data() + pos + 8), dsz = le32(cmds.data() + pos + 12);
+                                if (dsz >= 12 && dsz <= 4 * 1024 * 1024) {
+                                    std::vector<uint8_t> sb(dsz);
+                                    if (pread(fd, sb.data(), dsz, slice_off + (off_t)doff) == (ssize_t)dsz)
+                                        valid = cdhash_of_blob(sb.data(), dsz, hash);
+                                }
+                                break;
+                            }
+                            pos += csz;
+                        }
+                    }
+                }
+            }
+        }
+        close(fd);
+    }
+    cache_cdhash(path, want64, valid, hash);
+    if (valid) memcpy(out, hash, 20);
+    return valid;
 }
 
 // Executable cache mappings: GuestMem::sc_text_lo/hi (one contiguous text range on iOS 6).

@@ -16,6 +16,7 @@
 
 #include "kern/kernel.h"
 #include "kern/abi64.h"
+#include "loader/macho.h"
 #include "kern/host_time.h"
 #include "profile/profile.h"
 #include "net/net.h"
@@ -225,10 +226,9 @@ Ret sys_csops(Kernel& k, const uint32_t* a) {
             memcpy(b.data(), t->exe.c_str(), t->exe.size());
             return !usize || k.mem().write(addr, b.data(), usize) ? Ret::ok(0) : Ret::fail(EFAULT);
         }
-        case 5: {   // CDHASH: no code signature blob; 20 zero bytes
-            uint8_t z[20] = {};
-            return k.mem().write(addr, z, std::min<uint32_t>(usize, 20)) ? Ret::ok(0) : Ret::fail(EFAULT);
-        }
+        case 5:    // CDHASH (handled outside ipc.mu below)
+            exe = t->exe;
+            break;
         case 6: {   // PIDOFFSET: the code signature offset in the binary
             uint8_t z[8] = {};
             return k.mem().write(addr, z, std::min<uint32_t>(usize, 8)) ? Ret::ok(0) : Ret::fail(EFAULT);
@@ -241,6 +241,11 @@ Ret sys_csops(Kernel& k, const uint32_t* a) {
         default:
             return Ret::fail(EINVAL);
         }
+    }
+    if (op == 5) {
+        uint8_t cd[20] = {};
+        loader::macho_cdhash(k.vfs.resolve(exe, "/"), cd, k.mem().is64);
+        return k.mem().write(addr, cd, std::min<uint32_t>(usize, 20)) ? Ret::ok(0) : Ret::fail(EFAULT);
     }
     // op == 11: CS_OPS_IDENTITY -> {be32(0xfade0c02), be32(total_len), ident + '\0'}
     std::string ident = cs_identity_of(k.vfs.resolve(exe, "/"), exe);

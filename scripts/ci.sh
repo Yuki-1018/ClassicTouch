@@ -2011,7 +2011,8 @@ try:
   _k=("t"+_m.group(2)+"s"+_m.group(3)) if _m else _l[:40]
   _gh[_k]=_gh.get(_k,0)+1
  _gn=sum(1 for _l in lines if "[gles]" in _l)
- fields.append(("glesctx","gles=%d n=%d hist=%s "%(_gn,len(_gl),_gh)+" | ".join(_gl[-3:])[:600]))
+ _glonly=[_l.strip()[:160] for _l in lines if "[gles]" in _l]
+ fields.append(("glesctx","gles=%d n=%d hist=%s "%(_gn,len(_gl),_gh)+" | ".join((_glonly[:5] if _glonly else _gl[-3:]))[:800]))
  _dy=[_l.strip() for _l in lines if "[dyld]" in _l]
  _dc={}
  for _l in _dy:
@@ -2019,8 +2020,9 @@ try:
   _k=(_m.group(1),_m.group(2).split("/")[-1],_m.group(3).split("/")[-1],_m.group(4)) if _m else ("other",_l[:60],"")
   _dc[_k]=_dc.get(_k,0)+1
  _mig=sum(1 for _l in lines if "migrationpluginwrapper" in _l)
+ _migl=[_l.replace("/Users/runner/work/ClassicTouch/ClassicTouch/build/diagnose/","/")[:160] for _l in lines if "[mig]" in _l][:6]
  _gldy=[_l.replace("/Users/runner/work/ClassicTouch/ClassicTouch/build/diagnose/","/").replace("/Users/runner/work/ClassicTouch/ClassicTouch/build/diagnose-pkg/","/") for _l in _dy if any(_x in _l for _x in ("backboardd","SpringBoard","Setup.app"))]
- fields.append(("dyldctx","mig=%d total=%d GL=%s"%(_mig,len(_dy)," | ".join(_l[:260] for _l in _gldy[:14])[:2900])))
+ fields.append(("dyldctx","mig=%d migopen=%s total=%d GL=%s"%(_mig," | ".join(_migl) or "none",len(_dy)," | ".join(_l[:260] for _l in _gldy[:14])[:2200])))
 except Exception:
  fields.append(("uimsg","err"))
 try:

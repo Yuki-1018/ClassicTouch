@@ -18,6 +18,8 @@ struct Image {
     uint32_t all_image_info = 0, all_image_info_size = 0;   // dyld's __DATA,__all_image_info (xnu note_all_image_info_section)
     bool is64 = false;          // arm64 image: addresses above are offsets in the 4 GB window (kern/abi64.h)
     uint32_t text_lo = 0, text_hi = 0;   // first executable segment (arm64: window offsets); 0 = none
+    bool has_cdhash = false;    // 20-byte CDHash from LC_CODE_SIGNATURE (dyld3 executable_cdhash / csops)
+    uint8_t cdhash[20] = {};
 };
 
 // Load a Mach-O file (host path) at its preferred address. Returns false + err on failure.
@@ -25,6 +27,8 @@ struct Image {
 // slide64: added to an arm64 MH_PIE image (keeps the main executable off window offset 0, which the kernel reads as NULL).
 bool load_macho(mem::GuestMem& m, const std::string& host_path, Image& out, std::string& err, bool want64 = false,
                 uint32_t slide64 = 0);
+// Compute (and cache) the 20-byte CDHash of a signed Mach-O binary matching dyld3/XNU hash ranking.
+bool macho_cdhash(const std::string& host_path, uint8_t out[20], bool want64 = true);
 // Is this file (or a slice of it) arm64 only, i.e. has no 32-bit ARM slice?
 bool has_arm64_slice(const std::string& host_path, bool* has_arm32 = nullptr);
 

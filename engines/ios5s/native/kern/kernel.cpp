@@ -492,7 +492,21 @@ bool Kernel::load_image64(mem::GuestMem& m, const std::string& guest, const std:
     }
     if (cache_lo64) m.cow_copy_from(*cache_template64, cache_lo64, cache_hi64 - cache_lo64);
     const uint32_t stack_top = abi64::kUsrStack, stack_size = 1 << 20;
-    uint32_t sp = loader::build_stack64(m, stack_top, stack_size, main_img.mach_header, argv, envp, {path});
+    // XNU puts executable_cdhash=<40-hex> in apple[] for signed binaries; iOS 11/12 dyld3
+    // closureValid() rejects BOTH prebuilt and freshly built closures without it (falling back
+    // to dyld2 ImageLoaderMegaDylib, which bypasses on-disk dylib overrides like OpenGLES).
+    std::vector<std::string> apple{path};
+    if (main_img.has_cdhash) {
+        static const char hex[] = "0123456789abcdef";
+        std::string cd = "executable_cdhash=";
+        cd.reserve(18 + 40);
+        for (int i = 0; i < 20; i++) {
+            cd.push_back(hex[main_img.cdhash[i] >> 4]);
+            cd.push_back(hex[main_img.cdhash[i] & 0xf]);
+        }
+        apple.push_back(std::move(cd));
+    }
+    uint32_t sp = loader::build_stack64(m, stack_top, stack_size, main_img.mach_header, argv, envp, apple);
     sysctl_record_args(&m, path, argv, envp);
     ctx = cpu::Context{};
     ctx.is64 = true;

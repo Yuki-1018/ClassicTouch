@@ -147,15 +147,20 @@ static void seed_ios12_lightweight(const std::string& overlay) {
         }
     }
 
-    // Seed com.apple.migration.plist so datamigrator does not spawn dozens of
+    // Seed com.apple.migration preferences so datamigrator does not spawn dozens of
     // empty DataClassMigrators (migrationpluginwrapper) when there is no prior
-    // user data to migrate. Both the mobile and root preference domains are
-    // consulted (16H88 DataMigration), and an existing container's stale plist
-    // (older build / Unactivated era) is repaired by overwriting every boot:
-    // LastSystemVersion must equal the current build or migration reruns.
-    // LaunchServices still populates the full app DB via lsd -> installd, and
-    // Setup.app still runs normally.
+    // user data to migrate. DataMigration.framework -[DMEnvironment lastBuildVersionPref]
+    // calls CFPreferencesCopyValue(@"LastSystemVersion", @"com.apple.migration",
+    // kCFPreferencesCurrentUser, kCFPreferencesCurrentHost). On iOS 12,
+    // __CFXPreferencesGetByHostIdentifierString() returns @"" and CFPDSource formats
+    // ByHost/<domain>.<host>.plist -> ByHost/com.apple.migration..plist.
+    // Do NOT seed com.apple.DataMigration.plist (DMContext: forces migration); unlink
+    // any stale copy from earlier containers.
     if (profile::ios9plus() && !getenv("IOSUSER_NO_MIG_SEED")) {
+        for (const char* stale : {"/private/var/mobile/Library/Preferences/com.apple.DataMigration.plist",
+                                  "/private/var/root/Library/Preferences/com.apple.DataMigration.plist"}) {
+            unlink((overlay + stale).c_str());
+        }
         std::string bld = profile::os().build;
         std::string xml =
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
@@ -163,11 +168,6 @@ static void seed_ios12_lightweight(const std::string& overlay) {
             "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
             "<plist version=\"1.0\">\n<dict>\n"
             "\t<key>LastSystemVersion</key>\n\t<string>" + bld + "</string>\n"
-            "\t<key>lastBuildVersionPref</key>\n\t<string>" + bld + "</string>\n"
-            "\t<key>lastMigrationResultsPref</key>\n\t<dict>\n"
-            "\t\t<key>dmlmr_success</key>\n\t\t<true/>\n"
-            "\t\t<key>dmlmr_buildVersion</key>\n\t\t<string>" + bld + "</string>\n"
-            "\t</dict>\n"
             "\t<key>DMLastMigrationResults</key>\n\t<dict>\n"
             "\t\t<key>buildVersion</key>\n\t\t<string>" + bld + "</string>\n"
             "\t\t<key>success</key>\n\t\t<true/>\n"
@@ -175,10 +175,8 @@ static void seed_ios12_lightweight(const std::string& overlay) {
             "</dict>\n</plist>\n";
         for (const char* rel : {"/private/var/mobile/Library/Preferences/com.apple.migration.plist",
                                 "/private/var/root/Library/Preferences/com.apple.migration.plist",
-                                "/private/var/mobile/Library/Preferences/com.apple.DataMigration.plist",
-                                "/private/var/root/Library/Preferences/com.apple.DataMigration.plist",
-                                "/private/var/mobile/Library/Preferences/ByHost/com.apple.migration.00000000-0000-1000-8000-000000000001.plist",
-                                "/private/var/root/Library/Preferences/ByHost/com.apple.migration.00000000-0000-1000-8000-000000000001.plist"}) {
+                                "/private/var/mobile/Library/Preferences/ByHost/com.apple.migration..plist",
+                                "/private/var/root/Library/Preferences/ByHost/com.apple.migration..plist"}) {
             std::string mp = overlay + rel;
             // Ensure the Preferences directory exists in the overlay.
             std::string dir = mp.substr(0, mp.rfind('/'));
