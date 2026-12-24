@@ -182,6 +182,7 @@ static std::atomic<bool> g_vsync_caps{false};
 static std::string g_vsync_match;   // PURPLISH_VSYNC_APP_MATCH (test switch), written before g_vsync_caps is set
 static int vsync_cap_hz(const std::string& exe) {
     bool app = exe.find("/var/mobile/Applications/") != std::string::npos ||
+               exe.find("/var/containers/Bundle/Application/") != std::string::npos ||
                (!g_vsync_match.empty() && exe.find(g_vsync_match) != std::string::npos);
     return app ? 60 : 0;
 }
@@ -641,9 +642,9 @@ int main(int argc, char** argv) {
         hc.touchPoints = profile::os().touch_points;
         hc.v6 = profile::os().hid_v6;
         hidDev = hid::Hid::create(hc);
-        // Also publishes CMHIDTouchscreen / CMHIDButtons, and on iOS 4+ CMHIDAccelerometer / CMHIDGyro
-        // (motion events use each version's IOHIDEvent layout; iOS 3 has no gyro and stays without).
-        hid::registerUserClients(hidDev, motion_sensors(), profile::os().version[0] == '6');
+        // Also publishes CMHIDTouchscreen / CMHIDButtons, and on iOS 4+ CMHIDAccelerometer / CMHIDGyro,
+        // and on iOS 6+ CMHIDCompass (motion events use each version's IOHIDEvent layout).
+        hid::registerUserClients(hidDev, motion_sensors(), profile::major_version() >= 6);
     }
     // Networking (net/): en0 Wi-Fi over host sockets; seeds the overlay's network preferences and
     // publishes the Wi-Fi IOKit entries (before load_device_tree). --net off: lo0 only.
@@ -694,9 +695,9 @@ int main(int argc, char** argv) {
         }
         hidDev->button(map[(int)b], down);
     };
-    // Experimental 120 Hz (Settings > Graphics, PURPLISH_VSYNC_HZ=30..240): iOS 6 only for now; tried there only.
+    // Experimental high-refresh vsync (Settings > Graphics, PURPLISH_VSYNC_HZ=30..240) for iOS 6+.
     double vsync_hz = 60;
-    if (const char* e = getenv("PURPLISH_VSYNC_HZ"); e && atoi(profile::os().version) == 6) {
+    if (const char* e = getenv("PURPLISH_VSYNC_HZ"); e && profile::major_version() >= 6) {
         double hz = atof(e);
         if (hz >= 30 && hz <= 240) vsync_hz = hz;
     }

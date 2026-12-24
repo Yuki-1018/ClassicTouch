@@ -14,6 +14,7 @@ static void seed_ios12_lightweight(const std::string& overlay) {
              "/private/var/mobile",
              "/private/var/mobile/Library",
              "/private/var/mobile/Library/Preferences",
+             "/private/var/mobile/Library/mad",
              "/private/var/mobile/Library/Logs",
              "/private/var/mobile/Library/Logs/MobileContainerManager",
          }) {
@@ -226,10 +227,11 @@ static void seed_ios12_lightweight(const std::string& overlay) {
         }
 #ifdef __APPLE__
         // Guest files/dirs without com.purplish.attr appear owned by uid 0 (root);
-        // cfprefsd validates mobile (501) ownership on the Preferences path hierarchy.
+        // cfprefsd and mobileactivationd (UserName=mobile) require mobile (501) ownership.
         for (const char* md : {"/private/var/mobile",
                                "/private/var/mobile/Library",
-                               "/private/var/mobile/Library/Preferences"}) {
+                               "/private/var/mobile/Library/Preferences",
+                               "/private/var/mobile/Library/mad"}) {
             uint32_t da[3] = {501, 501, 0755};
             setxattr((overlay + md).c_str(), "com.purplish.attr", da, sizeof da, 0, XATTR_NOFOLLOW);
         }

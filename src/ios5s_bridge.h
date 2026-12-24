@@ -54,9 +54,20 @@ typedef BOOL (^ClassicIOS5sProgressBlock)(NSString *stage, uint64_t done, uint64
 - (void)sendTouchId:(uint64_t)touchId phase:(int)phase x:(int)x y:(int)y;
 - (void)sendButton:(int)buttonId down:(BOOL)down;
 - (void)sendTouchIDFingerDown:(BOOL)down known:(BOOL)known;
+- (void)sendMotionHasAccel:(BOOL)hasAccel ax:(float)ax ay:(float)ay az:(float)az
+                   hasGyro:(BOOL)hasGyro gx:(float)gx gy:(float)gy gz:(float)gz
+                    hasMag:(BOOL)hasMag mx:(float)mx my:(float)my mz:(float)mz;
+- (void)setLocationLat:(double)lat lon:(double)lon alt:(double)alt accuracy:(double)accuracy speed:(double)speed course:(double)course;
 - (void)setAppActive:(BOOL)active;
 - (void)notifyMemoryPressure:(NSString *)reason;
 - (void)setBatteryPercent:(int)percent charging:(BOOL)charging externalPower:(BOOL)externalPower;
+- (uint16_t)guestTcpPortForGuestPort:(uint16_t)guestPort;
+
++ (BOOL)installArm64BootstrapWithRootfsDir:(NSString *)rootfsDir
+                                overlayDir:(NSString *)overlayDir
+                                  cacheDir:(nullable NSString *)cacheDir
+                                  progress:(nullable ClassicIOS5sProgressBlock)progress
+                                     error:(NSError * _Nullable * _Nullable)outError;
 
 @end
 

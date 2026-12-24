@@ -131,6 +131,9 @@ bool package_ready(const std::string& pkgdir);
 // ---- jailbreak (jailbreak.cpp): a Cydia bootstrap unpacked into the overlay ----
 struct Bootstrap { const char *url, *sha256; uint64_t size; };
 const Bootstrap& cydia_bootstrap_ios6();   // Legacy-iOS-Kit freeze.tar.gz (Cydia 1.1.30), pinned commit
+const Bootstrap& cydia_bootstrap_arm64_core();    // Elucubratus arm64 core bootstrap (strap.tar.lzma, iOS 11-12)
+const Bootstrap& cydia_bootstrap_arm64_cydia();   // Elucubratus arm64 Cydia.app + cydo (cydia.tar.lzma)
+const Bootstrap& cydia_bootstrap_arm64_status();  // Elucubratus dpkg status stanza (cydia.status)
 // Download (src: URL or local file; empty = b.url) to dest, checked against b.sha256. A valid dest is kept as is.
 bool fetch_bootstrap(const Bootstrap& b, const std::string& src, const std::string& dest,
                      const std::function<bool(uint64_t, uint64_t)>& progress, std::string* err);
@@ -138,9 +141,15 @@ struct JailbreakOptions {
     std::string tarball, rootfs, overlay;   // tarball: a fetched (verified) .tar.gz
     std::function<void(uint64_t, uint64_t)> progress;
 };
+struct Arm64JailbreakOptions {
+    std::string rootfs, overlay, cache_dir;
+    // stage: "download_core", "download_cydia", "unpack_core", "unpack_cydia", "configure". Return false to cancel.
+    std::function<bool(const char* stage, uint64_t done, uint64_t total)> progress;
+};
 struct JailbreakResult { bool ok = false; std::string error; uint64_t files = 0, dirs = 0, symlinks = 0, skipped = 0, errors = 0, bytes = 0; };
 // iOS must be down (the emulator caches the overlay). Never writes into rootfs.
 JailbreakResult install_bootstrap(const JailbreakOptions& o);
+JailbreakResult install_bootstrap_arm64(const Arm64JailbreakOptions& o);
 bool overlay_jailbroken(const std::string& overlay);   // Cydia.app is in the overlay
 // Overlays unpacked before the set-user-ID marks existed: mark the bootstrap's setuid files (login, su, cydo)
 // that the host stripped. Once per overlay (<overlay>/.ios-user-suid-bootstrap); iOS must be down.

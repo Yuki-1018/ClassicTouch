@@ -29,6 +29,25 @@
 
 namespace kern {
 bool host_sockinfo(int hfd, uint64_t* so, uint64_t* conn);   // kern/host_sockinfo.cpp
+// Guest TCP port -> actual host bound port mapping (used by host IPA installer / USB mux bridge
+// to reach guest lockdownd on 62078 even when the host iOS device occupies port 62078).
+static std::mutex g_port_map_mu;
+static std::unordered_map<uint16_t, uint16_t> g_guest_port_v4;
+static std::unordered_map<uint16_t, uint16_t> g_guest_port_v6;
+
+uint16_t guest_tcp_port_lookup(uint16_t guest_port) {
+    std::lock_guard<std::mutex> lk(g_port_map_mu);
+    if (auto it = g_guest_port_v4.find(guest_port); it != g_guest_port_v4.end()) return it->second;
+    if (auto it = g_guest_port_v6.find(guest_port); it != g_guest_port_v6.end()) return it->second;
+    return 0;
+}
+
+void guest_tcp_port_clear() {
+    std::lock_guard<std::mutex> lk(g_port_map_mu);
+    g_guest_port_v4.clear();
+    g_guest_port_v6.clear();
+}
+
 namespace {
 
 // Guest sockaddr -> host sockaddr (AF_UNIX: guest path -> path relative to the overlay root).
@@ -176,10 +195,14 @@ Ret sys_bind(Kernel& k, const uint32_t* a) {
     socklen_t l;
     if (!sa_in(k, a[1], a[2], sa, l, true)) return Ret::fail(EINVAL);
     net::rewrite_bind(&sa, l);
+    uint16_t want_port = 0;
+    if (sa.ss_family == AF_INET) want_port = ntohs(((sockaddr_in*)&sa)->sin_port);
+    else if (sa.ss_family == AF_INET6) want_port = ntohs(((sockaddr_in6*)&sa)->sin6_port);
     int r = hostio::bind(s, (sockaddr*)&sa, l);
     // The guest's fixed ports share the host's port space: on an iPhone host, its own lockdownd holds
     // 62078 (iPhone OS 1.x lockdownd exits when its bind fails), and on a Mac another emulator may. The
-    // guest owns its whole port space, so take any free port instead; nothing in the guest dials these.
+    // guest owns its whole port space, so take any free port instead; record guest->host port mapping
+    // so host tools (IPA installer / lockdown client) can connect directly to guest lockdownd.
     if (r < 0 && errno == EADDRINUSE && (sa.ss_family == AF_INET || sa.ss_family == AF_INET6)) {
         uint16_t* port = sa.ss_family == AF_INET ? &((sockaddr_in*)&sa)->sin_port : &((sockaddr_in6*)&sa)->sin6_port;
         if (*port) {
@@ -187,6 +210,24 @@ Ret sys_bind(Kernel& k, const uint32_t* a) {
             *port = 0;
             r = hostio::bind(s, (sockaddr*)&sa, l);
             fprintf(stderr, "[net] %d bind: port %u in use on the host; %s\n", k.task().pid, want, r == 0 ? "bound to a free port" : strerror(errno));
+        }
+    }
+    if (r == 0 && (sa.ss_family == AF_INET || sa.ss_family == AF_INET6)) {
+        sockaddr_storage bound{};
+        socklen_t bl = sizeof bound;
+        if (getsockname(s, (sockaddr*)&bound, &bl) == 0) {
+            uint16_t actual = (bound.ss_family == AF_INET)
+                ? ntohs(((sockaddr_in*)&bound)->sin_port)
+                : (bound.ss_family == AF_INET6 ? ntohs(((sockaddr_in6*)&bound)->sin6_port) : 0);
+            if (actual) {
+                uint16_t gport = want_port ? want_port : actual;
+                std::lock_guard<std::mutex> lk(g_port_map_mu);
+                if (bound.ss_family == AF_INET) g_guest_port_v4[gport] = actual;
+                else if (bound.ss_family == AF_INET6) g_guest_port_v6[gport] = actual;
+                if (want_port == 62078)
+                    fprintf(stderr, "[net] %d guest lockdownd port 62078 -> host %s port %u\n",
+                            k.task().pid, bound.ss_family == AF_INET ? "IPv4" : "IPv6", actual);
+            }
         }
     }
     if (k.trace || r < 0) fprintf(stderr, "[net] %d bind -> %d %s\n", k.task().pid, r, r < 0 ? strerror(errno) : "");

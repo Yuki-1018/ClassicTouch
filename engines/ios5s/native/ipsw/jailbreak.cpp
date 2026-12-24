@@ -3,6 +3,7 @@
 // a jailbreak needs. Bootstrap: Legacy-iOS-Kit's freeze.tar.gz (Cydia 1.1.30, apt, dpkg, bash, coreutils...), the
 // one it installs for its iOS 6 jailbreaks. Pinned to a commit and checked by SHA-256.
 #include "ipsw.h"
+#include "lzma1.h"
 #include <CommonCrypto/CommonDigest.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -21,6 +22,33 @@ const Bootstrap& cydia_bootstrap_ios6() {
         "https://raw.githubusercontent.com/LukeZGD/Legacy-iOS-Kit/4b0a582f4d53e105be373b495734c8ed639fd634/resources/jailbreak/freeze.tar.gz",
         "15ed578226ffe74371ff7c3d2665a99f181c5597ed1aee5d95a9ef5da17a836f",
         8225876,
+    };
+    return b;
+}
+
+const Bootstrap& cydia_bootstrap_arm64_core() {
+    static const Bootstrap b = {
+        "https://assets.checkra.in/loader/ios/core/3bda4c4ddb50d7c89eec6260f42f7ba91535de64/strap.tar.lzma",
+        "d18b3fdd82e3b9f188ccff1a3fcb9a67eb1eda2c42164f109cff0c1973f01708",
+        14458876,
+    };
+    return b;
+}
+
+const Bootstrap& cydia_bootstrap_arm64_cydia() {
+    static const Bootstrap b = {
+        "https://assets.checkra.in/loader/ios/cydia/0d1e4d2daec4c4b528e918df6c20281d24a90950/cydia.tar.lzma",
+        "400abcb7cf3586ae6ebbba17eeea2b2b06c35523383fa45c2d7bcad19f6b0712",
+        1355948,
+    };
+    return b;
+}
+
+const Bootstrap& cydia_bootstrap_arm64_status() {
+    static const Bootstrap b = {
+        "https://assets.checkra.in/loader/ios/cydia/0d1e4d2daec4c4b528e918df6c20281d24a90950/cydia.status",
+        "c62e5fa64435e92293b61efcd73572ce8c0aca1a2c344df41f8124f6d7b575ff",
+        3318,
     };
     return b;
 }
@@ -392,11 +420,8 @@ JailbreakResult install_bootstrap(const JailbreakOptions& o) {
     if (std::string e = unpack_tar(tar, L, o, R, false, o.progress); !e.empty()) return fail(e);
     if (R.files == 0) return fail("tar: no files");
 
-    // APT 0.7 Strict (lib) 0.7.25.3-16 over the bootstrap's -14. Its https method (a link to http) offers TLS 1.2;
-    // -14's offers TLS 1.0 only, which GitHub Pages refuses (LukeZGD's repo: SSL -9836). Cydia also asks for the
-    // upgrade itself on first refresh (Essential, Priority required). The tarball is saurik's
-    // http://apt.saurik.com/debs/apt7-lib_0.7.25.3-16_iphoneos-arm.deb (SHA-256 dc31276f...183c985): its data.tar.lzma,
-    // owner root, plus /var/lib/dpkg/info/apt7-lib.list. GPL-2+, Debian apt 0.7.25.3 + saurik's patches.
+    // APT 0.7 Strict (lib) 0.7.25.3-16 over the bootstrap's -14 (32-bit iOS 6 only, when embedded).
+#if defined(__has_embed) && __has_embed("bootstrap/apt7-lib_0.7.25.3-16.tar.gz")
     {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wc23-extensions"
@@ -421,6 +446,7 @@ JailbreakResult install_bootstrap(const JailbreakOptions& o) {
         if (zr != Z_STREAM_END) return fail("apt7-lib: gunzip");
         if (std::string e = unpack_tar(apt, L, o, R, true, nullptr); !e.empty()) return fail("apt7-lib: " + e);
     }
+#endif
     {   // dpkg's status: drop com.saurik.patcyh's stanza, apt7-lib is -16 (stanzas end at a blank line)
         std::string dir;
         if (resolve_dir(L, "/private/var/lib/dpkg", &dir)) {
@@ -482,6 +508,169 @@ JailbreakResult install_bootstrap(const JailbreakOptions& o) {
     // started by the syslogd wrapper (apprt/ios/guest/syslogd-wrap.c). installd's app cache is left alone.
     R.ok = R.errors == 0;
     if (!R.ok) R.error = std::to_string(R.errors) + " bootstrap files could not be written";
+    return R;
+}
+
+static bool read_whole_file(const std::string& path, std::vector<uint8_t>& out, std::string* err) {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) { if (err) *err = "cannot open " + path; return false; }
+    fseeko(f, 0, SEEK_END);
+    off_t sz = ftello(f);
+    fseeko(f, 0, SEEK_SET);
+    if (sz <= 0 || sz > (256ll << 20)) { fclose(f); if (err) *err = "invalid file size: " + path; return false; }
+    out.resize((size_t)sz);
+    bool ok = fread(out.data(), 1, out.size(), f) == out.size();
+    fclose(f);
+    if (!ok && err) *err = "read failed: " + path;
+    return ok;
+}
+
+JailbreakResult install_bootstrap_arm64(const Arm64JailbreakOptions& o) {
+    JailbreakResult R;
+    auto fail = [&](const std::string& e) { R.error = e; return R; };
+    struct stat st;
+    if (stat((o.rootfs + "/sbin/launchd").c_str(), &st) != 0) return fail("no rootfs at " + o.rootfs);
+    mkdir(o.overlay.c_str(), 0755);
+    if (stat(o.overlay.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) return fail("cannot create overlay at " + o.overlay);
+    std::string cache = o.cache_dir.empty() ? (o.overlay + "/.jb-cache") : o.cache_dir;
+    mkdir(cache.c_str(), 0755);
+
+    std::string err;
+    const std::string core_path = cache + "/strap-arm64.tar.lzma";
+    const std::string cydia_path = cache + "/cydia-arm64.tar.lzma";
+    const std::string status_path = cache + "/cydia-arm64.status";
+
+    auto dl_cb = [&](const char* stage) {
+        return [&, stage](uint64_t d, uint64_t t) -> bool {
+            return !o.progress || o.progress(stage, d, t);
+        };
+    };
+    if (!fetch_bootstrap(cydia_bootstrap_arm64_core(), "", core_path, dl_cb("Downloading Bootstrap (Elucubratus arm64)..."), &err))
+        return fail(err);
+    if (!fetch_bootstrap(cydia_bootstrap_arm64_cydia(), "", cydia_path, dl_cb("Downloading Cydia (arm64)..."), &err))
+        return fail(err);
+    if (!fetch_bootstrap(cydia_bootstrap_arm64_status(), "", status_path, dl_cb("Downloading Cydia metadata..."), &err))
+        return fail(err);
+
+    Layers L{o.rootfs, o.overlay};
+    JailbreakOptions jo;
+    jo.rootfs = o.rootfs;
+    jo.overlay = o.overlay;
+
+    // 1. Decompress & unpack core Elucubratus arm64 bootstrap
+    {
+        if (o.progress && !o.progress("Extracting Bootstrap (arm64)...", 0, 100)) return fail("cancelled");
+        std::vector<uint8_t> lz, tar;
+        if (!read_whole_file(core_path, lz, &err)) return fail(err);
+        if (!lzma1_decompress(lz.data(), lz.size(), tar, &err)) return fail("core bootstrap: " + err);
+        lz.clear(); lz.shrink_to_fit();
+        bool cancelled = false;
+        std::string e = unpack_tar(tar, L, jo, R, true, [&](uint64_t d, uint64_t t) {
+            if (!cancelled && o.progress && !o.progress("Extracting Bootstrap (arm64)...", d, t)) cancelled = true;
+        });
+        if (cancelled) return fail("cancelled");
+        if (!e.empty()) return fail("core bootstrap: " + e);
+    }
+
+    // 2. Decompress & unpack arm64 Cydia.app + cydo
+    {
+        if (o.progress && !o.progress("Installing Cydia (arm64)...", 0, 100)) return fail("cancelled");
+        std::vector<uint8_t> lz, tar;
+        if (!read_whole_file(cydia_path, lz, &err)) return fail(err);
+        if (!lzma1_decompress(lz.data(), lz.size(), tar, &err)) return fail("cydia: " + err);
+        lz.clear(); lz.shrink_to_fit();
+        bool cancelled = false;
+        std::string e = unpack_tar(tar, L, jo, R, true, [&](uint64_t d, uint64_t t) {
+            if (!cancelled && o.progress && !o.progress("Installing Cydia (arm64)...", d, t)) cancelled = true;
+        });
+        if (cancelled) return fail("cancelled");
+        if (!e.empty()) return fail("cydia: " + e);
+    }
+
+    if (o.progress) o.progress("Configuring Cydia & dpkg...", 90, 100);
+
+    // 3. Merge cydia.status into dpkg/status (Elucubratus stores dpkg DB in /Library/dpkg/status)
+    {
+        std::vector<uint8_t> cstat;
+        if (read_whole_file(status_path, cstat, &err)) {
+            std::string dpkg_dir;
+            if (!resolve_dir(L, "/Library/dpkg", &dpkg_dir) || !mkdirs_ov(L, dpkg_dir)) {
+                dpkg_dir = "/Library/dpkg";
+                mkdirs_ov(L, dpkg_dir);
+            }
+            std::string sp = o.overlay + dpkg_dir + "/status";
+            std::ifstream in(sp, std::ios::binary);
+            std::string cur((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            in.close();
+            if (cur.find("Package: cydia\n") == std::string::npos) {
+                if (!cur.empty() && cur.back() != '\n') cur += '\n';
+                if (!cur.empty() && (cur.size() < 2 || cur[cur.size() - 2] != '\n')) cur += '\n';
+                cur.append(reinterpret_cast<const char*>(cstat.data()), cstat.size());
+                write_file(sp, reinterpret_cast<const uint8_t*>(cur.data()), cur.size(), 0644);
+            }
+        }
+    }
+
+    // 4. Prevent Cydia stashing & configure working arm64 apt repos (Bingner Elucubratus + BigBoss)
+    write_file(o.overlay + "/.cydia_no_stash", nullptr, 0, 0644);
+    write_file(o.overlay + "/.installed_unc0ver", nullptr, 0, 0644);
+    {
+        std::string apt_dir;
+        if (resolve_dir(L, "/private/etc/apt/sources.list.d", &apt_dir) && mkdirs_ov(L, apt_dir)) {
+            static const char kAptSources[] =
+                "deb https://apt.bingner.com/ ios/1443.00 main\n"
+                "deb http://apt.thebigboss.org/repofiles/cydia/ stable main\n";
+            write_file(o.overlay + apt_dir + "/cydia.list",
+                       reinterpret_cast<const uint8_t*>(kAptSources), sizeof(kAptSources) - 1, 0644);
+        }
+        std::string meta_dir;
+        if (resolve_dir(L, "/private/var/lib/cydia", &meta_dir) && mkdirs_ov(L, meta_dir)) {
+            static const char kArm64Meta[] =
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+                "<plist version=\"1.0\">\n<dict>\n"
+                "\t<key>Version</key><integer>1</integer>\n"
+                "\t<key>Sources</key>\n\t<dict>\n"
+                "\t\t<key>deb:https://apt.bingner.com/:ios/1443.00</key>\n"
+                "\t\t<dict><key>Type</key><string>deb</string><key>URI</key><string>https://apt.bingner.com/</string>"
+                "<key>Distribution</key><string>ios/1443.00</string><key>Sections</key><array><string>main</string></array></dict>\n"
+                "\t\t<key>deb:http://apt.thebigboss.org/repofiles/cydia/:stable</key>\n"
+                "\t\t<dict><key>Type</key><string>deb</string><key>URI</key><string>http://apt.thebigboss.org/repofiles/cydia/</string>"
+                "<key>Distribution</key><string>stable</string><key>Sections</key><array><string>main</string></array></dict>\n"
+                "\t</dict>\n</dict>\n</plist>\n";
+            write_file(o.overlay + meta_dir + "/metadata.plist",
+                       reinterpret_cast<const uint8_t*>(kArm64Meta), sizeof(kArm64Meta) - 1, 0644);
+        }
+    }
+
+    // 5. One-shot LaunchDaemon to register /Applications/Cydia.app with LaunchServices on first boot
+    {
+        std::string ld_dir = "/System/Library/LaunchDaemons";
+        if (mkdirs_ov(L, ld_dir)) {
+            static const char kUicachePlist[] =
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+                "<plist version=\"1.0\">\n<dict>\n"
+                "\t<key>Label</key><string>com.classictouch.uicache</string>\n"
+                "\t<key>ProgramArguments</key><array>\n"
+                "\t\t<string>/bin/sh</string>\n"
+                "\t\t<string>-c</string>\n"
+                "\t\t<string>if [ ! -f /var/lib/cydia/.uicache_done ]; then sleep 4; /usr/bin/uicache -p /Applications/Cydia.app &amp;&amp; touch /var/lib/cydia/.uicache_done; fi</string>\n"
+                "\t</array>\n"
+                "\t<key>RunAtLoad</key><true/>\n"
+                "\t<key>UserName</key><string>root</string>\n"
+                "</dict>\n</plist>\n";
+            write_file(o.overlay + ld_dir + "/com.classictouch.uicache.plist",
+                       reinterpret_cast<const uint8_t*>(kUicachePlist), sizeof(kUicachePlist) - 1, 0644);
+        }
+    }
+
+    if (o.progress) o.progress("Bootstrap & Cydia ready", 100, 100);
+    R.ok = (R.files > 0 && R.errors == 0 && overlay_jailbroken(o.overlay));
+    if (!R.ok && R.error.empty()) {
+        R.error = R.errors ? (std::to_string(R.errors) + " bootstrap files could not be written")
+                           : "Cydia.app missing after bootstrap unpack";
+    }
     return R;
 }
 

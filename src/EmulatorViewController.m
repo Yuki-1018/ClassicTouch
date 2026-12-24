@@ -3555,8 +3555,8 @@ static UIImage *ClassicHardwareSymbolImage(NSString *symbolName, UIImageSymbolCo
 
 - (void)forwardMotionSample {
     if (!__atomic_load_n(&_isEmulating, __ATOMIC_ACQUIRE)) return;
-    if (!_runtime && !_isAndroidMode) return;
-    if (!_isAndroidMode && !__atomic_load_n(&_boardSupportsAccel, __ATOMIC_ACQUIRE)) return;
+    if (!_runtime && !_isAndroidMode && !_isIOS5sMode) return;
+    if (!_isAndroidMode && !_isIOS5sMode && !__atomic_load_n(&_boardSupportsAccel, __ATOMIC_ACQUIRE)) return;
 
     struct timespec ts = {0, 0};
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -3669,6 +3669,23 @@ static UIImage *ClassicHardwareSymbolImage(NSString *symbolName, UIImageSymbolCo
     }
 
     _lastMotionNs = nowNs;
+
+    if (_isIOS5sMode && _ios5sBridge) {
+        // host::MotionSample expects CoreMotion g units (upright portrait ~= (0, -1, 0)) and rad/s.
+        [_ios5sBridge sendMotionHasAccel:YES
+                                      ax:(float)(-ax / 9.80665)
+                                      ay:(float)(-ay / 9.80665)
+                                      az:(float)(-az / 9.80665)
+                                 hasGyro:YES
+                                      gx:(float)gx
+                                      gy:(float)gy
+                                      gz:(float)gz
+                                  hasMag:NO
+                                      mx:0.0f
+                                      my:0.0f
+                                      mz:0.0f];
+        return;
+    }
 
     if (_isAndroidMode && _pfnAndroidAccel) {
         _pfnAndroidAccel((float)ax, (float)ay, (float)az);
@@ -5759,7 +5776,39 @@ cleanup:
         NSString *rootDir = [self.baseDirPath stringByAppendingPathComponent:@"rootfs"];
         NSString *dtPath = [self.baseDirPath stringByAppendingPathComponent:@"DeviceTree.bin"];
         NSString *overlayDir = [self.stateDirPath stringByAppendingPathComponent:@"overlay"];
-        [[NSFileManager defaultManager] createDirectoryAtPath:overlayDir withIntermediateDirectories:YES attributes:nil error:nil];
+        NSFileManager *ovFm = [NSFileManager defaultManager];
+        [ovFm createDirectoryAtPath:overlayDir withIntermediateDirectories:YES attributes:nil error:nil];
+
+        // If this is a jailbroken (-jb) base with jb-overlay/, seed the container overlay on first boot
+        // (preserving symlinks; libios5s refreshes .ios-user-suid host inodes right before launchd).
+        NSString *jbOverlay = [self.baseDirPath stringByAppendingPathComponent:@"jb-overlay"];
+        NSString *cydiaMarker = [overlayDir stringByAppendingPathComponent:@"Applications/Cydia.app/Info.plist"];
+        if ([ovFm fileExistsAtPath:[jbOverlay stringByAppendingPathComponent:@"Applications/Cydia.app/Info.plist"]] &&
+            ![ovFm fileExistsAtPath:cydiaMarker]) {
+            NSDirectoryEnumerator *en = [ovFm enumeratorAtPath:jbOverlay];
+            NSString *rel = nil;
+            while ((rel = [en nextObject])) {
+                NSString *src = [jbOverlay stringByAppendingPathComponent:rel];
+                NSString *dst = [overlayDir stringByAppendingPathComponent:rel];
+                NSDictionary *attrs = [ovFm attributesOfItemAtPath:src error:nil];
+                NSString *ftype = attrs[NSFileType];
+                if ([ftype isEqualToString:NSFileTypeDirectory]) {
+                    [ovFm createDirectoryAtPath:dst withIntermediateDirectories:YES attributes:nil error:nil];
+                } else if ([ftype isEqualToString:NSFileTypeSymbolicLink]) {
+                    NSString *target = [ovFm destinationOfSymbolicLinkAtPath:src error:nil];
+                    if (target.length > 0) {
+                        [ovFm createDirectoryAtPath:[dst stringByDeletingLastPathComponent] withIntermediateDirectories:YES attributes:nil error:nil];
+                        [ovFm removeItemAtPath:dst error:nil];
+                        [ovFm createSymbolicLinkAtPath:dst withDestinationPath:target error:nil];
+                    }
+                } else if ([ftype isEqualToString:NSFileTypeRegular]) {
+                    if (![ovFm fileExistsAtPath:dst]) {
+                        [ovFm createDirectoryAtPath:[dst stringByDeletingLastPathComponent] withIntermediateDirectories:YES attributes:nil error:nil];
+                        [ovFm copyItemAtPath:src toPath:dst error:nil];
+                    }
+                }
+            }
+        }
 
         // Auto-detect exact iOS 7.0.1-12.5.8 version from rootfs SystemVersion.plist; empty spec falls back to libios5s auto-detect.
         NSString *board = ([self.baseDirPath containsString:@"n53ap"] || [self.baseDirPath containsString:@"iPhone6,2"])
@@ -5772,6 +5821,11 @@ cleanup:
             : @"";
         ClassicIOS5sBridge *bridge = [[ClassicIOS5sBridge alloc] init];
         _ios5sBridge = bridge;
+        __weak ClassicIOS5sBridge *weakBridge = bridge;
+        self.usbBridge = [IOSUsbMuxBridge directLoopbackBridgeWithPortLookup:^uint16_t(uint16_t guestPort) {
+            ClassicIOS5sBridge *b = weakBridge;
+            return b ? [b guestTcpPortForGuestPort:guestPort] : 0;
+        }];
         __weak typeof(self) weakSelf = self;
         NSError *startErr = nil;
         BOOL ok = [bridge startWithRootDir:rootDir
@@ -5826,10 +5880,15 @@ cleanup:
             dispatch_async(dispatch_get_main_queue(), ^{
                 UIDevice *dev = [UIDevice currentDevice];
                 dev.batteryMonitoringEnabled = YES;
-                int pct = dev.batteryLevel >= 0.0f ? (int)lroundf(dev.batteryLevel * 100.0f) : 100;
-                BOOL charging = (dev.batteryState == UIDeviceBatteryStateCharging || dev.batteryState == UIDeviceBatteryStateFull);
-                BOOL ext = (dev.batteryState == UIDeviceBatteryStateCharging || dev.batteryState == UIDeviceBatteryStateFull);
-                [bridge setBatteryPercent:pct charging:charging externalPower:ext];
+                [self syncIOS5sBatteryState];
+                [[NSNotificationCenter defaultCenter] addObserver:self
+                                                         selector:@selector(syncIOS5sBatteryState)
+                                                             name:UIDeviceBatteryLevelDidChangeNotification
+                                                           object:nil];
+                [[NSNotificationCenter defaultCenter] addObserver:self
+                                                         selector:@selector(syncIOS5sBatteryState)
+                                                             name:UIDeviceBatteryStateDidChangeNotification
+                                                           object:nil];
             });
         }
         return;
@@ -5878,6 +5937,8 @@ cleanup:
     if (!__atomic_load_n(&_isEmulating, __ATOMIC_ACQUIRE)) return;
     __atomic_store_n(&_isEmulating, NO, __ATOMIC_RELEASE);
     if (_isIOS5sMode && _ios5sBridge) {
+        [self.usbBridge stop];
+        self.usbBridge = nil;
         [_ios5sBridge stop];
     }
     if (_isWinRTMode && _pfnWinrtQuit) {
@@ -5983,6 +6044,15 @@ cleanup:
     if (self.isBeingDismissed || self.isMovingFromParentViewController) {
         [self stopEmulation];
     }
+}
+
+- (void)syncIOS5sBatteryState {
+    if (!_isIOS5sMode || !_ios5sBridge) return;
+    UIDevice *dev = [UIDevice currentDevice];
+    int pct = dev.batteryLevel >= 0.0f ? (int)lroundf(dev.batteryLevel * 100.0f) : 100;
+    BOOL charging = (dev.batteryState == UIDeviceBatteryStateCharging);
+    BOOL ext = (dev.batteryState == UIDeviceBatteryStateCharging || dev.batteryState == UIDeviceBatteryStateFull);
+    [_ios5sBridge setBatteryPercent:pct charging:charging externalPower:ext];
 }
 
 - (void)dealloc {

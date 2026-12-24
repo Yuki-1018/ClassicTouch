@@ -4,6 +4,8 @@
 #include "ios5s_api.h"
 #include "bio/mesa.h"
 #include "cpu/jit_pcache.h"
+#include "hid/gps.h"
+#include "host/display.h"
 #include "ipsw/ipsw.h"
 
 #include <atomic>
@@ -26,6 +28,10 @@ extern "C" bool ios_user_request_reboot(int howto);
 extern "C" int ios_user_memory_pressure(const char *why);
 extern "C" void ios_user_network_resume(void);
 extern "C" bool purplish_jit_pool_setup_late(void);
+namespace kern {
+uint16_t guest_tcp_port_lookup(uint16_t guest_port);
+void guest_tcp_port_clear();
+}
 #ifdef IOS_USER_GLES
 extern "C" void gles_host_set_app_active(int active);
 #endif
@@ -159,6 +165,7 @@ extern "C" void ios_user_fatal_hook(int code, const char *why) {
 
 extern "C" int ios_user_reboot_hook(int howto) {
     const bool halt = (howto & 8) != 0;
+    kern::guest_tcp_port_clear();
     cpu::jit_pcache_finish();
     fprintf(stderr, "[ios5s] guest %s (howto=0x%x)\n", halt ? "powered off" : "restarting", howto);
     if (!halt) {
@@ -329,6 +336,35 @@ extern "C" int ios5s_run(const char *root_dir,
         install_guest_opengles(overlay_dir);
     }
 
+    // Ensure arm64 jailbreak setuid marks (.ios-user-suid) match current host inodes in this overlay
+    // (copying jb-overlay into a fresh container assigns new host inodes).
+    if (ipsw::overlay_jailbroken(overlay_dir)) {
+        std::string suidPath = std::string(overlay_dir) + "/.ios-user-suid";
+        FILE *sf = fopen(suidPath.c_str(), "wb");
+        if (sf) {
+            static const char *kSuidBins[] = {
+                "/usr/libexec/cydia/cydo",
+                "/bin/su",
+                "/usr/bin/login",
+                "/usr/bin/passwd",
+                "/sbin/umount",
+                "/usr/bin/snappy",
+                "/usr/bin/quota",
+            };
+            for (const char *rel : kSuidBins) {
+                struct stat sst{};
+                std::string full = std::string(overlay_dir) + rel;
+                if (stat(full.c_str(), &sst) == 0 && S_ISREG(sst.st_mode)) {
+                    fprintf(sf, "%llu\n", (unsigned long long)sst.st_ino);
+                }
+            }
+            fclose(sf);
+        }
+    }
+
+    // Wire host CoreLocation -> guest /dev/gps (only activates if guest opens /dev/gps).
+    gps::set_host_start(&host::start_location);
+
     // Ensure JIT dual-map/flip/MAP_JIT pool is initialized even if JIT was activated after dlopen().
     purplish_jit_pool_setup_late();
 
@@ -417,4 +453,54 @@ extern "C" void ios5s_set_app_active(int active) {
 
 extern "C" void ios5s_memory_pressure(const char *why) {
     ios_user_memory_pressure(why ? why : "host");
+}
+
+extern "C" void ios5s_set_location(double lat, double lon, double alt, double accuracy, double speed, double course) {
+    gps::Fix f{};
+    f.lat = lat;
+    f.lon = lon;
+    f.alt = alt;
+    f.accuracy = accuracy;
+    f.speed = speed;
+    f.course = course;
+    gps::set_fix(f);
+}
+
+extern "C" uint16_t ios5s_get_guest_tcp_port(uint16_t guest_port) {
+    return kern::guest_tcp_port_lookup(guest_port);
+}
+
+extern "C" int ios5s_install_bootstrap_arm64(const char *rootfs_dir,
+                                             const char *overlay_dir,
+                                             const char *cache_dir,
+                                             ios5s_progress_cb_t progress_cb,
+                                             void *progress_ctx,
+                                             char *err_buf,
+                                             size_t err_cap) {
+    if (!rootfs_dir || !overlay_dir) {
+        if (err_buf && err_cap) snprintf(err_buf, err_cap, "invalid arguments");
+        return -1;
+    }
+    ipsw::Arm64JailbreakOptions opts;
+    opts.rootfs = rootfs_dir;
+    opts.overlay = overlay_dir;
+    if (cache_dir && *cache_dir) opts.cache_dir = cache_dir;
+    if (progress_cb) {
+        opts.progress = [progress_cb, progress_ctx, last = std::chrono::steady_clock::time_point{},
+                         last_stage = std::string{}](const char *stage, uint64_t done, uint64_t total) mutable -> bool {
+            auto now = std::chrono::steady_clock::now();
+            if (done < total && last_stage == stage &&
+                now - last < std::chrono::milliseconds(100))
+                return true;
+            last = now;
+            last_stage = stage;
+            return progress_cb(stage, done, total, progress_ctx) != 0;
+        };
+    }
+    ipsw::JailbreakResult res = ipsw::install_bootstrap_arm64(opts);
+    if (!res.ok) {
+        if (err_buf && err_cap) snprintf(err_buf, err_cap, "%s", res.error.c_str());
+        return -1;
+    }
+    return 0;
 }

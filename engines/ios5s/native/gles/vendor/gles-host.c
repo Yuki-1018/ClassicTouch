@@ -1147,7 +1147,7 @@ static GLuint gles_webgl_bound_surface, gles_webgl_present_tex;
  * gles_webgl_drain_errors (after the writeback readPixels has synced the pipeline anyway) and given to the guest's
  * next glGetError. Elsewhere this is plain glGetError.
  */
-#ifdef GLES_HOST_WEBGL
+#if defined(GLES_HOST_WEBGL) || defined(GLES_HOST_EAGL2)
 #define gles_check_error() (gles_strict ? glGetError() : (GLenum)GL_NO_ERROR)
 #else
 #define gles_check_error() glGetError()
@@ -1194,6 +1194,10 @@ static void gles_read_switches(void)
     v = getenv("IT_GLES_DIRECT");
     gles_direct = v ? atoi(v) : 0;
     if (gles_direct) fprintf(stderr, "[gles-webgl] direct present on: display surfaces go to the page as ImageBitmaps\n");
+#elif defined(GLES_HOST_EAGL2)
+    /* On iOS EAGL2 (GLES-over-Metal), per-draw glGetError acquires the context lock and stalls command batching;
+     * gles_pointer_ok already validates pointer state in C tables. Set IT_GLES_STRICT=1 to re-enable. */
+    gles_strict = v ? atoi(v) : 0;
 #else
     gles_strict = v ? atoi(v) : 1;
 #endif

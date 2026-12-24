@@ -21,6 +21,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 + (nullable instancetype)startWithError:(NSError * _Nullable * _Nullable)error;
 
+/// Direct loopback bridge for in-process engines (e.g. libios5s) where guest daemons
+/// (lockdownd, afcd, mobile_installation_proxy) bind host loopback TCP ports directly.
++ (instancetype)directLoopbackBridgeWithPortLookup:(uint16_t (^)(uint16_t guestPort))portLookup;
+
 /// Opens a tunneled TCP stream to `port` inside the emulated guest.
 /// Returns a connected POSIX socket descriptor (>= 0) owned by the caller, or -1 on error.
 - (int)connectToGuestPort:(uint16_t)port timeout:(NSTimeInterval)timeout error:(NSError * _Nullable * _Nullable)error;

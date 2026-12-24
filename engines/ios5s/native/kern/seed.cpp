@@ -470,7 +470,7 @@ static void seed_camera_plugin(const std::string& root, const std::string& overl
 // LocationServicesEnabled (the Settings > Privacy switch, normally turned on in Setup, which NOSETUP skips) only
 // when absent, so a user's "off" stays; CompassIgnoreCalibration every boot. IOSUSER_NO_GPS=1 leaves the domain alone.
 static void seed_location(const std::string& overlay) {
-    if (getenv("IOSUSER_NO_GPS") || profile::os().version[0] != '6') return;
+    if (getenv("IOSUSER_NO_GPS") || profile::major_version() < 6) return;
     const std::string dir = overlay + "/private/var/mobile/Library/Preferences", path = dir + "/com.apple.locationd.plist";
     CFPropertyListRef pl = read_plist(path);
     CFMutableDictionaryRef d = pl && CFGetTypeID(pl) == CFDictionaryGetTypeID() ? (CFMutableDictionaryRef)pl : nullptr;
@@ -494,7 +494,15 @@ static void seed_location(const std::string& overlay) {
         if (CFDataRef out = CFPropertyListCreateData(nullptr, d, kCFPropertyListBinaryFormat_v1_0, 0, nullptr)) {
             for (const char* p : {"/private", "/private/var", "/private/var/mobile", "/private/var/mobile/Library"}) mkdir((overlay + p).c_str(), 0755);
             mkdir(dir.c_str(), 0755);
-            if (FILE* o = fopen(path.c_str(), "wb")) { fwrite(CFDataGetBytePtr(out), 1, (size_t)CFDataGetLength(out), o); fclose(o); }
+            if (FILE* o = fopen(path.c_str(), "wb")) {
+                fwrite(CFDataGetBytePtr(out), 1, (size_t)CFDataGetLength(out), o);
+                fclose(o);
+                chmod(path.c_str(), 0644);
+#ifdef __APPLE__
+                uint32_t fa[3] = {501, 501, 0644};
+                setxattr(path.c_str(), "com.purplish.attr", fa, sizeof fa, 0, XATTR_NOFOLLOW);
+#endif
+            }
             CFRelease(out);
         }
     }
@@ -621,7 +629,7 @@ static void seed_assistant(const std::string& overlay) {
 // PURPLISH_ROOTCA=0 / IOSUSER_ROOTCA=0 skips the merge (rows added before stay).
 static void seed_truststore(const std::string& overlay) {
 #ifdef IOS_USER_ROOTCA
-    if (profile::os().version[0] != '6') return;
+    if (profile::major_version() < 6) return;
     for (const char* e : {"PURPLISH_ROOTCA", "IOSUSER_ROOTCA"})
         if (const char* v = getenv(e); v && !strcmp(v, "0")) return;
     for (const char* d : {"/private", "/private/var"}) mkdir((overlay + d).c_str(), 0755);
@@ -635,7 +643,9 @@ static void seed_truststore(const std::string& overlay) {
         sqlite3_close(db);
         return;
     }
-    if (!existed) chmod(path.c_str(), 0600);
+    // World-readable so both root (iOS 6 securityd) and _securityd (iOS 11/12 trustd) can read modern Root CAs.
+    if (!existed) chmod(path.c_str(), 0644);
+    else chmod(path.c_str(), 0644);
     // securityd's own schema (SecTrustStoreServer), so it accepts a store it did not create.
     sqlite3_exec(db, "CREATE TABLE IF NOT EXISTS tsettings(sha1 BLOB NOT NULL DEFAULT '',subj BLOB NOT NULL DEFAULT '',"
                      "tset BLOB,data BLOB,PRIMARY KEY(sha1));CREATE INDEX IF NOT EXISTS isubj ON tsettings(subj);",

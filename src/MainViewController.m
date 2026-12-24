@@ -2857,8 +2857,13 @@ static __weak MainViewController *sCurrentMainVC = nil;
     NSString *base = [[self basesDirectory] stringByAppendingPathComponent:entryId];
     NSFileManager *fm = [NSFileManager defaultManager];
     if ([entryId hasPrefix:@"ios5s-"]) {
-        return [fm fileExistsAtPath:[base stringByAppendingPathComponent:@"rootfs/sbin/launchd"]] &&
-               [fm fileExistsAtPath:[base stringByAppendingPathComponent:@"DeviceTree.bin"]];
+        BOOL baseOk = [fm fileExistsAtPath:[base stringByAppendingPathComponent:@"rootfs/sbin/launchd"]] &&
+                      [fm fileExistsAtPath:[base stringByAppendingPathComponent:@"DeviceTree.bin"]];
+        if (!baseOk) return NO;
+        if ([entryId hasSuffix:@"-jb"]) {
+            return [fm fileExistsAtPath:[base stringByAppendingPathComponent:@"jb-overlay/Applications/Cydia.app/Info.plist"]];
+        }
+        return YES;
     }
     if ([entryId hasPrefix:@"ut-virt-"]) {
         return [fm fileExistsAtPath:[base stringByAppendingPathComponent:@"rootfs.ext4"]] &&
@@ -3048,8 +3053,11 @@ static __weak MainViewController *sCurrentMainVC = nil;
 #pragma mark - Step-by-Step Creation Wizard (端末 -> OS -> コンテナ名)
 
 - (BOOL)supportsCydiaForEntry:(CatalogEntry *)entry {
-    if ([entry.platform isEqualToString:@"ios5s"] ||
-        [entry.platform isEqualToString:@"android"] || [entry.platform isEqualToString:@"firefoxos"] ||
+    if ([entry.platform isEqualToString:@"ios5s"]) {
+        NSInteger major = [[entry.version componentsSeparatedByString:@"."].firstObject integerValue];
+        return major == 11 || major == 12;
+    }
+    if ([entry.platform isEqualToString:@"android"] || [entry.platform isEqualToString:@"firefoxos"] ||
         [entry.platform isEqualToString:@"winrt"] || [entry.platform isEqualToString:@"chromeos"] ||
         [entry.platform isEqualToString:@"ubuntutouch"]) {
         return NO;
@@ -4287,14 +4295,17 @@ static void firmware_progress_callback(int pct, const char *step_name) {
     BOOL isIOS5s = ([entry.platform isEqualToString:@"ios5s"] || [entry.entryId hasPrefix:@"ios5s-"]);
     BOOL isFirefoxOS = !isIOS5s && ([entry.platform isEqualToString:@"firefoxos"] || [entry.entryId hasPrefix:@"fxos-"]);
     BOOL isAndroid = !isIOS5s && (isFirefoxOS || ([entry.platform isEqualToString:@"android"] || [entry.entryId hasPrefix:@"android-"]));
-    NSString *baseId = (!isAndroid && !isIOS5s && installCydia) ? [NSString stringWithFormat:@"%@-jb", entry.entryId] : entry.entryId;
+    NSString *baseId = (!isAndroid && installCydia) ? [NSString stringWithFormat:@"%@-jb", entry.entryId] : entry.entryId;
+    NSString *ios5sVer = entry.version.length > 0 ? entry.version : @"12.5.8";
     NSString *progressTitle = isIOS5s
-        ? @"iPhone 5s (iOS 12.5.8) イメージを構築中"
+        ? (installCydia
+            ? [NSString stringWithFormat:@"iPhone 5s (iOS %@ + Cydia) を構築中", ios5sVer]
+            : [NSString stringWithFormat:@"iPhone 5s (iOS %@) イメージを構築中", ios5sVer])
         : (isAndroid
             ? L(@"building_android_storage")
             : (installCydia ? L(@"building_device_storage_cydia") : L(@"building_device_storage")));
     NSString *progressDetail = isIOS5s
-        ? @"APFS ルートファイルシステムを展開中..."
+        ? (installCydia ? @"Bootstrap & Cydia (arm64) を準備中..." : @"APFS ルートファイルシステムを展開中...")
         : (isAndroid ? L(@"extracting_android_images") : L(@"decrypting_rootfs_nand"));
     [self showProgress:progressTitle detail:progressDetail];
     self.cancelButton.hidden = YES;
@@ -4302,7 +4313,9 @@ static void firmware_progress_callback(int pct, const char *step_name) {
 
     NSString *catalogPath = [self catalogFilePath];
     NSString *guestToolsPath = [self guestToolsDirectory];
-    NSString *outDir = [[self basesDirectory] stringByAppendingPathComponent:baseId];
+    NSString *basesRoot = [self basesDirectory];
+    NSString *outDir = [basesRoot stringByAppendingPathComponent:baseId];
+    NSString *stockDir = [basesRoot stringByAppendingPathComponent:entry.entryId];
 
     // Clean any prior incomplete preparation to avoid "not an empty directory" error
     [[NSFileManager defaultManager] removeItemAtPath:outDir error:nil];
@@ -4328,22 +4341,57 @@ static void firmware_progress_callback(int pct, const char *step_name) {
             NSString *defStage = ([entry.fsType isEqualToString:@"hfs"] || entry.rootfsKey.length > 0)
                 ? @"Decrypting & Extracting HFS+..."
                 : @"Extracting APFS...";
-            BOOL ok = [ClassicIOS5sBridge prepareIPSWAtPathOrURL:ipswURL.path
-                                                     intoBaseDir:outDir
-                                                           board:board
-                                                       rootfsKey:entry.rootfsKey
-                                                           dtKey:entry.dtKey
-                                                            dtIV:entry.dtIV
-                                                        progress:^BOOL(NSString *stage, uint64_t done, uint64_t total) {
-                int pct = (total > 0) ? (int)((done * 100ULL) / total) : 0;
-                if (pct > 100) pct = 100;
-                NSString *stCopy = [stage copy];
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    self.progressBar.progress = (float)pct / 100.0f;
-                    self.progressDetailLabel.text = [NSString stringWithFormat:@"%@ (%d%%)", stCopy.length > 0 ? stCopy : defStage, pct];
-                });
-                return YES;
-            } error:&ios5sErr];
+            NSFileManager *bgFm = [NSFileManager defaultManager];
+            NSString *extractTarget = installCydia ? stockDir : outDir;
+            BOOL stockAlreadyReady = installCydia &&
+                [bgFm fileExistsAtPath:[stockDir stringByAppendingPathComponent:@"rootfs/sbin/launchd"]] &&
+                [bgFm fileExistsAtPath:[stockDir stringByAppendingPathComponent:@"DeviceTree.bin"]];
+            BOOL ok = YES;
+            if (!stockAlreadyReady) {
+                [bgFm removeItemAtPath:extractTarget error:nil];
+                [bgFm createDirectoryAtPath:extractTarget withIntermediateDirectories:YES attributes:nil error:nil];
+                ok = [ClassicIOS5sBridge prepareIPSWAtPathOrURL:ipswURL.path
+                                                    intoBaseDir:extractTarget
+                                                          board:board
+                                                      rootfsKey:entry.rootfsKey
+                                                          dtKey:entry.dtKey
+                                                           dtIV:entry.dtIV
+                                                       progress:^BOOL(NSString *stage, uint64_t done, uint64_t total) {
+                    int pct = (total > 0) ? (int)((done * 100ULL) / total) : 0;
+                    if (pct > 100) pct = 100;
+                    NSString *stCopy = [stage copy];
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        self.progressBar.progress = (float)pct / 100.0f;
+                        self.progressDetailLabel.text = [NSString stringWithFormat:@"%@ (%d%%)", stCopy.length > 0 ? stCopy : defStage, pct];
+                    });
+                    return YES;
+                } error:&ios5sErr];
+            }
+            if (ok && installCydia) {
+                // Share read-only rootfs & DeviceTree.bin via symlinks (0 extra GB) and build arm64 Bootstrap + Cydia in jb-overlay/.
+                NSString *relRootfs = [NSString stringWithFormat:@"../%@/rootfs", entry.entryId];
+                NSString *relDt = [NSString stringWithFormat:@"../%@/DeviceTree.bin", entry.entryId];
+                [bgFm removeItemAtPath:[outDir stringByAppendingPathComponent:@"rootfs"] error:nil];
+                [bgFm removeItemAtPath:[outDir stringByAppendingPathComponent:@"DeviceTree.bin"] error:nil];
+                [bgFm createSymbolicLinkAtPath:[outDir stringByAppendingPathComponent:@"rootfs"] withDestinationPath:relRootfs error:nil];
+                [bgFm createSymbolicLinkAtPath:[outDir stringByAppendingPathComponent:@"DeviceTree.bin"] withDestinationPath:relDt error:nil];
+                NSString *jbOverlay = [outDir stringByAppendingPathComponent:@"jb-overlay"];
+                [bgFm createDirectoryAtPath:jbOverlay withIntermediateDirectories:YES attributes:nil error:nil];
+                NSString *jbCache = [basesRoot stringByAppendingPathComponent:@".bootstrap-cache"];
+                ok = [ClassicIOS5sBridge installArm64BootstrapWithRootfsDir:[stockDir stringByAppendingPathComponent:@"rootfs"]
+                                                                 overlayDir:jbOverlay
+                                                                   cacheDir:jbCache
+                                                                   progress:^BOOL(NSString *stage, uint64_t done, uint64_t total) {
+                    int pct = (total > 0) ? (int)((done * 100ULL) / total) : 0;
+                    if (pct > 100) pct = 100;
+                    NSString *stCopy = [stage copy];
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        self.progressBar.progress = (float)pct / 100.0f;
+                        self.progressDetailLabel.text = [NSString stringWithFormat:@"%@ (%d%%)", stCopy.length > 0 ? stCopy : @"Bootstrap & Cydia...", pct];
+                    });
+                    return YES;
+                } error:&ios5sErr];
+            }
             ret = ok ? 0 : -1;
         } else if (isFirefoxOS) {
             ret = lighttouch_firefoxos_prepare(

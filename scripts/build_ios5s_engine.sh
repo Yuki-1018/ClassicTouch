@@ -100,7 +100,8 @@ for src in \
     "$IOS5S_NATIVE/ipsw/crypt.cpp" \
     "$IOS5S_NATIVE/ipsw/hfsplus.cpp" \
     "$IOS5S_NATIVE/ipsw/apfs.cpp" \
-    "$IOS5S_NATIVE/ipsw/build.cpp"
+    "$IOS5S_NATIVE/ipsw/build.cpp" \
+    "$IOS5S_NATIVE/ipsw/jailbreak.cpp"
 do
     obj="$IOS5S_BUILD/objs/$(basename "${src%.*}").o"
     if [ ! -f "$obj" ] || [ "$src" -nt "$obj" ]; then

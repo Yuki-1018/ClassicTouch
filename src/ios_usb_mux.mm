@@ -532,7 +532,8 @@ void IOSUsbMuxState::handleMuxInput(const uint8_t *buf, size_t len) {
     size_t muxHdrSize = (muxVersion < 2) ? 8 : sizeof(MuxHeader);
     if (len < muxHdrSize) return;
     if (muxVersion >= 2) {
-        devRxSeq = ntohs(mhdr->rx_seq);
+        // Echo the device's tx_seq back in our next rx_seq (usbmux v2 sequence ack).
+        devRxSeq = ntohs(mhdr->tx_seq);
     }
 
     if (proto == kMuxProtoVersion) {
@@ -579,6 +580,7 @@ void IOSUsbMuxState::run() {
 
         std::vector<uint8_t> pktBuf;
         uint32_t maxPayload = kUsbMtu - uint32_t(sizeof(MuxHeader)) - uint32_t(sizeof(MuxTcpHeader));
+        std::vector<uint8_t> txScratch(maxPayload);
         auto lastPoll = std::chrono::steady_clock::now();
 
         while (!stopping.load() && qemuFd >= 0) {
@@ -660,11 +662,10 @@ void IOSUsbMuxState::run() {
                 uint32_t sendable = (c->rxWin > sentInFlight) ? (c->rxWin - sentInFlight) : 0;
                 uint32_t cap = std::min<uint32_t>(sendable, maxPayload);
                 if (cap > 0) {
-                    std::vector<uint8_t> out(cap);
-                    ssize_t r = recv(c->hostFd, out.data(), cap, 0);
+                    ssize_t r = recv(c->hostFd, txScratch.data(), cap, 0);
                     if (r > 0) {
                         hadTraffic = true;
-                        if (!sendTcp(c, kThAck, out.data(), size_t(r))) {
+                        if (!sendTcp(c, kThAck, txScratch.data(), size_t(r))) {
                             closeConn(c, false);
                             break;
                         }
@@ -727,11 +728,19 @@ void IOSUsbMuxState::run() {
 
 @interface IOSUsbMuxBridge () {
     std::unique_ptr<IOSUsbMuxState> _state;
+    uint16_t (^_directPortLookup)(uint16_t guestPort);
 }
 @property (nonatomic, readwrite, copy) NSString *tcpAddress;
 @end
 
 @implementation IOSUsbMuxBridge
+
++ (instancetype)directLoopbackBridgeWithPortLookup:(uint16_t (^)(uint16_t guestPort))portLookup {
+    IOSUsbMuxBridge *bridge = [[IOSUsbMuxBridge alloc] init];
+    bridge->_directPortLookup = [portLookup copy];
+    bridge.tcpAddress = @"127.0.0.1:direct";
+    return bridge;
+}
 
 + (nullable instancetype)startWithError:(NSError * _Nullable * _Nullable)error {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -780,6 +789,9 @@ void IOSUsbMuxState::run() {
 }
 
 - (BOOL)deviceAttached {
+    if (_directPortLookup) {
+        return _directPortLookup(62078) != 0;
+    }
     return _state && _state->active.load();
 }
 
@@ -790,7 +802,77 @@ void IOSUsbMuxState::run() {
     return [NSString stringWithUTF8String:_state->udid.c_str()];
 }
 
+static int connectLoopbackTCP(uint16_t hostPort, NSTimeInterval timeout) {
+    auto tryFamily = [&](int family) -> int {
+        int s = socket(family, SOCK_STREAM, 0);
+        if (s < 0) return -1;
+        setNoSigPipe(s);
+        int one = 1;
+        setsockopt(s, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+        int flags = fcntl(s, F_GETFL, 0);
+        if (flags >= 0) fcntl(s, F_SETFL, flags | O_NONBLOCK);
+
+        sockaddr_storage ss{};
+        socklen_t slen = 0;
+        if (family == AF_INET) {
+            auto *sa = reinterpret_cast<sockaddr_in *>(&ss);
+            sa->sin_family = AF_INET;
+            sa->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            sa->sin_port = htons(hostPort);
+            slen = sizeof(sockaddr_in);
+        } else {
+            auto *sa6 = reinterpret_cast<sockaddr_in6 *>(&ss);
+            sa6->sin6_family = AF_INET6;
+            sa6->sin6_addr = in6addr_loopback;
+            sa6->sin6_port = htons(hostPort);
+            slen = sizeof(sockaddr_in6);
+        }
+        int rc = connect(s, reinterpret_cast<sockaddr *>(&ss), slen);
+        if (rc < 0 && errno == EINPROGRESS) {
+            int ms = std::max<int>(500, int(timeout * 1000));
+            pollfd pfd{s, POLLOUT, 0};
+            if (poll(&pfd, 1, ms) > 0) {
+                int soerr = 0;
+                socklen_t el = sizeof(soerr);
+                if (getsockopt(s, SOL_SOCKET, SO_ERROR, &soerr, &el) == 0 && soerr == 0) {
+                    rc = 0;
+                }
+            }
+        }
+        if (rc != 0) {
+            close(s);
+            return -1;
+        }
+        if (flags >= 0) fcntl(s, F_SETFL, flags);
+        int secs = std::max<int>(1, int(timeout));
+        timeval tv{secs, 0};
+        setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+        setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+        return s;
+    };
+    int fd = tryFamily(AF_INET);
+    if (fd < 0) fd = tryFamily(AF_INET6);
+    return fd;
+}
+
 - (int)connectToGuestPort:(uint16_t)port timeout:(NSTimeInterval)timeout error:(NSError * _Nullable * _Nullable)error {
+    if (_directPortLookup) {
+        uint16_t mapped = _directPortLookup(port);
+        uint16_t targetPort = mapped ? mapped : port;
+        if (!targetPort) {
+            if (error) {
+                *error = [NSError errorWithDomain:@"IOSUsbMuxBridge" code:ENOTCONN userInfo:@{NSLocalizedDescriptionKey: @"仮想iPhoneのlockdowndがまだ起動していません。起動完了後にもう一度お試しください。"}];
+            }
+            return -1;
+        }
+        int fd = connectLoopbackTCP(targetPort, timeout);
+        if (fd < 0 && error) {
+            *error = [NSError errorWithDomain:@"IOSUsbMuxBridge"
+                                         code:ECONNREFUSED
+                                     userInfo:@{NSLocalizedDescriptionKey: [NSString stringWithFormat:NSLocalizedString(@"usbmux_err_guest_port_connect", nil), port]}];
+        }
+        return fd;
+    }
     if (!_state || !_state->active.load()) {
         if (error) {
             *error = [NSError errorWithDomain:@"IOSUsbMuxBridge" code:ENOTCONN userInfo:@{NSLocalizedDescriptionKey: @"仮想iPhoneのUSB接続がまだ確立されていません。起動完了後にもう一度お試しください。"}];
@@ -844,6 +926,7 @@ void IOSUsbMuxState::run() {
 }
 
 - (void)stop {
+    _directPortLookup = nil;
     if (_state) {
         _state->stopping.store(true);
         if (_state->listenFd >= 0) {

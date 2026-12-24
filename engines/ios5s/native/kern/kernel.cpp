@@ -382,10 +382,14 @@ bool Kernel::load_image64(mem::GuestMem& m, const std::string& guest, const std:
         if (!cache_template64) {
             cache_template64 = std::make_unique<mem::GuestMem>();
             std::string e2;
-            uint32_t b = loader::map_shared_cache(*cache_template64, vfs.resolve("/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"), e2, &cache_hi64);
+            const std::string cache_path64 = vfs.resolve("/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64");
+            uint32_t b = loader::map_shared_cache(*cache_template64, cache_path64, e2, &cache_hi64);
             if (!b) fprintf(stderr, "ios-user: arm64 shared cache not mapped (%s); dyld will load dylibs itself\n", e2.c_str());
             cache_lo64 = b;
-            if (b) cpu::set_shared_code_range64(abi64::kBias | b, abi64::kBias | cache_hi64);
+            if (b) {
+                cpu::set_shared_code_range64(abi64::kBias | b, abi64::kBias | cache_hi64);
+                if (!getenv("IOSUSER_REAL_MIS")) patch_mis64(*cache_template64, cache_path64);
+            }
             if (b && getenv("PURPLISH_DYLD_NO_CLOSURES") && atoi(getenv("PURPLISH_DYLD_NO_CLOSURES")) != 0) {
                 // dyld_cache_header: platform@216, formatVersion+dylibsExpectedOnDisk bit8@220 (measured header #451, Gemini-verified); @232 is maxSlide.
                 // Setting the last makes guest dyld load dylibs from disk (overlay OpenGLES shim)
@@ -1104,6 +1108,106 @@ void Kernel::patch_mis(mem::GuestMem& m, const std::string& cache_path) {
         return;
     }
     if (trace) fprintf(stderr, "[kern] libmis MISValidateSignatureAndCopyInfo not stubbed (%s): installd checks signatures\n", profile::os().version);
+}
+// 64-bit arm64 shared cache symbol lookup (dyld_shared_cache_arm64 LC_SYMTAB).
+static uint64_t cache_export64(const std::string& cache_path, const char* image, const char* sym) {
+    int fd = open(cache_path.c_str(), O_RDONLY);
+    if (fd < 0) return 0;
+    auto rd = [&](uint64_t off, void* dst, size_t n) { return pread(fd, dst, n, (off_t)off) == (ssize_t)n; };
+    uint32_t hdr[4] = {};
+    struct Map { uint64_t addr, size, fileoff; uint32_t maxp, initp; };
+    std::vector<Map> maps;
+    if (rd(16, hdr, 16) && hdr[1] > 0 && hdr[1] < 16) {
+        maps.resize(hdr[1]);
+        if (!rd(hdr[0], maps.data(), maps.size() * sizeof(Map))) maps.clear();
+    }
+    auto off = [&](uint64_t a) -> int64_t {
+        for (const Map& m : maps) if (a >= m.addr && a < m.addr + m.size) return (int64_t)(a - m.addr + m.fileoff);
+        return -1;
+    };
+    uint64_t found = 0;
+    const size_t il = strlen(image), sl = strlen(sym);
+    for (uint32_t i = 0; !maps.empty() && !found && i < hdr[3] && i < 8192; i++) {
+        struct { uint64_t addr, mtime, inode; uint32_t pathoff, pad; } info;
+        char name[512] = {};
+        if (!rd(hdr[2] + 32ull * i, &info, sizeof info) || pread(fd, name, sizeof name - 1, info.pathoff) <= 0) break;
+        size_t nl = strlen(name);
+        if (nl < il || strcmp(name + nl - il, image) != 0) continue;
+        int64_t h = off(info.addr);
+        uint32_t mh[8] = {};
+        if (h < 0 || !rd((uint64_t)h, mh, sizeof mh) || mh[0] != 0xfeedfacfu) break;
+        uint64_t p = (uint64_t)h + 32;
+        for (uint32_t c = 0; c < mh[4] && !found; c++) {
+            uint32_t lc[6] = {};
+            if (!rd(p, lc, sizeof lc) || lc[1] < 8) break;
+            if (lc[0] == 2 /* LC_SYMTAB */ && lc[3] < 2000000) {
+                std::vector<uint8_t> nl_(lc[3] * 16ull);
+                if (!rd(lc[2], nl_.data(), nl_.size())) break;
+                for (uint32_t k = 0; k < lc[3] && !found; k++) {
+                    const uint8_t* e = &nl_[k * 16ull];
+                    uint32_t strx = 0; uint64_t val = 0; uint8_t type = e[4];
+                    memcpy(&strx, e, 4); memcpy(&val, e + 8, 8);
+                    if ((type & 0xe0) || (type & 0x0e) != 0x0e || !val) continue;
+                    char s[128] = {};
+                    if (pread(fd, s, std::min(sl + 1, sizeof s - 1), (off_t)lc[4] + strx) <= 0) continue;
+                    if (memcmp(s, sym, sl + 1) == 0) found = val;
+                }
+            }
+            p += lc[1];
+        }
+        break;
+    }
+    close(fd);
+    return found;
+}
+// Arm64 iOS 7-12 libmis signature validation stub: iOS 11/12 installd (MICodeSigningVerifier)
+// requires *outInfo to be a non-NULL retained CFDictionaryRef when MISValidateSignatureAndCopyInfo
+// returns 0 (otherwise it fails with 0xe8008001 / MIInstallerErrorDomain Code=13). Because
+// Task::csflags clears CS_ENFORCEMENT (0x1000), installd's codeSigningEnforcementIsDisabled is YES
+// and accepts an empty dictionary for system apps, overlay dylibs, Cydia, and unsigned IPAs.
+void Kernel::patch_mis64(mem::GuestMem& m, const std::string& cache_path) {
+    const uint64_t mis_va = cache_export64(cache_path, "/libmis.dylib", "_MISValidateSignatureAndCopyInfo");
+    const uint64_t cf_va = cache_export64(cache_path, "/CoreFoundation", "_CFDictionaryCreate");
+    if (!mis_va || !cf_va || (mis_va >> 32) != 1 || (cf_va >> 32) != 1) {
+        fprintf(stderr, "[kern] arm64 libmis not stubbed (mis=0x%llx cf=0x%llx)\n",
+                (unsigned long long)mis_va, (unsigned long long)cf_va);
+        return;
+    }
+    const int64_t rel = (int64_t)cf_va - (int64_t)(mis_va + 0x24);
+    if (rel < -(1ll << 27) || rel >= (1ll << 27) || (rel & 3)) {
+        fprintf(stderr, "[kern] arm64 libmis BL out of range (rel=%lld)\n", (long long)rel);
+        return;
+    }
+    const uint32_t bl_insn = 0x94000000u | (uint32_t)(((uint64_t)rel >> 2) & 0x03ffffffu);
+    const uint32_t stub[15] = {
+        0xb40001a2u, // cbz x2, +0x34
+        0xa9be7bfdu, // stp x29, x30, [sp, #-32]!
+        0xf9000be2u, // str x2, [sp, #16]
+        0xd2800000u, // mov x0, #0
+        0xd2800001u, // mov x1, #0
+        0xd2800002u, // mov x2, #0
+        0xd2800003u, // mov x3, #0
+        0xd2800004u, // mov x4, #0
+        0xd2800005u, // mov x5, #0
+        bl_insn,     // bl _CFDictionaryCreate
+        0xf9400be1u, // ldr x1, [sp, #16]
+        0xf9000020u, // str x0, [x1]
+        0xa8c27bfdu, // ldp x29, x30, [sp], #32
+        0x52800000u, // mov w0, #0
+        0xd65f03c0u, // ret
+    };
+    const uint32_t win_addr = (uint32_t)mis_va;
+    m.host_loading = true;
+    const bool ok = m.write(win_addr, stub, sizeof stub);
+    // Also stub _MISValidateUPP if present so enterprise/profile checks never reject sideloaded apps.
+    const uint64_t upp_va = cache_export64(cache_path, "/libmis.dylib", "_MISValidateUPP");
+    if (upp_va && (upp_va >> 32) == 1) {
+        const uint32_t ret0[2] = {0x52800000u, 0xd65f03c0u};
+        m.write((uint32_t)upp_va, ret0, sizeof ret0);
+    }
+    m.host_loading = false;
+    fprintf(stderr, "[kern] arm64 libmis MISValidateSignatureAndCopyInfo stubbed at 0x%llx (CFDictionaryCreate=0x%llx) ok=%d\n",
+            (unsigned long long)mis_va, (unsigned long long)cf_va, (int)ok);
 }
 // No shared cache (iPhone OS 1/2: libmis.dylib is mapped from its file, and MobileInstallation checks signatures in
 // the installing process): the same stub, in Thumb-1 (armv6 has no cbz): movs r0,#0; cmp r2,#0; beq 1f; str r0,[r2];

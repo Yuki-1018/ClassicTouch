@@ -18,9 +18,13 @@ struct IOS5sFns {
     decltype(&ios5s_send_touch) send_touch = nullptr;
     decltype(&ios5s_send_button) send_button = nullptr;
     decltype(&ios5s_send_touchid_finger) send_touchid_finger = nullptr;
+    decltype(&ios5s_send_motion) send_motion = nullptr;
+    decltype(&ios5s_set_location) set_location = nullptr;
     decltype(&ios5s_set_app_active) set_app_active = nullptr;
     decltype(&ios5s_memory_pressure) memory_pressure = nullptr;
     decltype(&ios5s_set_battery) set_battery = nullptr;
+    decltype(&ios5s_get_guest_tcp_port) get_guest_tcp_port = nullptr;
+    decltype(&ios5s_install_bootstrap_arm64) install_bootstrap_arm64 = nullptr;
 };
 
 static IOS5sFns g_fns;
@@ -51,9 +55,13 @@ static BOOL ensure_loaded(NSError **outError) {
         g_fns.send_touch = (decltype(&ios5s_send_touch))dlsym(h, "ios5s_send_touch");
         g_fns.send_button = (decltype(&ios5s_send_button))dlsym(h, "ios5s_send_button");
         g_fns.send_touchid_finger = (decltype(&ios5s_send_touchid_finger))dlsym(h, "ios5s_send_touchid_finger");
+        g_fns.send_motion = (decltype(&ios5s_send_motion))dlsym(h, "ios5s_send_motion");
+        g_fns.set_location = (decltype(&ios5s_set_location))dlsym(h, "ios5s_set_location");
         g_fns.set_app_active = (decltype(&ios5s_set_app_active))dlsym(h, "ios5s_set_app_active");
         g_fns.memory_pressure = (decltype(&ios5s_memory_pressure))dlsym(h, "ios5s_memory_pressure");
         g_fns.set_battery = (decltype(&ios5s_set_battery))dlsym(h, "ios5s_set_battery");
+        g_fns.get_guest_tcp_port = (decltype(&ios5s_get_guest_tcp_port))dlsym(h, "ios5s_get_guest_tcp_port");
+        g_fns.install_bootstrap_arm64 = (decltype(&ios5s_install_bootstrap_arm64))dlsym(h, "ios5s_install_bootstrap_arm64");
         if (!g_fns.prepare_ipsw || !g_fns.run || !g_fns.set_frame_callback) {
             g_load_err = @"libios5s.dylib missing required exported symbols";
             g_fns.handle = nullptr;
@@ -282,6 +290,54 @@ static void iosurface_trampoline(void *iosurfaceRef, int w, int h, void *ctx) {
 
 - (void)setBatteryPercent:(int)percent charging:(BOOL)charging externalPower:(BOOL)externalPower {
     if (g_fns.set_battery) g_fns.set_battery(percent, charging ? 1 : 0, externalPower ? 1 : 0);
+}
+
+- (void)sendMotionHasAccel:(BOOL)hasAccel ax:(float)ax ay:(float)ay az:(float)az
+                   hasGyro:(BOOL)hasGyro gx:(float)gx gy:(float)gy gz:(float)gz
+                    hasMag:(BOOL)hasMag mx:(float)mx my:(float)my mz:(float)mz {
+    if (g_fns.send_motion) {
+        g_fns.send_motion(hasAccel ? 1 : 0, ax, ay, az,
+                          hasGyro ? 1 : 0, gx, gy, gz,
+                          hasMag ? 1 : 0, mx, my, mz);
+    }
+}
+
+- (void)setLocationLat:(double)lat lon:(double)lon alt:(double)alt accuracy:(double)accuracy speed:(double)speed course:(double)course {
+    if (g_fns.set_location) g_fns.set_location(lat, lon, alt, accuracy, speed, course);
+}
+
+- (uint16_t)guestTcpPortForGuestPort:(uint16_t)guestPort {
+    return g_fns.get_guest_tcp_port ? g_fns.get_guest_tcp_port(guestPort) : 0;
+}
+
++ (BOOL)installArm64BootstrapWithRootfsDir:(NSString *)rootfsDir
+                                overlayDir:(NSString *)overlayDir
+                                  cacheDir:(nullable NSString *)cacheDir
+                                  progress:(nullable ClassicIOS5sProgressBlock)progress
+                                     error:(NSError * _Nullable * _Nullable)outError {
+    if (!ensure_loaded(outError)) return NO;
+    if (!g_fns.install_bootstrap_arm64) {
+        if (outError) {
+            *outError = [NSError errorWithDomain:@"ClassicIOS5s" code:3 userInfo:@{NSLocalizedDescriptionKey: @"libios5s.dylib does not export ios5s_install_bootstrap_arm64"}];
+        }
+        return NO;
+    }
+    char errBuf[512] = {};
+    int rc = g_fns.install_bootstrap_arm64(rootfsDir.fileSystemRepresentation,
+                                           overlayDir.fileSystemRepresentation,
+                                           cacheDir.length > 0 ? cacheDir.fileSystemRepresentation : nullptr,
+                                           progress ? progress_trampoline : nullptr,
+                                           (__bridge void *)progress,
+                                           errBuf,
+                                           sizeof(errBuf));
+    if (rc != 0) {
+        if (outError) {
+            NSString *msg = errBuf[0] ? [NSString stringWithUTF8String:errBuf] : @"iPhone 5s arm64 bootstrap install failed";
+            *outError = [NSError errorWithDomain:@"ClassicIOS5s" code:4 userInfo:@{NSLocalizedDescriptionKey: msg}];
+        }
+        return NO;
+    }
+    return YES;
 }
 
 @end

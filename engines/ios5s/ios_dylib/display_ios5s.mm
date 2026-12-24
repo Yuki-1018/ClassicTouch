@@ -300,6 +300,10 @@ public:
     void injectBattery(int pct, bool charging, bool external) {
         if (cb.battery) cb.battery(pct, charging, external);
     }
+
+    void injectMotion(const MotionSample &m) {
+        if (cb.motion) cb.motion(m);
+    }
 };
 
 std::unique_ptr<Display> Display::create(int width, int height, const std::string &, DisplayCallbacks cb, bool) {
@@ -337,4 +341,16 @@ extern "C" void ios5s_set_battery(int percent, int charging, int external) {
     std::lock_guard<std::mutex> lk(host::g_disp_mu);
     if (!host::g_disp) return;
     host::g_disp->injectBattery(percent, charging != 0, external != 0);
+}
+
+extern "C" void ios5s_send_motion(int has_accel, float ax, float ay, float az,
+                                  int has_gyro, float gx, float gy, float gz,
+                                  int has_mag, float mx, float my, float mz) {
+    std::lock_guard<std::mutex> lk(host::g_disp_mu);
+    if (!host::g_disp) return;
+    host::MotionSample m{};
+    m.hasAccel = has_accel != 0; m.ax = ax; m.ay = ay; m.az = az;
+    m.hasGyro = has_gyro != 0;   m.gx = gx; m.gy = gy; m.gz = gz;
+    m.hasMag = has_mag != 0;     m.mx = mx; m.my = my; m.mz = mz;
+    host::g_disp->injectMotion(m);
 }

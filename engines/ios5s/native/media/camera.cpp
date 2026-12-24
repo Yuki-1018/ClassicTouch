@@ -194,10 +194,14 @@ struct JpegClient : UserClient {
 }  // namespace
 
 void registerCamera(std::shared_ptr<gfx::Gfx> g) {
-    if (!profile::camera_plugin() || !g) return;
-    kern::iokit::register_service("AppleH1CamIn", {"AppleH1CamIn"}, "<dict></dict>");
-    kern::iokit::register_user_client("AppleH1CamIn", [](const std::string&, uint32_t) { return std::make_unique<CameraClient>(); });
-    kern::iokit::register_service("AppleJPEGDriver", {"AppleJPEGDriver"}, "<dict></dict>");
-    kern::iokit::register_user_client("AppleJPEGDriver", [g](const std::string&, uint32_t) { return std::make_unique<JpegClient>(g); });
+    if (!g) return;
+    if (profile::camera_plugin()) {
+        kern::iokit::register_service("AppleH1CamIn", {"AppleH1CamIn"}, "<dict></dict>");
+        kern::iokit::register_user_client("AppleH1CamIn", [](const std::string&, uint32_t) { return std::make_unique<CameraClient>(); });
+    }
+    if (profile::camera_plugin() || profile::major_version() >= 6) {
+        kern::iokit::register_service("AppleJPEGDriver", {"AppleJPEGDriver"}, "<dict></dict>");
+        kern::iokit::register_user_client("AppleJPEGDriver", [g](const std::string&, uint32_t) { return std::make_unique<JpegClient>(g); });
+    }
 }
 }  // namespace media

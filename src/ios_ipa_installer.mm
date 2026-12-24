@@ -112,6 +112,13 @@ static bool targetFromGuest(const std::string &product, const std::string &ios, 
         out.arch = "armv6";
     } else if (product == "iPhone5,2" || product == "iPhone5,1") {
         out.arch = "armv7s";
+    } else if (product == "iPhone6,1" || product == "iPhone6,2" ||
+               product.rfind("iPhone7,", 0) == 0 || product.rfind("iPhone8,", 0) == 0 ||
+               product.rfind("iPhone9,", 0) == 0 || product.rfind("iPhone1", 0) == 0 ||
+               product.rfind("iPad4,", 0) == 0 || product.rfind("iPad5,", 0) == 0 ||
+               product.rfind("iPad6,", 0) == 0 || product.rfind("iPad7,", 0) == 0 ||
+               product.rfind("iPod7,", 0) == 0 || product.rfind("iPod9,", 0) == 0) {
+        out.arch = "arm64";
     } else {
         out.arch = "armv7";
     }
@@ -309,13 +316,25 @@ static bool readZipEntry(FILE *f, const ZipEntry &entry, uint64_t limit,
 }
 
 struct ArmSliceInfo {
+    uint32_t cpu = 0;      // 12 = CPU_TYPE_ARM, 0x0100000C = CPU_TYPE_ARM64
     uint32_t subtype = 0;
     bool hasMinimum = false;
     std::array<uint32_t, 3> minimum{0, 0, 0};
 };
 
 static bool parseArmSlice(const uint8_t *data, size_t len, ArmSliceInfo &out, NSError **error) {
-    if (len < 28 || le32(data) != 0xFEEDFACEu) {
+    if (len < 28) {
+        if (error) *error = makeIpaError(20, NSLocalizedString(@"ipa_err_unsupported_binary_format", nil));
+        return false;
+    }
+    uint32_t magic = le32(data);
+    bool is64 = (magic == 0xFEEDFACFu);
+    if (!is64 && magic != 0xFEEDFACEu) {
+        if (error) *error = makeIpaError(20, NSLocalizedString(@"ipa_err_unsupported_binary_format", nil));
+        return false;
+    }
+    size_t hdrSize = is64 ? 32 : 28;
+    if (len < hdrSize) {
         if (error) *error = makeIpaError(20, NSLocalizedString(@"ipa_err_unsupported_binary_format", nil));
         return false;
     }
@@ -324,26 +343,29 @@ static bool parseArmSlice(const uint8_t *data, size_t len, ArmSliceInfo &out, NS
     uint32_t filetype = le32(data + 12);
     uint32_t ncmds = le32(data + 16);
     uint32_t sizeofcmds = le32(data + 20);
-    if (cpu != 12 || filetype != 2 || ncmds > 65536 || 28 + sizeofcmds > len) {
+    bool validCpu = is64 ? (cpu == 0x0100000Cu) : (cpu == 12u);
+    if (!validCpu || filetype != 2 || ncmds > 65536 || hdrSize + sizeofcmds > len) {
         if (error) *error = makeIpaError(21, NSLocalizedString(@"ipa_err_no_32bit_arm_binary", nil));
         return false;
     }
 
-    size_t cursor = 28;
+    size_t cursor = hdrSize;
+    out.cpu = cpu;
     out.subtype = subtype;
     out.hasMinimum = false;
     for (uint32_t i = 0; i < ncmds; i++) {
-        if (cursor + 8 > 28 + sizeofcmds) {
+        if (cursor + 8 > hdrSize + sizeofcmds) {
             if (error) *error = makeIpaError(22, NSLocalizedString(@"ipa_err_load_command_corrupt", nil));
             return false;
         }
         uint32_t cmd = le32(data + cursor);
         uint32_t cmdsize = le32(data + cursor + 4);
-        if (cmdsize < 8 || cursor + cmdsize > 28 + sizeofcmds) {
+        if (cmdsize < 8 || cursor + cmdsize > hdrSize + sizeofcmds) {
             if (error) *error = makeIpaError(22, NSLocalizedString(@"ipa_err_load_command_corrupt", nil));
             return false;
         }
-        if (cmd == 0x21 && (cmdsize < 20 || le32(data + cursor + 16) != 0)) {
+        // LC_ENCRYPTION_INFO (0x21) or LC_ENCRYPTION_INFO_64 (0x2C): cryptid at +16
+        if ((cmd == 0x21 || cmd == 0x2C) && (cmdsize < 20 || le32(data + cursor + 16) != 0)) {
             if (error) *error = makeIpaError(23, NSLocalizedString(@"ipa_err_fairplay_encrypted", nil));
             return false;
         }
@@ -393,7 +415,7 @@ static bool inspectArmSlices(const std::vector<uint8_t> &exeData,
                 if (error) *error = makeIpaError(20, NSLocalizedString(@"ipa_err_universal_slice_invalid", nil));
                 return false;
             }
-            if (cpu == 12) {
+            if (cpu == 12u || cpu == 0x0100000Cu) {
                 ArmSliceInfo sl;
                 if (!parseArmSlice(exeData.data() + off, sz, sl, error)) return false;
                 slices.push_back(sl);
@@ -534,34 +556,41 @@ static IOSIpaInfo *prepareIpaFile(NSString *sourcePath,
     std::vector<ArmSliceInfo> slices;
     if (!inspectArmSlices(exeData, slices, error)) return nil;
 
-    uint32_t bestSubtype = 0;
-    bool foundCompatSlice = false;
+    const ArmSliceInfo *bestSlice = nullptr;
     for (const auto &sl : slices) {
         bool sup = false;
-        if (target.arch == "armv6") {
-            sup = (sl.subtype == 0 || sl.subtype == 6);
-        } else if (target.arch == "armv7s") {
-            sup = (sl.subtype == 0 || sl.subtype == 6 || sl.subtype == 9 || sl.subtype == 11);
-        } else {
-            sup = (sl.subtype == 0 || sl.subtype == 6 || sl.subtype == 9);
+        if (target.arch == "arm64") {
+            if (sl.cpu == 0x0100000Cu) {
+                sup = (sl.subtype == 0 || sl.subtype == 1); // arm64 ALL/V8 (not arm64e=2 on A7)
+            } else if (sl.cpu == 12u && target.iosParts[0] < 11) {
+                sup = (sl.subtype == 0 || sl.subtype == 6 || sl.subtype == 9 || sl.subtype == 11);
+            }
+        } else if (sl.cpu == 12u) {
+            if (target.arch == "armv6") {
+                sup = (sl.subtype == 0 || sl.subtype == 6);
+            } else if (target.arch == "armv7s") {
+                sup = (sl.subtype == 0 || sl.subtype == 6 || sl.subtype == 9 || sl.subtype == 11);
+            } else {
+                sup = (sl.subtype == 0 || sl.subtype == 6 || sl.subtype == 9);
+            }
         }
-        if (sup && (!foundCompatSlice || sl.subtype >= bestSubtype)) {
-            bestSubtype = sl.subtype;
-            foundCompatSlice = true;
+        if (!sup) continue;
+        if (!bestSlice ||
+            (sl.cpu == 0x0100000Cu && bestSlice->cpu != 0x0100000Cu) ||
+            (sl.cpu == bestSlice->cpu && sl.subtype >= bestSlice->subtype)) {
+            bestSlice = &sl;
         }
     }
-    if (!foundCompatSlice) {
+    if (!bestSlice) {
         if (error) *error = makeIpaError(36, [NSString stringWithFormat:NSLocalizedString(@"ipa_err_newer_cpu_required", nil), target.arch.c_str()]);
         return nil;
     }
-    for (const auto &sl : slices) {
-        if (sl.subtype == bestSubtype && sl.hasMinimum && sl.minimum > target.iosParts) {
-            if (error) {
-                *error = makeIpaError(37, [NSString stringWithFormat:@"このアプリの実行ファイルには iOS %u.%u.%u 以降が必要です（現在 %s）。",
-                                           sl.minimum[0], sl.minimum[1], sl.minimum[2], target.iosVersion.c_str()]);
-            }
-            return nil;
+    if (bestSlice->hasMinimum && bestSlice->minimum > target.iosParts) {
+        if (error) {
+            *error = makeIpaError(37, [NSString stringWithFormat:@"このアプリの実行ファイルには iOS %u.%u.%u 以降が必要です（現在 %s）。",
+                                       bestSlice->minimum[0], bestSlice->minimum[1], bestSlice->minimum[2], target.iosVersion.c_str()]);
         }
+        return nil;
     }
 
     NSString *minOS = [infoDict[@"MinimumOSVersion"] isKindOfClass:[NSString class]] ? infoDict[@"MinimumOSVersion"] : nil;
