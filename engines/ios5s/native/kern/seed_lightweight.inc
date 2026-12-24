@@ -178,6 +178,7 @@ static void seed_ios12_lightweight(const std::string& overlay) {
                                 "/private/var/mobile/Library/Preferences/ByHost/com.apple.migration..plist",
                                 "/private/var/root/Library/Preferences/ByHost/com.apple.migration..plist"}) {
             std::string mp = overlay + rel;
+            bool is_mobile = strncmp(rel, "/private/var/mobile/", 20) == 0;
             // Ensure the Preferences directory exists in the overlay.
             std::string dir = mp.substr(0, mp.rfind('/'));
             for (size_t i = 1; i < dir.size(); i++)
@@ -187,6 +188,18 @@ static void seed_ios12_lightweight(const std::string& overlay) {
                 fwrite(xml.data(), 1, xml.size(), f);
                 fclose(f);
                 chmod(mp.c_str(), 0644);
+#ifdef __APPLE__
+                // Guest files without com.purplish.attr appear owned by uid 0 (root);
+                // cfprefsd runs as mobile (501) for mobile domains and checks ownership.
+                if (is_mobile) {
+                    uint32_t da[3] = {501, 501, 0755};
+                    setxattr(dir.c_str(), "com.purplish.attr", da, sizeof da, 0, XATTR_NOFOLLOW);
+                    uint32_t fa[3] = {501, 501, 0644};
+                    setxattr(mp.c_str(), "com.purplish.attr", fa, sizeof fa, 0, XATTR_NOFOLLOW);
+                }
+#else
+                (void)is_mobile;
+#endif
             }
         }
     }

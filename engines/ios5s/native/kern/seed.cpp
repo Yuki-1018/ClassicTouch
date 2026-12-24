@@ -4,6 +4,9 @@
 
 #include <dirent.h>
 #include <sys/stat.h>
+#ifdef __APPLE__
+#include <sys/xattr.h>
+#endif
 #include <unistd.h>
 
 #include <cstdio>

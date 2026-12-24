@@ -494,6 +494,7 @@ typedef struct {
     uint64_t gen;
     unsigned npages;
     bool detached;      /* detached from its texture, which still holds its pixels (gles_surface_forget) */
+    bool contiguous;    /* pages[0..npages-1] are physically contiguous: single memcpy/memcmp fast path */
     /* PURPLISH_GL_SHADOW (gles_surface_reload): the guest pixels last uploaded, as fetched; NULL when
      * unknown. Freed with the struct (gles_surface_free). */
     uint8_t *shadow;
@@ -628,6 +629,9 @@ typedef struct {
     uint32_t wb_stride;
     uint64_t wb_clock;
     bool wb_broken;
+    GLint max_tex_units;        /* cached GL_MAX_TEXTURE_UNITS / GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS */
+    unsigned max_active_unit;   /* highest texture unit index activated by guest (bounds refresh loop) */
+    bool has_rect_surface;      /* true once any GL_TEXTURE_RECTANGLE_ARB surface is bound in this context */
 
     GLESArray vertex;
     /*
@@ -822,6 +826,7 @@ typedef struct {
      */
     uint32_t unpack_alignment;
     uint32_t unpack_row_bytes;      /* GL_UNPACK_ROW_BYTES_APPLE, 0 = packed */
+    uint32_t unpack_row_length;     /* GL_UNPACK_ROW_LENGTH (ES3), 0 = packed */
     uint32_t pack_alignment;
     GLenum error;
 
@@ -1748,24 +1753,65 @@ static bool gles_host_init(void)
 
 /* ------------------------------------------------------------ guest arrays */
 
+/* GL_HALF_FLOAT (ES3 / desktop ARB), GL_HALF_FLOAT_OES (ES2), GL_FIXED (ES1.1). */
+#define GLES_HALF_FLOAT     0x140B
+#define GLES_HALF_FLOAT_OES 0x8D61
+#define GLES_FIXED          0x140C
+
 static uint32_t gles_type_size(uint32_t type)
 {
     switch (type) {
     case GL_BYTE:
-    case GL_UNSIGNED_BYTE:  return 1;
+    case GL_UNSIGNED_BYTE:      return 1;
     case GL_SHORT:
-    case GL_UNSIGNED_SHORT: return 2;
-    case GL_FLOAT:          return 4;
+    case GL_UNSIGNED_SHORT:
+    case GLES_HALF_FLOAT:
+    case GLES_HALF_FLOAT_OES:   return 2;
+    case GL_FLOAT:              return 4;
     /* GL_FIXED is an ES 1.1 type with no desktop equivalent, so the enum is
-     * spelled out. Its 16.16 data would still need converting before a desktop
-     * draw could use it; nothing we render yet uses fixed-point arrays. */
-    case 0x140C:            return 4;
-    default:                return 0;
+     * spelled out. */
+    case GLES_FIXED:            return 4;
+    default:                    return 0;
     }
 }
 
-/* GL_FIXED is an ES 1.1 type with no desktop equivalent. */
-#define GLES_FIXED 0x140C
+/* IEEE 754 binary16 -> float32 table, built once for fast desktop GL 2.1 widening
+ * (iOS 12 QuartzCore submits vertex_color0/1 as GL_HALF_FLOAT on every draw). */
+static const float *gles_half_table(void)
+{
+    static float lut[65536];
+    static bool ready;
+    static GMutex mu;
+    if (!__atomic_load_n(&ready, __ATOMIC_ACQUIRE)) {
+        g_mutex_lock(&mu);
+        if (!ready) {
+            for (uint32_t h = 0; h < 65536; h++) {
+                uint32_t sign = (h & 0x8000u) << 16;
+                uint32_t exp  = (h >> 10) & 0x1fu;
+                uint32_t mant = h & 0x03ffu;
+                uint32_t bits;
+                if (exp == 0) {
+                    if (mant == 0) {
+                        bits = sign;
+                    } else {
+                        float f = ldexpf((float)mant, -24);
+                        if (sign) f = -f;
+                        lut[h] = f;
+                        continue;
+                    }
+                } else if (exp == 31) {
+                    bits = sign | 0x7f800000u | (mant << 13);
+                } else {
+                    bits = sign | ((exp + 112u) << 23) | (mant << 13);
+                }
+                memcpy(&lut[h], &bits, sizeof(float));
+            }
+            __atomic_store_n(&ready, true, __ATOMIC_RELEASE);
+        }
+        g_mutex_unlock(&mu);
+    }
+    return lut;
+}
 
 /*
  * Does this array's type have to be widened to float before the host will take
@@ -1800,8 +1846,8 @@ static uint32_t gles_type_size(uint32_t type)
  */
 static bool gles_needs_widen(GLenum client_state, uint32_t type)
 {
-    if (type == GLES_FIXED) {
-        return true;            /* no desktop equivalent for any array */
+    if (type == GLES_FIXED || type == GLES_HALF_FLOAT || type == GLES_HALF_FLOAT_OES) {
+        return true;            /* no desktop GL 2.1 client-array equivalent */
     }
     if (type == GL_BYTE && (client_state == GL_VERTEX_ARRAY ||
                             client_state == GL_TEXTURE_COORD_ARRAY)) {
@@ -1985,12 +2031,16 @@ static bool gles_bind_array(CPUState *cpu, GLESArray *a, uint32_t first,
         if (!gles_scratch(&a->fbuf, &a->fbuf_size, (size_t)count * a->size * sizeof(float), "array")) {
             return false;
         }
+        const float *hlut = (type == GLES_HALF_FLOAT || type == GLES_HALF_FLOAT_OES)
+                            ? gles_half_table() : NULL;
         for (i = 0; i < count; i++) {
             const uint8_t *row = base + (size_t)stride * i;
             for (c = 0; c < a->size; c++) {
                 float v;
                 if (type == GLES_FIXED) {
                     v = (float)((const int32_t *)row)[c] / 65536.0f;
+                } else if (hlut) {
+                    v = hlut[lduw_le_p(row + (size_t)c * 2)];
                 } else {
                     /* GL_BYTE positions are used unscaled, not normalized. */
                     v = (float)((const int8_t *)row)[c];
@@ -2385,8 +2435,6 @@ static uint32_t gles_bind_all_arrays(CPUState *cpu, uint32_t first,
  * override the format's component count -- 5_6_5 is GL_RGB but two bytes, not
  * three -- so type is checked second and wins.
  */
-/* The ES half-float type, which the desktop spells GL_HALF_FLOAT (0x140B). */
-#define GLES_HALF_FLOAT_OES 0x8D61
 /* OES_packed_depth_stencil's format and type, the desktop's (EXT_packed_depth_stencil) values. */
 #define GLES_DEPTH_STENCIL_OES 0x84F9
 #define GLES_UNSIGNED_INT_24_8_OES 0x84FA
@@ -2439,6 +2487,7 @@ static size_t gles_texel_bytes(uint32_t fmt, uint32_t type)
         return fmt == GLES_DEPTH_STENCIL_OES ? 4 : 0;
     case GL_FLOAT:
         return 4 * gles_components(fmt);
+    case GLES_HALF_FLOAT:
     case GLES_HALF_FLOAT_OES:
         return 2 * gles_components(fmt);
     default:
@@ -2523,6 +2572,20 @@ static GLESUnpack gles_unpack_layout(uint32_t w, uint32_t h, size_t bpp)
     if (rb && w && h && bpp && rb % bpp == 0 && rb >= w * bpp &&
         h <= GLES_MAX_TEX_BYTES / rb) {
         return (GLESUnpack){ (size_t)rb * (h - 1) + (size_t)w * bpp, 1, rb / bpp };
+    }
+    uint32_t rl = gh.unpack_row_length;
+    if (rl && w && h && bpp) {
+        size_t align = gles_unpack();
+        if (rl <= GLES_MAX_TEX_BYTES / bpp && w <= GLES_MAX_TEX_BYTES / bpp) {
+            size_t row = ((size_t)rl * bpp + align - 1) & ~(align - 1);
+            size_t last = (size_t)w * bpp;
+            if (h == 1) {
+                return (GLESUnpack){ last, (GLint)align, (GLint)rl };
+            }
+            if (row && (size_t)(h - 1) <= (GLES_MAX_TEX_BYTES - last) / row) {
+                return (GLESUnpack){ row * (h - 1) + last, (GLint)align, (GLint)rl };
+            }
+        }
     }
     return (GLESUnpack){ gles_image_bytes(w, h, bpp, gles_unpack()), gles_unpack(), 0 };
 }
@@ -6346,6 +6409,12 @@ static bool gles_surface_changed(GLESSurface *s)
 }
 static bool gles_surface_changed_1(GLESSurface *s)
 {
+#ifdef IOS_USER
+    if (gles_compat_assume_dirty()) {
+        ++gles_gen;
+        return true;
+    }
+#endif
     bool changed = !s->npages;
 
     for (unsigned i = 0, j; i < s->npages; i = j) {
@@ -6536,6 +6605,18 @@ static void gles_surface_fetch(GLESSurface *s, uint8_t *pixels)
     unsigned rowbytes = s->width * gles_surface_bpp(s->format);
 
     WITH_RCU_READ_LOCK_GUARD() {
+        if (s->contiguous) {
+            const uint8_t *base = (const uint8_t *)qemu_map_ram_ptr(NULL, s->pages[0]) +
+                                  (s->base & ~TARGET_PAGE_MASK);
+            if (s->stride == rowbytes) {
+                memcpy(pixels, base, (size_t)s->height * rowbytes);
+            } else {
+                for (unsigned row = 0; row < s->height; row++) {
+                    memcpy(pixels + (size_t)row * rowbytes, base + (size_t)row * s->stride, rowbytes);
+                }
+            }
+            return;
+        }
         for (unsigned row = 0; row < s->height; row++) {
             uint64_t off = (s->base & ~TARGET_PAGE_MASK) + (uint64_t)row * s->stride;
             uint8_t *dst = pixels + (size_t)row * rowbytes;
@@ -6563,6 +6644,19 @@ static bool gles_surface_matches_shadow(const GLESSurface *s)
 
     if (!s->shadow) return false;
     WITH_RCU_READ_LOCK_GUARD() {
+        if (s->contiguous) {
+            const uint8_t *base = (const uint8_t *)qemu_map_ram_ptr(NULL, s->pages[0]) +
+                                  (s->base & ~TARGET_PAGE_MASK);
+            if (s->stride == rowbytes) {
+                return memcmp(s->shadow, base, (size_t)s->height * rowbytes) == 0;
+            }
+            for (unsigned row = 0; row < s->height; row++) {
+                if (memcmp(s->shadow + (size_t)row * rowbytes, base + (size_t)row * s->stride, rowbytes)) {
+                    return false;
+                }
+            }
+            return true;
+        }
         for (unsigned row = 0; row < s->height; row++) {
             uint64_t off = (s->base & ~TARGET_PAGE_MASK) + (uint64_t)row * s->stride;
             const uint8_t *want = s->shadow + (size_t)row * rowbytes;
@@ -6604,7 +6698,7 @@ static bool gles_surface_mapped(CPUState *cpu, GLESSurface *s)
 
 #ifdef IOS_USER
         (void)page;
-        if (i != last && !(gles_page_gen_get(s->pages[i]) > s->gen)) continue;
+        if (i != last && !gles_compat_assume_dirty() && !(gles_page_gen_get(s->pages[i]) > s->gen)) continue;
 #else
         if (i != last && !(page < gles_page_gen_len && gles_page_gen[page] > s->gen)) continue;
 #endif
@@ -6620,6 +6714,7 @@ static bool gles_surface_mapped(CPUState *cpu, GLESSurface *s)
         if (now != s->pages[i]) {
             WSTAT(10);
             s->pages[i] = now;
+            s->contiguous = false;
         }
 #else
         if (!gles_page_ram(cpu, (s->base & TARGET_PAGE_MASK) + (vaddr)i * TARGET_PAGE_SIZE, &now) ||
@@ -6679,24 +6774,39 @@ static int gles_shadow_on = 0;    /* measured on the iPhone host only (macOS, br
 static int gles_shadow_on = -1;
 #endif
 
-static int gles_surface_reload(GLESSurface *s)
+static inline bool gles_shadow_enabled(void)
 {
-    size_t n = (size_t)s->width * s->height * gles_surface_pixel_bytes(s->format);
-    g_autofree uint8_t *pixels = g_malloc(n);
-
-    gles_surface_fetch(s, pixels);
     if (gles_shadow_on < 0) {
         const char *e = getenv("PURPLISH_GL_SHADOW");
         gles_shadow_on = e ? atoi(e) : 1;
     }
-    if (gles_shadow_on <= 0 || !s->npages) return gles_surface_upload(s, s->format, pixels);
-    if (s->shadow && !memcmp(s->shadow, pixels, n)) {
+    return gles_shadow_on > 0;
+}
+
+static bool gles_pages_contiguous(const ram_addr_t *pages, unsigned npages)
+{
+    if (!npages) return false;
+    for (unsigned i = 1; i < npages; i++) {
+        if (pages[i] != pages[i - 1] + TARGET_PAGE_SIZE) return false;
+    }
+    return true;
+}
+
+static int gles_surface_reload(GLESSurface *s)
+{
+    size_t n = (size_t)s->width * s->height * gles_surface_pixel_bytes(s->format);
+    size_t sn = (size_t)s->width * s->height * gles_surface_bpp(s->format);
+    g_autofree uint8_t *pixels = g_malloc(n);
+
+    gles_surface_fetch(s, pixels);
+    if (!gles_shadow_enabled() || !s->npages) return gles_surface_upload(s, s->format, pixels);
+    if (s->shadow && !memcmp(s->shadow, pixels, sn)) {
         gp_cnt[GP_ROT]++;
         s->gen = gles_gen;      /* the texture already holds this memory */
         return 0;
     }
-    uint8_t *shadow = g_malloc(n);
-    memcpy(shadow, pixels, n);  /* before the upload, which converts in place */
+    uint8_t *shadow = g_malloc(sn);
+    memcpy(shadow, pixels, sn);  /* before the upload, which converts in place */
     int r = gles_surface_upload(s, s->format, pixels);
     g_free(s->shadow);          /* (the upload's gles_texture_end already dropped it) */
     s->shadow = NULL;
@@ -6841,6 +6951,7 @@ static int64_t gles_bind_surface(CPUState *cpu, const uint32_t *a, uint32_t id)
             return -1;
         }
         binding = GL_TEXTURE_BINDING_RECTANGLE_ARB;
+        gh.has_rect_surface = true;
 #else
         gles_refuse("surface:target:0x%x", target);
         return -1;
@@ -6897,14 +7008,17 @@ static int64_t gles_bind_surface(CPUState *cpu, const uint32_t *a, uint32_t id)
         int r = gles_surface_resolve(cpu, id, surface);
         if (r < 0) return -1;                   /* reissued once the page is in */
         if (r > 0) surface->npages = 0;         /* not RAM: re-read through the MMU at every draw */
+        else surface->contiguous = gles_pages_contiguous(surface->pages, surface->npages);
     }
     if (!gh.surfaces) gh.surfaces = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, gles_surface_free);
     GLESSurface *old = g_hash_table_lookup(gh.surfaces, GUINT_TO_POINTER(texture));
-    if (old && old->target == target && gles_surface_same(old, surface) && !gles_surface_changed(old)) {
+    if (old && old->target == target && gles_surface_same(old, surface) &&
+        (!gles_surface_changed(old) || (gles_shadow_enabled() && gles_surface_matches_shadow(old)))) {
         WSTAT(1);
         gp_cnt[GP_HIT]++;
         gles_trace_surface(cpu, old, texture, id, "cache-hit", NULL);
         old->detached = false;  /* the same memory, unwritten since it was uploaded: the texture is current */
+        old->gen = gles_gen;
         return 0;
     }
     if (surface->npages) {
@@ -6962,7 +7076,17 @@ static int64_t gles_bind_surface(CPUState *cpu, const uint32_t *a, uint32_t id)
         return -1;
     }
     gles_trace_surface(cpu, surface, texture, id, "upload", pixels);
-    if (gles_surface_upload(surface, nv12 ? GLES_SURFACE_BGRA32 : fmt, pixels)) return -1;
+    uint8_t *shadow = NULL;
+    if (gles_shadow_enabled() && surface->npages && !nv12) {
+        size_t sn = (size_t)w * h * bpp;
+        shadow = g_malloc(sn);
+        memcpy(shadow, pixels, sn);
+    }
+    if (gles_surface_upload(surface, nv12 ? GLES_SURFACE_BGRA32 : fmt, pixels)) {
+        g_free(shadow);
+        return -1;
+    }
+    surface->shadow = shadow;
     g_hash_table_replace(gh.surfaces, GUINT_TO_POINTER(texture), g_steal_pointer(&surface));
     return 0;
 }
@@ -7034,6 +7158,7 @@ static int64_t gles_sync_surface_1(CPUState *cpu)
         return -1;
     }
     s->dirty = true;
+    if (s->shadow) { g_free(s->shadow); s->shadow = NULL; }   /* GPU render target supersedes CPU upload shadow */
 #ifdef GLES_HOST_WEBGL
     gles_webgl_bound_surface = texture;
 #endif
@@ -7516,23 +7641,39 @@ static int gles_surface_writeback_1(CPUState *cpu, GLuint texture, GLESSurface *
 static int gles_surface_store(CPUState *cpu, GLuint texture, GLESSurface *s, const uint8_t *pixels,
                               size_t pitch, unsigned bpp)
 {
-    for (unsigned row = 0; row < s->height; row++) {
-        unsigned from = s->window ? s->height - 1 - row : row;
-        const uint8_t *src = pixels + (size_t)from * pitch;
-        if (!s->npages) {
-            if (gles_guest_rw(cpu, s->base + row * s->stride, (uint8_t *)src, s->width * bpp, 1)) return -1;
-            continue;
-        }
-        uint64_t off = (s->base & ~TARGET_PAGE_MASK) + (uint64_t)row * s->stride;
-        for (unsigned done = 0, len = s->width * bpp; done < len;) {
-            uint64_t at = off + done;
-            unsigned in = at & ~TARGET_PAGE_MASK, n = MIN(len - done, TARGET_PAGE_SIZE - in);
-            ram_addr_t ram = s->pages[at >> TARGET_PAGE_BITS] + in;
-            WITH_RCU_READ_LOCK_GUARD() {
-                memcpy(qemu_map_ram_ptr(NULL, ram), src + done, n);
+    if (s->npages && s->contiguous) {
+        uint8_t *base = (uint8_t *)qemu_map_ram_ptr(NULL, s->pages[0]) + (s->base & ~TARGET_PAGE_MASK);
+        size_t rowbytes = (size_t)s->width * bpp;
+        WITH_RCU_READ_LOCK_GUARD() {
+            if (!s->window && pitch == s->stride && rowbytes == s->stride) {
+                memcpy(base, pixels, (size_t)s->height * rowbytes);
+            } else {
+                for (unsigned row = 0; row < s->height; row++) {
+                    unsigned from = s->window ? s->height - 1 - row : row;
+                    memcpy(base + (size_t)row * s->stride, pixels + (size_t)from * pitch, rowbytes);
+                }
             }
-            physical_memory_set_dirty_range(ram, n, DIRTY_CLIENTS_ALL);
-            done += n;
+        }
+        physical_memory_set_dirty_range(s->pages[0], (ram_addr_t)s->npages * TARGET_PAGE_SIZE, DIRTY_CLIENTS_ALL);
+    } else {
+        for (unsigned row = 0; row < s->height; row++) {
+            unsigned from = s->window ? s->height - 1 - row : row;
+            const uint8_t *src = pixels + (size_t)from * pitch;
+            if (!s->npages) {
+                if (gles_guest_rw(cpu, s->base + row * s->stride, (uint8_t *)src, s->width * bpp, 1)) return -1;
+                continue;
+            }
+            uint64_t off = (s->base & ~TARGET_PAGE_MASK) + (uint64_t)row * s->stride;
+            for (unsigned done = 0, len = s->width * bpp; done < len;) {
+                uint64_t at = off + done;
+                unsigned in = at & ~TARGET_PAGE_MASK, n = MIN(len - done, TARGET_PAGE_SIZE - in);
+                ram_addr_t ram = s->pages[at >> TARGET_PAGE_BITS] + in;
+                WITH_RCU_READ_LOCK_GUARD() {
+                    memcpy(qemu_map_ram_ptr(NULL, ram), src + done, n);
+                }
+                physical_memory_set_dirty_range(ram, n, DIRTY_CLIENTS_ALL);
+                done += n;
+            }
         }
     }
     s->dirty = false;
@@ -7606,7 +7747,10 @@ static bool gles_refresh_surfaces_1(CPUState *cpu)
 #endif
     };
     glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
-    glGetIntegerv(gles_fixed_host() ? GL_MAX_TEXTURE_UNITS : GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, &units);
+    if (gh.max_tex_units <= 0) {
+        glGetIntegerv(gles_fixed_host() ? GL_MAX_TEXTURE_UNITS : GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, &gh.max_tex_units);
+    }
+    units = gh.max_tex_units;
     glGetFramebufferAttachmentParameterivEXT(GL_FRAMEBUFFER_EXT,
         GL_COLOR_ATTACHMENT0_EXT, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE_EXT, &kind);
     if (kind == GL_TEXTURE) glGetFramebufferAttachmentParameterivEXT(GL_FRAMEBUFFER_EXT,
@@ -7623,9 +7767,17 @@ static bool gles_refresh_surfaces_1(CPUState *cpu)
         now = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
     }
     bool ok = true;
-    for (unsigned unit = 0; unit < GLES_MAX_TEXUNITS && unit < units && ok; unit++) {
-        glActiveTexture(GL_TEXTURE0 + unit);
-        for (unsigned t = 0; t < ARRAY_SIZE(targets); t++) {
+    unsigned max_u = gh.max_active_unit + 1;
+    if (max_u > GLES_MAX_TEXUNITS) max_u = GLES_MAX_TEXUNITS;
+    if (max_u > (unsigned)units) max_u = (unsigned)units;
+    unsigned ntargets = gh.has_rect_surface ? ARRAY_SIZE(targets) : 1u;
+    bool switched = false;
+    for (unsigned unit = 0; unit < max_u && ok; unit++) {
+        if (switched || (GLint)(GL_TEXTURE0 + unit) != active) {
+            glActiveTexture(GL_TEXTURE0 + unit);
+            switched = true;
+        }
+        for (unsigned t = 0; t < ntargets; t++) {
             GLint name = 0;
             /* ES1 samples only enabled targets; an ES 2.0 program samples
              * whatever is bound (no glEnable), so every bound surface counts.
@@ -7652,7 +7804,7 @@ static bool gles_refresh_surfaces_1(CPUState *cpu)
                     continue;
                 }
                 WSTAT(5);
-                if (gles_shadow_on > 0 && gles_surface_matches_shadow(surface)) {
+                if (gles_shadow_enabled() && gles_surface_matches_shadow(surface)) {
                     gp_cnt[GP_ROT]++;
                     surface->gen = gles_gen;    /* the texture already holds this memory */
                     continue;
@@ -7665,7 +7817,7 @@ static bool gles_refresh_surfaces_1(CPUState *cpu)
             if (gles_bind_surface(cpu, a, 0)) { ok = false; break; }
         }
     }
-    glActiveTexture(active);
+    if (switched) glActiveTexture(active);
     return ok;
 }
 
@@ -7842,6 +7994,53 @@ static char *gles_es2_highp(const char *src)
 }
 #endif
 
+/* Sanitize Apple-specific GLSL extensions/typos emitted by iOS 12 QuartzCore
+ * before either desktop GL 2.1 or EAGL2 ES3 compilation:
+ *   1. Apple half-float literal suffix (e.g. `1.h` in `vec4(t0.rrr, 1.h)`) -> `1.`
+ *   2. QuartzCore Screen blend typo `S + D*(1 - S)` (int - vec4) -> `S + D*(1.0 - S)`
+ */
+static char *gles_es2_sanitize_glsl(const char *src)
+{
+    GString *out = g_string_sized_new(strlen(src) + 16);
+    const char *p = src;
+    while (*p) {
+        if (p[0] == '(' && !strncmp(p, "(1 - S)", 7)) {
+            g_string_append(out, "(1.0 - S)");
+            p += 7;
+            continue;
+        }
+        /* Match a floating-point literal with trailing 'h'/'H' suffix, not attached
+         * to a surrounding identifier: ([0-9]+.[0-9]* | .[0-9]+)(e[+-]?[0-9]+)?[hH] */
+        if ((g_ascii_isdigit(*p) || (*p == '.' && g_ascii_isdigit(p[1]))) &&
+            (p == src || !(g_ascii_isalnum((unsigned char)p[-1]) || p[-1] == '_'))) {
+            const char *q = p;
+            bool has_dot = false;
+            while (g_ascii_isdigit(*q)) q++;
+            if (*q == '.') {
+                has_dot = true;
+                q++;
+                while (g_ascii_isdigit(*q)) q++;
+            }
+            if (has_dot && (*q == 'e' || *q == 'E')) {
+                const char *e = q + 1;
+                if (*e == '+' || *e == '-') e++;
+                if (g_ascii_isdigit(*e)) {
+                    q = e;
+                    while (g_ascii_isdigit(*q)) q++;
+                }
+            }
+            if (has_dot && (*q == 'h' || *q == 'H') &&
+                !(g_ascii_isalnum((unsigned char)q[1]) || q[1] == '_')) {
+                g_string_append_len(out, p, (gssize)(q - p));
+                p = q + 1; /* drop the 'h'/'H' suffix */
+                continue;
+            }
+        }
+        g_string_append_c(out, *p++);
+    }
+    return g_string_free(out, false);
+}
+
 static char *gles_es2_fetch_glsl(const char *src)
 {
     static const char ext[] = "#extension GL_APPLE_shader_framebuffer_fetch";
@@ -7932,6 +8131,7 @@ static bool gles_es2_bind_attr(CPUState *cpu, unsigned i, uint32_t first,
     uint64_t need, off;
     const uint8_t *base;
     GLenum type = a->type;
+    GLboolean normalized = gh.attr_normalized[i];
 
     if (!a->enabled || (!a->ptr && !a->vbo) || !count) {
         return false;
@@ -7981,6 +8181,29 @@ static bool gles_es2_bind_attr(CPUState *cpu, unsigned i, uint32_t first,
         base = (const uint8_t *)a->fbuf;
         type = GL_FLOAT;
         stride = 0;
+    } else if (type == GLES_HALF_FLOAT || type == GLES_HALF_FLOAT_OES) {
+        /* Per GL/ES spec, normalized is ignored for floating-point attributes;
+         * iOS 12 QuartzCore passes normalized=1 with GL_HALF_FLOAT vertex colors. */
+        normalized = GL_FALSE;
+#ifdef GLES_HOST_ANGLE
+        /* EAGL2 / ANGLE ES3 accepts GL_HALF_FLOAT (0x140B) directly on GPU. */
+        type = GLES_HALF_FLOAT;
+#else
+        /* Legacy desktop GL 2.1 lacks half-float vertex attribs: widen via LUT. */
+        const float *hlut = gles_half_table();
+        if (!gles_scratch(&a->fbuf, &a->fbuf_size, (size_t)count * a->size * sizeof(float), "attrib")) {
+            return false;
+        }
+        for (c = 0; c < count; c++) {
+            const uint8_t *row = base + (size_t)stride * c;
+            for (k = 0; k < a->size; k++) {
+                a->fbuf[c * a->size + k] = hlut[lduw_le_p(row + (size_t)k * 2)];
+            }
+        }
+        base = (const uint8_t *)a->fbuf;
+        type = GL_FLOAT;
+        stride = 0;
+#endif
     }
     /* The pointer first, and the array on only once the host has taken it: an
      * enabled array the host refused keeps its previous pointer, which may be
@@ -7989,7 +8212,7 @@ static bool gles_es2_bind_attr(CPUState *cpu, unsigned i, uint32_t first,
         while (glGetError() != GL_NO_ERROR) {
         }
     }
-    glVertexAttribPointer(i, a->size, type, gh.attr_normalized[i], stride, base);
+    glVertexAttribPointer(i, a->size, type, normalized, stride, base);
     if (gles_strict && glGetError() != GL_NO_ERROR) {
         gles_refuse("pointer-host:attrib:%u:0x%x", a->size, type);
         gles_debug_mark();
@@ -8748,7 +8971,8 @@ static bool gles_es2_call(CPUState *cpu, uint32_t slot, uint32_t argc,
             g_autofree char *part = gles_es2_string(cpu, strs[i], lens ? lens[i] : -1);
             g_string_append_len(src, part, MIN(strlen(part), GLES_MAX_STRING - src->len));
         }
-        g_autofree char *fetched = gles_es2_fetch_glsl(src->str);
+        g_autofree char *sanitized = gles_es2_sanitize_glsl(src->str);
+        g_autofree char *fetched = gles_es2_fetch_glsl(sanitized);
 #ifdef GLES_HOST_ANGLE
         glsl = gles_es2_highp(fetched);         /* an ES host compiles ES GLSL as it is, at highp */
 #else
@@ -8774,11 +8998,21 @@ static bool gles_es2_call(CPUState *cpu, uint32_t slot, uint32_t argc,
         if (!ok) {
             char log[1024] = "";
             glGetShaderInfoLog(a[0], sizeof(log), NULL, log);
+            for (char *q = log; *q; q++) if (*q == '\n' || *q == '\r') *q = ';';
             gles_refuse("shader:compile");
             fprintf(stderr, "[gles] ES2 shader %u failed to compile: %s\n", a[0], log);
-            if (trace_event_get_state_backends(TRACE_GLES_SURFACE_LOG)) {
+            static unsigned fail_dumps;
+            if (fail_dumps++ < 6 || trace_event_get_state_backends(TRACE_GLES_SURFACE_LOG)) {
                 char source[8192] = "";
                 glGetShaderSource(a[0], sizeof(source), NULL, source);
+                if (fail_dumps <= 6) {
+                    char flat[512] = "";
+                    size_t j = 0;
+                    for (size_t k = 0; source[k] && j + 1 < sizeof(flat); k++)
+                        flat[j++] = (source[k] == '\n' || source[k] == '\r') ? ' ' : source[k];
+                    flat[j] = 0;
+                    fprintf(stderr, "[gles] ES2 shader %u src: %s\n", a[0], flat);
+                }
                 TRACE_PRINTF(trace_gles_surface_log,
                     "[gles-transfer] failed-shader ctx=%08x shader=%u source=%s\n",
                     gles_cur_ctx, a[0], source);
@@ -8892,6 +9126,14 @@ static bool gles_es2_call(CPUState *cpu, uint32_t slot, uint32_t argc,
         break;
     }
     case 821: break;                            /* glReleaseShaderCompiler */
+    case 877: case 879: case 880: case 881:     /* EXT_debug_label / EXT_debug_marker: inert no-ops */
+        break;
+    case 878: {                                 /* glGetObjectLabelEXT: empty label */
+        GLsizei zero = 0;
+        if (a[3]) gles_es2_write(cpu, a[3], &zero, 4);
+        if (a[4] && a[2] > 0) { uint8_t nul = 0; gles_es2_write(cpu, a[4], &nul, 1); }
+        break;
+    }
     default:
         return false;
     }
@@ -10365,6 +10607,11 @@ static int64_t gles_host_call_1(CPUState *cpu, uint32_t slot, uint32_t ctx,
             gh.unpack_row_bytes = a[1];
             return 0;
         }
+        if (a[0] == 0x0CF2) {           /* GL_UNPACK_ROW_LENGTH (ES3 / iOS 12 QuartzCore) */
+            if ((int32_t)a[1] < 0) return gles_reject(GL_INVALID_VALUE);
+            gh.unpack_row_length = a[1];
+            return 0;
+        }
         if (a[0] != GL_UNPACK_ALIGNMENT && a[0] != GL_PACK_ALIGNMENT) {
             gles_refuse("pixelstore:0x%x", a[0]);
             return gles_reject(GL_INVALID_ENUM);
@@ -10401,6 +10648,10 @@ static int64_t gles_host_call_1(CPUState *cpu, uint32_t slot, uint32_t ctx,
         return 0;
 
     case GLES_SLOT_ACTIVE_TEXTURE:              /* texture */
+        if (a[0] >= GL_TEXTURE0 && a[0] < GL_TEXTURE0 + GLES_MAX_TEXUNITS) {
+            unsigned u = a[0] - GL_TEXTURE0;
+            if (u > gh.max_active_unit) gh.max_active_unit = u;
+        }
         glActiveTexture(a[0]);
         return 0;
 

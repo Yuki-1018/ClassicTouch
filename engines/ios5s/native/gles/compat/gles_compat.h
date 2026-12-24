@@ -136,6 +136,7 @@ static inline void *qemu_map_ram_ptr(void *block, ram_addr_t ram) { (void)block;
 #define WITH_RCU_READ_LOCK_GUARD() for (int rcu_once_ = 1; rcu_once_; rcu_once_ = 0)
 /* Dirty tracking (src/gles_entry.c): which host pages were written since they were last looked at. */
 enum { DIRTY_MEMORY_VGA = 0, DIRTY_CLIENTS_ALL = 7 };
+bool gles_compat_assume_dirty(void);
 bool gles_compat_page_dirty(ram_addr_t page);
 void gles_compat_page_clean(ram_addr_t start, size_t len);
 static inline bool physical_memory_get_dirty_flag(ram_addr_t a, unsigned client)

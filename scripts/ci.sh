@@ -2003,16 +2003,21 @@ try:
  _tc=[_l.strip()[:160] for _l in lines if "[touch]" in _l][:8]+[_l.strip()[:160] for _l in lines if "id=40400" in _l][-6:]+[_l.strip()[:160] for _l in lines if "[vsync] client armed" in _l or "[vsync] notify port" in _l][-6:]
  fields.append(("touchctx"," | ".join(_tc)[:1600] or "none"))
  _gl=[_l.strip()[:160] for _l in lines if "[gles]" in _l or "[glesload]" in _l or "[eaglinit]" in _l or "[accel-es]" in _l or "SWContext" in _l]
- _wf=[_l.strip()[:160] for _l in lines if "[wifi]" in _l][:20]
+ _wf=[_l.strip()[:120] for _l in lines if "[wifi]" in _l][:3]
  fields.append(("wifictx"," | ".join(_wf) or "none"))
  _gh={}
  for _l in _gl:
   _m=re.search(r"\[accel-es\] pid=(\d+) .* type=(\d+) sel=(\d+)",_l)
-  _k=("t"+_m.group(2)+"s"+_m.group(3)) if _m else _l[:40]
+  if _m: _k="t"+_m.group(2)+"s"+_m.group(3)
+  elif "[glesload]" in _l: _k="[glesload]"
+  elif "[eaglinit]" in _l: _k=_l.split("] ",1)[-1][:36]
+  else: _k=_l[:48]
   _gh[_k]=_gh.get(_k,0)+1
  _gn=sum(1 for _l in lines if "[gles]" in _l)
- _glonly=[_l.strip()[:160] for _l in lines if "[gles]" in _l]
- fields.append(("glesctx","gles=%d n=%d hist=%s "%(_gn,len(_gl),_gh)+" | ".join((_glonly[:5] if _glonly else _gl[-3:]))[:800]))
+ _glerr=[_l.strip()[:220] for _l in lines if "[gles]" in _l and any(x in _l for x in ("failed","REFUSED","UNHANDLED","raised GL error","src:"))]
+ _glonly=[_l.strip()[:140] for _l in lines if "[gles]" in _l]
+ _glshow=_glerr[:8] if _glerr else _glonly[:4]
+ fields.append(("glesctx","gles=%d n=%d hist=%s "%(_gn,len(_gl),_gh)+" | ".join(_glshow)[:1200]))
  _dy=[_l.strip() for _l in lines if "[dyld]" in _l]
  _dc={}
  for _l in _dy:
@@ -2020,9 +2025,9 @@ try:
   _k=(_m.group(1),_m.group(2).split("/")[-1],_m.group(3).split("/")[-1],_m.group(4)) if _m else ("other",_l[:60],"")
   _dc[_k]=_dc.get(_k,0)+1
  _mig=sum(1 for _l in lines if "migrationpluginwrapper" in _l)
- _migl=[_l.replace("/Users/runner/work/ClassicTouch/ClassicTouch/build/diagnose/","/")[:160] for _l in lines if "[mig]" in _l][:6]
- _gldy=[_l.replace("/Users/runner/work/ClassicTouch/ClassicTouch/build/diagnose/","/").replace("/Users/runner/work/ClassicTouch/ClassicTouch/build/diagnose-pkg/","/") for _l in _dy if any(_x in _l for _x in ("backboardd","SpringBoard","Setup.app"))]
- fields.append(("dyldctx","mig=%d migopen=%s total=%d GL=%s"%(_mig," | ".join(_migl) or "none",len(_dy)," | ".join(_l[:260] for _l in _gldy[:14])[:2200])))
+ _migl=[_l.replace("/Users/runner/work/ClassicTouch/ClassicTouch/build/diagnose/","/")[:160] for _l in lines if "[mig]" in _l][:8]
+ _gldy=[_l.replace("/Users/runner/work/ClassicTouch/ClassicTouch/build/diagnose/","/").replace("/Users/runner/work/ClassicTouch/ClassicTouch/build/diagnose-pkg/","/") for _l in _dy if any(_x in _l for _x in ("backboardd","SpringBoard","Setup.app")) and "open " in _l]
+ fields.append(("dyldctx","mig=%d migopen=%s total=%d GL=%s"%(_mig," | ".join(_migl) or "none",len(_dy)," | ".join(_l[:160] for _l in _gldy[:6])[:800])))
 except Exception:
  fields.append(("uimsg","err"))
 try:
@@ -2245,7 +2250,7 @@ try:
  fields.append(("cpu64",(" | ".join(_c64[-3:]) or "none")+" || "+(" | ".join(_tch[-4:]) or "notouch")))
 except Exception:
  fields.append(("cpu64","err"))
-_pri=["cpu64","first_frame","csstore","csapps","sb_term","nonblack","pngbest","pngall","hidipc","dyldctx","glesctx","wifictx","touchctx","hidctx","lockctx","stall","clcd_sel","gfxctx","pngmini","surfctx","swap","sudump","mesactx","sbdump","faultctx","fudspawn","fudctx","fudwait","fudtraps","fudplist","dycache","sysctx","memctx","boothead","clcdwho","uimsg","topcpu","taskcpu","bbdump","xpcspin","procchk","xpcint","wlspin","pidmap","ntdump","ndring","msdump","runctx","runthr","asctx","wqstate","host_exit","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","caerr","pngmini","msctx","figfile","unimplctx","sbctx","daemons"]
+_pri=["first_frame","csstore","csapps","sb_term","nonblack","pngbest","pngall","hidipc","stall","gfxctx","glesctx","dyldctx","faultctx","lsderr","lsdlog","miwarn","micnt","sbdump","bbdump","daemons","cpu64","touchctx","hidctx","lockctx","wifictx","clcd_sel","pngmini","surfctx","swap","sudump","mesactx","fudspawn","fudctx","fudwait","fudtraps","fudplist","dycache","sysctx","memctx","boothead","clcdwho","uimsg","topcpu","taskcpu","xpcspin","procchk","xpcint","wlspin","pidmap","ntdump","ndring","msdump","runctx","runthr","asctx","wqstate","host_exit","pngs","gfxn","setup","activation","bootlog_lines","dumpkey","caerr","msctx","figfile","unimplctx","sbctx"]
 _head=[kv for k in _pri for kv in fields if kv[0]==k]
 _drop=("topdup","fails","iokit123","unimpl","mg","svcopen_u","sigctx","frames","sel74ev","sel74caller","mssev","bkev","bk2","bk3","bk4","bk5","bk6","bk7","bk8","bk9","mg2","mg3","mg4","mg5","mg6","mg7","mg8","mg9","dstr","scale","bbprop","gfxsel","pre123")
 _rest=[kv for kv in fields if kv[0] not in _pri and kv[0] not in _drop]

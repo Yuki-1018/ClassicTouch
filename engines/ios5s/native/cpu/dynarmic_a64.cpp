@@ -381,11 +381,17 @@ public:
     A64::Vector MemoryRead128(uint64_t a) override {
         // Aligned: one 16-byte host LDP (single-copy atomic with FEAT_LSE2, every Apple host core), since a guest LDP
         // pair is read through here (dynarmic A64 frontend) and objc_msgSend depends on it being atomic.
-        if (!(a & 15) && in_win(a) && mem_.is_mapped((uint32_t)a)) {
+        if (!(a & 15) && in_win(a)) {
+            const uint32_t ga = (uint32_t)a;
+            const uint8_t* p = nullptr;
 #ifdef IOSUSER_SOFTMEM
-            const uint8_t* p = mem_.page_ptr((uint32_t)a, false);
+            if (pt_) {
+                const uintptr_t e = reinterpret_cast<uintptr_t>(pt_[ga >> 12]);
+                if (e) p = reinterpret_cast<const uint8_t*>(e & ~(uintptr_t)0xfffu) + (ga & 0xfffu);
+            }
+            if (!p && mem_.is_mapped(ga)) p = mem_.page_ptr(ga, false);
 #else
-            const uint8_t* p = mem_.ptr((uint32_t)a);
+            if (mem_.is_mapped(ga)) p = mem_.ptr(ga);
 #endif
             if (p) {
                 uint64_t lo, hi;
@@ -406,21 +412,39 @@ public:
     void MemoryWrite64(uint64_t a, uint64_t v) override { wr(a, v); }
     void MemoryWrite128(uint64_t a, A64::Vector v) override {
         // Aligned: one 16-byte host STP (single-copy atomic, see MemoryRead128); guest STP pairs come through here.
-        if (!(a & 15) && in_win(a) && mem_.is_mapped((uint32_t)a)) {
+        if (!(a & 15) && in_win(a)) {
+            const uint32_t ga = (uint32_t)a;
 #ifdef IOSUSER_SOFTMEM
-            std::lock_guard<std::recursive_mutex> g(mem_.mu);   // as GuestMem::write: fork must not share the frame under us
-            uint8_t* p = mem_.page_ptr((uint32_t)a, true);       // breaks copy-on-write / write-protect like mem_.write
-#else
-            uint8_t* p = mem_.ptr((uint32_t)a);
-#endif
-            if (p) {
+            if (pt_) {
+                const uintptr_t e = reinterpret_cast<uintptr_t>(pt_[ga >> 12]);
+                if (e && !(e & 1u)) {
+                    uint8_t* p = reinterpret_cast<uint8_t*>(e & ~(uintptr_t)0xfffu) + (ga & 0xfffu);
 #if defined(__aarch64__)
-                asm volatile("stp %0, %1, [%2]" :: "r"(v[0]), "r"(v[1]), "r"(p) : "memory");
+                    asm volatile("stp %0, %1, [%2]" :: "r"(v[0]), "r"(v[1]), "r"(p) : "memory");
 #else
-                memcpy(p, &v[0], 8);
-                memcpy(p + 8, &v[1], 8);
+                    memcpy(p, &v[0], 8);
+                    memcpy(p + 8, &v[1], 8);
 #endif
-                return;
+                    return;
+                }
+            }
+#endif
+            if (mem_.is_mapped(ga)) {
+#ifdef IOSUSER_SOFTMEM
+                std::lock_guard<std::recursive_mutex> g(mem_.mu);   // as GuestMem::write: fork must not share the frame under us
+                uint8_t* p = mem_.page_ptr(ga, true);               // breaks copy-on-write / write-protect like mem_.write
+#else
+                uint8_t* p = mem_.ptr(ga);
+#endif
+                if (p) {
+#if defined(__aarch64__)
+                    asm volatile("stp %0, %1, [%2]" :: "r"(v[0]), "r"(v[1]), "r"(p) : "memory");
+#else
+                    memcpy(p, &v[0], 8);
+                    memcpy(p + 8, &v[1], 8);
+#endif
+                    return;
+                }
             }
         }
         wr(a, v[0]); wr(a + 8, v[1]);

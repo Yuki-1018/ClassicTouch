@@ -141,7 +141,7 @@ __dyld_image_count, _access, _bzero, _calloc, _close, _dlclose, _dlopen, _dlsym,
 _open, _pthread_cond_signal, _pthread_cond_wait, _pthread_create, _pthread_getspecific, _pthread_key_create, \
 _pthread_mutex_lock, _pthread_mutex_unlock, _pthread_once, _pthread_setspecific, _strcmp, _syscall, _write" ""
 "$TC/clang" -target arm64-apple-ios7.0 -isysroot "$SDK" \
-    -c -x objective-c -fno-objc-arc -Os \
+    -c -x objective-c -fno-objc-arc -fno-objc-msgsend-selector-stubs -Os \
     -I"$GLES_GEN" -I"$IOS5S_NATIVE/gles/vendor" \
     -Wno-objc-root-class -D_FORTIFY_SOURCE=0 -Werror=implicit-function-declaration -Werror=void-pointer-to-int-cast \
     -o "$GLES_GEN/opengles-arm64.o" "$GLES_GUEST/gles-public/opengles.c"

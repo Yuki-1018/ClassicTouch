@@ -110,6 +110,11 @@ bool guest_rw_ram(CPUState *cpu, vaddr va, uint8_t *buf, size_t len, bool write)
 static bool gles_assume_dirty = true;
 static GHashTable *gles_dirty_pages;
 
+bool gles_compat_assume_dirty(void)
+{
+    return gles_assume_dirty;
+}
+
 bool gles_compat_page_dirty(ram_addr_t page)
 {
     if (gles_assume_dirty) return true;

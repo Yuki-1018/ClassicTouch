@@ -1709,7 +1709,11 @@ FE_UNUSED(GLCSetProfilerStorage)
 FE_UNUSED(GLCSetCompilationPerformanceCallback)   /* 7.x */
 
 typedef signed char BOOL;
+#ifdef __LP64__
+typedef unsigned long NSUInteger;
+#else
 typedef unsigned NSUInteger;
+#endif
 @class NSString;
 
 __attribute__((objc_root_class))
@@ -1801,7 +1805,7 @@ __attribute__((visibility("default")))
     _private->api = api;
     _private->sharegroup = sharegroup ? [sharegroup retain] : [[EAGLSharegroup alloc] initWithAPI:api];
     if (!_private->sharegroup ||
-        !(_private->gc = fe_new_gc(_private->sharegroup->_private, 0, api == 3 ? 2 : api))) {
+        !(_private->gc = fe_new_gc(_private->sharegroup->_private, 0, api == 3 ? 2 : (unsigned)api))) {
         [self release];
         return 0;
     }
@@ -1928,7 +1932,7 @@ __attribute__((visibility("default")))
     (void)inverted;
     fe_ca_path("attachImage:toCoreSurface:invertedRender:");
     if (target == 0x8D41) return fe_attach_renderbuffer(_private->gc, surface);
-    return GLESBindCoreSurface(_private->gc, target, surface) != 0;
+    return GLESBindCoreSurface(_private->gc, (unsigned)target, surface) != 0;
 }
 
 /* 4.2.1+: the same for a texture, with the GL layout of a surface that carries no pixel format. */
@@ -1938,7 +1942,7 @@ __attribute__((visibility("default")))
 {
     (void)ifmt; (void)invert;
     fe_ca_path("texImageIOSurface:");
-    return GLESBindCoreSurfaceAs(_private->gc, target, surface, fe_gl_fourcc(format, type),
+    return GLESBindCoreSurfaceAs(_private->gc, (unsigned)target, surface, fe_gl_fourcc((unsigned)format, (unsigned)type),
                                 (int)plane, (unsigned)width, (unsigned)height) != 0;
 }
 

@@ -76,10 +76,13 @@ bool install_guest_opengles(const char *overlay_dir) {
         }
         if (gzSrc.length && [fm fileExistsAtPath:gzSrc]) {
             [fm createDirectoryAtPath:dstDir withIntermediateDirectories:YES attributes:nil error:nil];
-            // Check marker matching gzip source size so we skip redundant re-extraction on subsequent boots.
+            // Check marker matching gzip source size + CRC32 so rebuilt shims always refresh the overlay.
             NSString *stampPath = [dstDir stringByAppendingPathComponent:@".OpenGLES.gzsize"];
-            unsigned long long gzSize = [[fm attributesOfItemAtPath:gzSrc error:nil] fileSize];
-            NSString *wantStamp = [NSString stringWithFormat:@"%llu", gzSize];
+            NSData *gzData = [NSData dataWithContentsOfFile:gzSrc options:NSDataReadingMappedIfSafe error:nil];
+            unsigned long long gzSize = gzData ? (unsigned long long)gzData.length
+                                               : [[fm attributesOfItemAtPath:gzSrc error:nil] fileSize];
+            uLong gzCrc = gzData ? crc32(0L, (const Bytef *)gzData.bytes, (uInt)gzData.length) : 0;
+            NSString *wantStamp = [NSString stringWithFormat:@"%llu:%08lx", gzSize, (unsigned long)gzCrc];
             NSString *curStamp = [NSString stringWithContentsOfFile:stampPath encoding:NSUTF8StringEncoding error:nil];
             if ([fm fileExistsAtPath:dstBin] && [curStamp isEqualToString:wantStamp]) {
                 return true;

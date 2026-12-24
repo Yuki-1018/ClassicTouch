@@ -131,7 +131,7 @@ static char *gles_fetch_glsl(const char *source)
                      "#define QEMU_EXT_shader_framebuffer_fetch 1\n");
     const char *declarations =
         "uniform sampler2D qemu_fetch_sampler;\n"
-        "uniform vec2 qemu_fetch_scale;\nvec4 qemu_fetch_colors[1];\n";
+        "uniform vec2 qemu_fetch_scale;\nvec4 qemu_fetch_colors[4];\n";
     /* The extension permits a precision redeclaration of the input. Its
      * desktop declaration is supplied above, after ES precision removal. */
     GRegex *declaration = g_regex_new(
