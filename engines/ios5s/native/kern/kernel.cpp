@@ -1161,44 +1161,129 @@ static uint64_t cache_export64(const std::string& cache_path, const char* image,
     return found;
 }
 // Arm64 iOS 7-12 libmis signature validation stub: iOS 11/12 installd (MICodeSigningVerifier)
-// requires *outInfo to be a non-NULL retained CFDictionaryRef when MISValidateSignatureAndCopyInfo
-// returns 0 (otherwise it fails with 0xe8008001 / MIInstallerErrorDomain Code=13). Because
-// Task::csflags clears CS_ENFORCEMENT (0x1000), installd's codeSigningEnforcementIsDisabled is YES
-// and accepts an empty dictionary for system apps, overlay dylibs, Cydia, and unsigned IPAs.
+// requires *outInfo to be a non-NULL retained CFDictionaryRef containing kMISValidationInfoSigningID
+// matching the bundle's CFBundleIdentifier (empty dict fails with MIInstallerErrorDomain Code=77).
+// This stub resolves CFBundleGetIdentifier from arg0 (CFStringRef path or CFURLRef, falling back
+// to parent directory when arg0 is the executable inside a bundle), returns {SigningID: bundleID}
+// in *outInfo, and returns 0 for system apps, overlay dylibs, Cydia, and unsigned arm64 IPAs.
 void Kernel::patch_mis64(mem::GuestMem& m, const std::string& cache_path) {
     const uint64_t mis_va = cache_export64(cache_path, "/libmis.dylib", "_MISValidateSignatureAndCopyInfo");
-    const uint64_t cf_va = cache_export64(cache_path, "/CoreFoundation", "_CFDictionaryCreate");
-    if (!mis_va || !cf_va || (mis_va >> 32) != 1 || (cf_va >> 32) != 1) {
-        fprintf(stderr, "[kern] arm64 libmis not stubbed (mis=0x%llx cf=0x%llx)\n",
-                (unsigned long long)mis_va, (unsigned long long)cf_va);
+    const uint64_t sid_va = cache_export64(cache_path, "/libmis.dylib", "_kMISValidationInfoSigningID");
+    const uint64_t cf_dict = cache_export64(cache_path, "/CoreFoundation", "_CFDictionaryCreate");
+    const uint64_t cf_gtid = cache_export64(cache_path, "/CoreFoundation", "_CFGetTypeID");
+    const uint64_t cf_stid = cache_export64(cache_path, "/CoreFoundation", "_CFStringGetTypeID");
+    const uint64_t cf_utid = cache_export64(cache_path, "/CoreFoundation", "_CFURLGetTypeID");
+    const uint64_t cf_url  = cache_export64(cache_path, "/CoreFoundation", "_CFURLCreateWithFileSystemPath");
+    const uint64_t cf_bcr  = cache_export64(cache_path, "/CoreFoundation", "_CFBundleCreate");
+    const uint64_t cf_bid  = cache_export64(cache_path, "/CoreFoundation", "_CFBundleGetIdentifier");
+    const uint64_t cf_rel  = cache_export64(cache_path, "/CoreFoundation", "_CFRelease");
+    const uint64_t cf_up   = cache_export64(cache_path, "/CoreFoundation", "_CFURLCreateCopyDeletingLastPathComponent");
+    const uint64_t cf_kcb  = cache_export64(cache_path, "/CoreFoundation", "_kCFTypeDictionaryKeyCallBacks");
+    const uint64_t cf_vcb  = cache_export64(cache_path, "/CoreFoundation", "_kCFTypeDictionaryValueCallBacks");
+    if (!mis_va || !sid_va || !cf_dict || !cf_gtid || !cf_stid || !cf_utid || !cf_url ||
+        !cf_bcr || !cf_bid || !cf_rel || !cf_up || !cf_kcb || !cf_vcb || (mis_va >> 32) != 1) {
+        fprintf(stderr, "[kern] arm64 libmis not stubbed (mis=0x%llx sid=0x%llx dict=0x%llx)\n",
+                (unsigned long long)mis_va, (unsigned long long)sid_va, (unsigned long long)cf_dict);
         return;
     }
-    const int64_t rel = (int64_t)cf_va - (int64_t)(mis_va + 0x24);
-    if (rel < -(1ll << 27) || rel >= (1ll << 27) || (rel & 3)) {
-        fprintf(stderr, "[kern] arm64 libmis BL out of range (rel=%lld)\n", (long long)rel);
-        return;
-    }
-    const uint32_t bl_insn = 0x94000000u | (uint32_t)(((uint64_t)rel >> 2) & 0x03ffffffu);
-    const uint32_t stub[15] = {
-        0xb40001a2u, // cbz x2, +0x34
-        0xa9be7bfdu, // stp x29, x30, [sp, #-32]!
-        0xf9000be2u, // str x2, [sp, #16]
-        0xd2800000u, // mov x0, #0
-        0xd2800001u, // mov x1, #0
-        0xd2800002u, // mov x2, #0
-        0xd2800003u, // mov x3, #0
-        0xd2800004u, // mov x4, #0
-        0xd2800005u, // mov x5, #0
-        bl_insn,     // bl _CFDictionaryCreate
-        0xf9400be1u, // ldr x1, [sp, #16]
-        0xf9000020u, // str x0, [x1]
-        0xa8c27bfdu, // ldp x29, x30, [sp], #32
-        0x52800000u, // mov w0, #0
-        0xd65f03c0u, // ret
+    bool range_ok = true;
+    auto bl_at = [&](uint32_t off, uint64_t dst) -> uint32_t {
+        int64_t r = (int64_t)dst - (int64_t)(mis_va + off);
+        if (r < -(1ll << 27) || r >= (1ll << 27) || (r & 3)) { range_ok = false; return 0xd503201fu; }
+        return 0x94000000u | (uint32_t)(((uint64_t)r >> 2) & 0x03ffffffu);
     };
+    const uint32_t code[78] = {
+        0xb4000982u, // +0x000: cbz x2, +0x130 (ret0)
+        0xd10143ffu, // +0x004: sub sp, sp, #0x50
+        0xa9047bfdu, // +0x008: stp x29, x30, [sp, #64]
+        0xa90353f3u, // +0x00c: stp x19, x20, [sp, #48]
+        0xa9025bf5u, // +0x010: stp x21, x22, [sp, #32]
+        0xa90163f7u, // +0x014: stp x23, x24, [sp, #16]
+        0xaa0203f3u, // +0x018: mov x19, x2 (outInfo)
+        0xaa0003f4u, // +0x01c: mov x20, x0 (arg0)
+        0xd2800015u, // +0x020: mov x21, #0 (bundle)
+        0xd2800016u, // +0x024: mov x22, #0 (bid)
+        0xd2800017u, // +0x028: mov x23, #0 (own_url)
+        0xb4000554u, // +0x02c: cbz x20, +0x0d4 (make_dict)
+        0xaa1403e0u, // +0x030: mov x0, x20
+        bl_at(0x034, cf_gtid),
+        0xaa0003f8u, // +0x038: mov x24, x0 (tid)
+        bl_at(0x03c, cf_stid),
+        0xeb00031fu, // +0x040: cmp x24, x0
+        0x54000121u, // +0x044: b.ne +0x068 (check_url)
+        0xd2800000u, // +0x048: mov x0, #0
+        0xaa1403e1u, // +0x04c: mov x1, x20
+        0xd2800002u, // +0x050: mov x2, #0 (kCFURLPOSIXPathStyle)
+        0xd2800003u, // +0x054: mov x3, #0 (isDirectory=false)
+        bl_at(0x058, cf_url),
+        0xaa0003f4u, // +0x05c: mov x20, x0 (url)
+        0xd2800037u, // +0x060: mov x23, #1 (own_url=1)
+        0x14000004u, // +0x064: b +0x074 (have_url)
+        bl_at(0x068, cf_utid),
+        0xeb00031fu, // +0x06c: cmp x24, x0
+        0x54000321u, // +0x070: b.ne +0x0d4 (make_dict)
+        0xb4000314u, // +0x074: cbz x20, +0x0d4 (make_dict)
+        0xd2800000u, // +0x078: mov x0, #0
+        0xaa1403e1u, // +0x07c: mov x1, x20
+        bl_at(0x080, cf_bcr),
+        0xaa0003f5u, // +0x084: mov x21, x0 (bundle)
+        0xb5000195u, // +0x088: cbnz x21, +0x0b8 (release_url)
+        0xd2800000u, // +0x08c: mov x0, #0
+        0xaa1403e1u, // +0x090: mov x1, x20
+        bl_at(0x094, cf_up),
+        0xb4000100u, // +0x098: cbz x0, +0x0b8 (release_url)
+        0xaa0003f8u, // +0x09c: mov x24, x0 (parent)
+        0xd2800000u, // +0x0a0: mov x0, #0
+        0xaa1803e1u, // +0x0a4: mov x1, x24
+        bl_at(0x0a8, cf_bcr),
+        0xaa0003f5u, // +0x0ac: mov x21, x0 (bundle)
+        0xaa1803e0u, // +0x0b0: mov x0, x24
+        bl_at(0x0b4, cf_rel),
+        0xb4000077u, // +0x0b8: cbz x23, +0x0c4 (get_id)
+        0xaa1403e0u, // +0x0bc: mov x0, x20
+        bl_at(0x0c0, cf_rel),
+        0xb4000095u, // +0x0c4: cbz x21, +0x0d4 (make_dict)
+        0xaa1503e0u, // +0x0c8: mov x0, x21
+        bl_at(0x0cc, cf_bid),
+        0xaa0003f6u, // +0x0d0: mov x22, x0 (bid)
+        0xd2800003u, // +0x0d4: mov x3, #0 (count=0)
+        0xb40000f6u, // +0x0d8: cbz x22, +0x0f4 (call_dict)
+        0x580002e8u, // +0x0dc: ldr x8, +0x138 (&kMISValidationInfoSigningID)
+        0xf9400108u, // +0x0e0: ldr x8, [x8]
+        0xb4000088u, // +0x0e4: cbz x8, +0x0f4 (call_dict)
+        0xf90003e8u, // +0x0e8: str x8, [sp, #0]
+        0xf90007f6u, // +0x0ec: str x22, [sp, #8]
+        0xd2800023u, // +0x0f0: mov x3, #1 (count=1)
+        0xd2800000u, // +0x0f4: mov x0, #0
+        0x910003e1u, // +0x0f8: mov x1, sp
+        0x910023e2u, // +0x0fc: add x2, sp, #8
+        0x58000204u, // +0x100: ldr x4, +0x140 (&kCFTypeDictionaryKeyCallBacks)
+        0x58000225u, // +0x104: ldr x5, +0x148 (&kCFTypeDictionaryValueCallBacks)
+        bl_at(0x108, cf_dict),
+        0xf9000260u, // +0x10c: str x0, [x19] (*outInfo = d)
+        0xb4000075u, // +0x110: cbz x21, +0x11c (done)
+        0xaa1503e0u, // +0x114: mov x0, x21
+        bl_at(0x118, cf_rel),
+        0xa94163f7u, // +0x11c: ldp x23, x24, [sp, #16]
+        0xa9425bf5u, // +0x120: ldp x21, x22, [sp, #32]
+        0xa94353f3u, // +0x124: ldp x19, x20, [sp, #48]
+        0xa9447bfdu, // +0x128: ldp x29, x30, [sp, #64]
+        0x910143ffu, // +0x12c: add sp, sp, #0x50
+        0x52800000u, // +0x130: mov w0, #0
+        0xd65f03c0u, // +0x134: ret
+    };
+    if (!range_ok) {
+        fprintf(stderr, "[kern] arm64 libmis BL out of range\n");
+        return;
+    }
+    uint8_t blob[sizeof(code) + 24];
+    memcpy(blob, code, sizeof(code));
+    memcpy(blob + sizeof(code) + 0,  &sid_va, 8);
+    memcpy(blob + sizeof(code) + 8,  &cf_kcb, 8);
+    memcpy(blob + sizeof(code) + 16, &cf_vcb, 8);
     const uint32_t win_addr = (uint32_t)mis_va;
     m.host_loading = true;
-    const bool ok = m.write(win_addr, stub, sizeof stub);
+    const bool ok = m.write(win_addr, blob, sizeof blob);
     // Also stub _MISValidateUPP if present so enterprise/profile checks never reject sideloaded apps.
     const uint64_t upp_va = cache_export64(cache_path, "/libmis.dylib", "_MISValidateUPP");
     if (upp_va && (upp_va >> 32) == 1) {
@@ -1206,8 +1291,8 @@ void Kernel::patch_mis64(mem::GuestMem& m, const std::string& cache_path) {
         m.write((uint32_t)upp_va, ret0, sizeof ret0);
     }
     m.host_loading = false;
-    fprintf(stderr, "[kern] arm64 libmis MISValidateSignatureAndCopyInfo stubbed at 0x%llx (CFDictionaryCreate=0x%llx) ok=%d\n",
-            (unsigned long long)mis_va, (unsigned long long)cf_va, (int)ok);
+    fprintf(stderr, "[kern] arm64 libmis MISValidateSignatureAndCopyInfo stubbed at 0x%llx (SigningID=0x%llx) ok=%d\n",
+            (unsigned long long)mis_va, (unsigned long long)sid_va, (int)ok);
 }
 // No shared cache (iPhone OS 1/2: libmis.dylib is mapped from its file, and MobileInstallation checks signatures in
 // the installing process): the same stub, in Thumb-1 (armv6 has no cbz): movs r0,#0; cmp r2,#0; beq 1f; str r0,[r2];
