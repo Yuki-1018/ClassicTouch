@@ -2027,7 +2027,6 @@ try:
  _mig=sum(1 for _l in lines if "migrationpluginwrapper" in _l)
  _migw=[_l.strip()[:120] for _l in lines if "migrationpluginwrapper" in _l][:2]
  _migl=[_l.strip()[:160] for _l in lines if "[mig]" in _l][:10]
- _migipc=[_l.strip()[:180] for _l in lines if "[mig-ipc]" in _l][:12]
  _migpl="none"
  try:
   import plistlib as _plm
@@ -2039,7 +2038,7 @@ try:
  _sh_c=sum(1 for _l in lines if "sharingd" in _l and ("exit" in _l or "SIG" in _l or "exec" in _l))
  _ct=[_l.strip()[:90] for _l in lines if "cacheType" in _l or "overridableDylib" in _l][:2]
  _gldy=[_l.replace("/Users/runner/work/ClassicTouch/ClassicTouch/build/diagnose/","/").replace("/Users/runner/work/ClassicTouch/ClassicTouch/build/diagnose-pkg/","/") for _l in _dy if any(_x in _l for _x in ("backboardd","SpringBoard","Setup.app")) and "open " in _l]
- fields.append(("dyldctx","mig=%d budd_c=%d sh=%d migpl=%s migipc=%s migopen=%s ct=%s total=%d GL=%s"%(_mig,_budd_c,_sh_c,_migpl," | ".join(_migipc) or "none"," | ".join(_migl) or "none"," | ".join(_ct) or "none",len(_dy)," | ".join(_l[:140] for _l in _gldy[:4])[:500])))
+ fields.append(("dyldctx","mig=%d budd_c=%d sh=%d migpl=%s migopen=%s ct=%s total=%d GL=%s"%(_mig,_budd_c,_sh_c,_migpl," | ".join(_migl) or "none"," | ".join(_ct) or "none",len(_dy)," | ".join(_l[:140] for _l in _gldy[:4])[:500])))
 except Exception:
  fields.append(("uimsg","err"))
 try:

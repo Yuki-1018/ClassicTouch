@@ -829,43 +829,6 @@ int32_t Ipc::send(Task& t, uint32_t addr, uint32_t option, uint32_t send_size, u
             (m->dest.port && m->dest.port->receiver) ? m->dest.port->receiver->exe.c_str() : "-",
             m->id, send_size, m->reply.port ? m->reply.port->label.c_str() : "-", strs.c_str());
     }
-    {
-        Task* rtask = m->dest.port ? m->dest.port->receiver : nullptr;
-        bool is_dm = rtask && t.pid != 1 && rtask->pid != 1 &&
-                     (t.exe.find("datamigrator") != std::string::npos ||
-                      rtask->exe.find("datamigrator") != std::string::npos);
-        if (is_dm) {
-            static std::atomic<int> dmLog{0};
-            std::string strs;
-            for (size_t i = 24; i < m->data.size() && strs.size() < 180;) {
-                if (m->data[i] >= 0x20 && m->data[i] < 0x7f) {
-                    size_t j = i;
-                    while (j < m->data.size() && m->data[j] >= 0x20 && m->data[j] < 0x7f) j++;
-                    if (j - i >= 3) {
-                        if (!strs.empty()) strs += ",";
-                        strs.append((const char*)m->data.data() + i, j - i);
-                        if ((j - i == 14 && memcmp(m->data.data() + i, "checkNecessity", 14) == 0) ||
-                            (j - i == 5 && memcmp(m->data.data() + i, "msgID", 5) == 0)) {
-                            size_t a = (j + 4) & ~size_t(3);
-                            char hx[32]; int n = 0;
-                            for (size_t k = a; k < a + 8 && k < m->data.size(); k++) n += snprintf(hx + n, sizeof(hx) - n, "%02x", m->data[k]);
-                            strs += "="; strs.append(hx, n);
-                        }
-                    }
-                    i = j;
-                } else i++;
-            }
-            if (!strs.empty() && dmLog.fetch_add(1) < 20) {
-                auto base = [](const std::string& e) {
-                    size_t slash = e.rfind('/');
-                    return slash == std::string::npos ? e : e.substr(slash + 1);
-                };
-                fprintf(stderr, "[mig-ipc] %d %s -> %d %s sz=%u d=%zu strs=%s\n",
-                        t.pid, base(t.exe).c_str(), rtask->pid, base(rtask->exe).c_str(),
-                        send_size, m->descs.size(), strs.c_str());
-            }
-        }
-    }
     (void)option; (void)timeout;  // queues are unbounded: sends never block
     deliver(std::move(m));
     return KERN_SUCCESS;

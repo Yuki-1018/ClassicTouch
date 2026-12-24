@@ -256,6 +256,65 @@ static void seed_ios12_lightweight(const std::string& overlay) {
 #endif
             }
         }
+
+        // Seed com.apple.accountsd.plist with LastMigrationSystemVersion = bld so
+        // Accounts.framework +[ACAccountMigrationLock isMigrationFinished] returns YES.
+        // Without this, accountsd (AccountsDaemon.framework) blocks non-migration
+        // connections and calls _DMPerformMigration(@"accountsd needs migration to finish")
+        // with checkNecessity=NO, bypassing com.apple.migration.plist and forcing all
+        // 67 migrationpluginwrapper plugins to run serially.
+        std::string accPayload;
+#ifdef __APPLE__
+        {
+            CFStringRef cfBld = CFStringCreateWithCString(nullptr, bld.c_str(), kCFStringEncodingUTF8);
+            if (cfBld) {
+                const void* k[1] = {CFSTR("LastMigrationSystemVersion")};
+                const void* v[1] = {cfBld};
+                CFDictionaryRef d = CFDictionaryCreate(
+                    nullptr, k, v, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+                if (d) {
+                    CFDataRef data = CFPropertyListCreateData(
+                        nullptr, d, kCFPropertyListBinaryFormat_v1_0, 0, nullptr);
+                    if (data) {
+                        accPayload.assign(reinterpret_cast<const char*>(CFDataGetBytePtr(data)),
+                                          static_cast<size_t>(CFDataGetLength(data)));
+                        CFRelease(data);
+                    }
+                    CFRelease(d);
+                }
+                CFRelease(cfBld);
+            }
+        }
+#endif
+        if (accPayload.empty()) {
+            accPayload =
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
+                "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+                "<plist version=\"1.0\">\n<dict>\n"
+                "\t<key>LastMigrationSystemVersion</key>\n\t<string>" + bld + "</string>\n"
+                "</dict>\n</plist>\n";
+        }
+        for (const char* rel : {"/private/var/mobile/Library/Preferences/com.apple.accountsd.plist",
+                                "/private/var/root/Library/Preferences/com.apple.accountsd.plist"}) {
+            std::string ap = overlay + rel;
+            struct stat ast;
+            if (stat(ap.c_str(), &ast) == 0) continue;
+            bool is_mobile = strncmp(rel, "/private/var/mobile/", 20) == 0;
+            if (FILE* f = fopen(ap.c_str(), "wb")) {
+                fwrite(accPayload.data(), 1, accPayload.size(), f);
+                fclose(f);
+                chmod(ap.c_str(), 0644);
+#ifdef __APPLE__
+                if (is_mobile) {
+                    uint32_t fa[3] = {501, 501, 0644};
+                    setxattr(ap.c_str(), "com.purplish.attr", fa, sizeof fa, 0, XATTR_NOFOLLOW);
+                }
+#else
+                (void)is_mobile;
+#endif
+            }
+        }
     }
 
     // Optional setup skip (default OFF so users experience real Setup.app & Activation).
