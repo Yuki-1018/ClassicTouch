@@ -905,11 +905,14 @@ int32_t Ipc::receive(Task& t, uint32_t addr, uint32_t option, uint32_t rcv_size,
                     wport = e->port; wport_in_set = !wport->sets.empty();
                     if (t.exe.find("/fud") != std::string::npos) {
                         static std::atomic<int> frn{0};
-                        if (frn.fetch_add(1) < 24)
-                            fprintf(stderr, "[fudwl] rcv-wait t%llu name=0x%x serial=%llu label=%s srights=%u sorights=%u opt=0x%x to=%u\n",
+                        if (frn.fetch_add(1) < 24) {
+                            uint64_t dqs = 0;
+                            if (t.mem) t.mem->read(0x0050d028u, &dqs, 8);
+                            fprintf(stderr, "[fudwl] rcv-wait t%llu name=0x%x serial=%llu label=%s opt=0x%x wlh_dqs=0x%llx\n",
                                     (unsigned long long)(Kernel::current() ? Kernel::current()->tid : 0ULL),
                                     name, (unsigned long long)wport->serial, wport->label.c_str(),
-                                    wport->srights, wport->sorights, option, timeout);
+                                    option, (unsigned long long)dqs);
+                        }
                     }
                 }
             }

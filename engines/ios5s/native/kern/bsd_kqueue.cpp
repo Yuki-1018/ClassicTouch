@@ -825,6 +825,13 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
             nd_ring_log(k.task(), "chg t%llu sub=%d fd=%d kfd=%d wlh=0x%llx name=0x%llx fl=0x%x ffl=0x%x en=%d err=%d",
                         (unsigned long long)k.thread().tid, (int)submit, kqfd, nd_kfd,
                         (unsigned long long)wlh_id, (unsigned long long)c.ident, c.flags, c.fflags, nd_en, err);
+            if (k.task().exe.find("/fud") != std::string::npos) {
+                static std::atomic<int> fmp{0};
+                if (fmp.fetch_add(1) < 32)
+                    fprintf(stderr, "[fudwl] mp t%llu sub=%d fd=%d wlh=0x%llx name=0x%llx fl=0x%x ffl=0x%x en=%d err=%d\n",
+                            (unsigned long long)k.thread().tid, (int)submit, kqfd,
+                            (unsigned long long)wlh_id, (unsigned long long)c.ident, c.flags, c.fflags, nd_en, err);
+            }
             if (submit && (c.flags & EV_ENABLE) &&
                 (k.task().exe.find("notifyd") != std::string::npos ||
                  k.task().exe.find("backboardd") != std::string::npos ||
