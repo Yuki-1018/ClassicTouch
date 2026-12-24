@@ -81,7 +81,28 @@ bool fetch_bootstrap(const Bootstrap& b, const std::string& src, const std::stri
     if (sha256_file(dest, &have) && have == b.sha256) return true;   // cached
     std::string from = src.empty() ? b.url : src;
     DevPtr dev = from.rfind("http", 0) == 0 ? open_http(from, err) : open_file(from, err);
-    if (!dev) return false;
+    if (!dev) {
+        // Fallback to plain GET when a CDN/proxy ignores Range: bytes=0-0 (common on small metadata files).
+        if (from.rfind("http", 0) == 0) {
+            std::string body;
+            long code = http_fetch(from, &body, "ClassicTouch/1.0");
+            if (code == 200 && body.size() == b.size) {
+                uint8_t md[CC_SHA256_DIGEST_LENGTH];
+                CC_SHA256(body.data(), (CC_LONG)body.size(), md);
+                if (hex(md, sizeof md) != b.sha256) { if (err) *err = "bootstrap: SHA-256 mismatch"; return false; }
+                std::string part = dest + ".part";
+                FILE* f = fopen(part.c_str(), "wb");
+                if (!f) { if (err) *err = "bootstrap: cannot write " + part + ": " + strerror(errno); return false; }
+                bool wok = fwrite(body.data(), 1, body.size(), f) == body.size() && fflush(f) == 0;
+                fclose(f);
+                if (!wok) { unlink(part.c_str()); if (err) *err = "bootstrap: write failed"; return false; }
+                if (rename(part.c_str(), dest.c_str()) != 0) { if (err) *err = "bootstrap: " + std::string(strerror(errno)); return false; }
+                if (progress) progress(b.size, b.size);
+                return true;
+            }
+        }
+        return false;
+    }
     uint64_t total = dev->size();
     if (total != b.size) { *err = "bootstrap: unexpected size " + std::to_string(total); return false; }
     std::string part = dest + ".part";
