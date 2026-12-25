@@ -21,8 +21,9 @@ namespace abi64 {
 constexpr uint64_t kBias = 1ull << 32;          // window base
 constexpr uint32_t kMainSlide = 0x00400000;     // main executable slide (MH_PIE): above [0, GuestMem::kLow64) (NULL page, commpage alias)
 constexpr uint32_t kUsrStack = 0x6fe00000;      // xnu arm64 USRSTACK64 0x16fe00000, as a window offset
-constexpr uint64_t kCommPage64 = 0xffffff80001fc000ull;   // arm64 commpage, iOS 7 (kernel VA, EL0-readable)
-constexpr uint64_t kCommPage64New = 0xfffffc000ull;        // _COMM_PAGE64_BASE_ADDRESS of later xnu (iOS 9+)
+constexpr uint64_t kCommPage64 = 0xffffff80001fc000ull;       // arm64 commpage, iOS 7-9 (kernel VA, EL0-readable)
+constexpr uint64_t kCommPage64Ios10 = 0xfffffff0001fc000ull;  // arm64 commpage, iOS 10 (xnu-3789, 36-bit kernel VA)
+constexpr uint64_t kCommPage64New = 0xfffffc000ull;           // _COMM_PAGE64_BASE_ADDRESS of later xnu (iOS 11+)
 
 inline uint64_t va(uint32_t off) { return kBias + off; }
 inline uint64_t va_or_null(uint32_t off) { return off ? kBias + off : 0; }

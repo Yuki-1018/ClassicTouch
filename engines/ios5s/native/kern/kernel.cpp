@@ -391,6 +391,21 @@ bool Kernel::load_image64(mem::GuestMem& m, const std::string& guest, const std:
                 if (!getenv("IOSUSER_REAL_MIS")) patch_mis64(*cache_template64, cache_path64);
             }
             if (b && getenv("PURPLISH_DYLD_NO_CLOSURES") && atoi(getenv("PURPLISH_DYLD_NO_CLOSURES")) != 0) {
+                uint32_t map_off = cache_template64->r32(b + 16);
+                if (map_off < 220) {
+                    // iOS 10 dyld2 shared cache (mapOff=0x98, pre-dyld3): no platform/formatVersion at +216/+220.
+                    // Clear accelerateInfoAddr/Size (+0x78/+0x80) and set cacheType (+0x68) 1->0 (development)
+                    // so dyld2 skips ImageLoaderMegaDylib and honors enable-dylibs-to-override-cache for OpenGLES.
+                    uint64_t ct = cache_template64->r64(b + 0x68);
+                    uint64_t acc = cache_template64->r64(b + 0x78);
+                    uint64_t zeros[2] = {0, 0};
+                    cache_template64->host_loading = true;
+                    bool ok_ct = (ct == 1) ? cache_template64->write(b + 0x68, zeros, 8) : true;
+                    bool ok_acc = (acc != 0 && map_off >= 0x88) ? cache_template64->write(b + 0x78, zeros, 16) : true;
+                    cache_template64->host_loading = false;
+                    fprintf(stderr, "[dyld] iOS 10 cache mapOff=0x%x cacheType %llu->0 ok=%d accel 0x%llx->0 ok=%d\n",
+                            map_off, (unsigned long long)ct, (int)ok_ct, (unsigned long long)acc, (int)ok_acc);
+                } else {
                 // dyld_cache_header: platform@216, formatVersion+dylibsExpectedOnDisk bit8@220 (measured header #451, Gemini-verified); @232 is maxSlide.
                 // Setting the last makes guest dyld load dylibs from disk (overlay OpenGLES shim)
                 // instead of binding closures straight to the cache. Only on the expected layout.
@@ -480,6 +495,7 @@ bool Kernel::load_image64(mem::GuestMem& m, const std::string& guest, const std:
                             fprintf(stderr, "[dyld] cache header cacheType 1->0 (development) ok=%d\n", (int)ok);
                         }
                     }
+                }
                 }
             }
             cache_template64->sc_private = false;
