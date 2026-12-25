@@ -364,7 +364,7 @@ if dt_m:
 print("::notice::DIAG " + " ".join(summary))
 if crashes:
     print("::notice::DIAG2 crashes=" + " | ".join(crashes)[:3000])
-if not ff_m or gles_hello == 0 or sb_term > 0 or setup_term > 0:
+if not ff_m or gles_hello == 0 or sb_term > 0 or setup_term > 0 or png_best < 20000 or int(frames_m.group(1) if frames_m else 0) < 20:
     if len(lines) <= 200:
         print("::notice::DIAG3 tail=" + " | ".join(l.strip()[:140] for l in lines)[-3800:])
     else:
@@ -375,15 +375,16 @@ if not ff_m or gles_hello == 0 or sb_term > 0 or setup_term > 0:
                 pid = l.split()[1]
                 procs.append(f"+{pid}:{os.path.basename(p)}")
             elif 'exited with' in l or 'killed by signal' in l:
-                procs.append(l.strip().replace('[proc] ', '')[:80])
-        interesting = [
+                if 'CommCenter' not in l:
+                    procs.append(l.strip().replace('[proc] ', '')[:80])
+        gfx = [
             l.strip()[:140] for l in lines
-            if any(k in l for k in ('[gfx]', '[gles]', 'SpringBoard', 'backboardd', 'Setup.app', 'IOCoreSurfaceRoot', 'AppleCLCD', 'connect_method', '[sig]', '[fault]', 'frames64', 'abort', 'brk #', 'UNIMPLEMENTED'))
-            and not any(s in l for s in ('[uimsg]', '[bigmsg]', '[qos-', 'task_register_dyld', 'io_registry_entry_get_property', 'get_property'))
+            if any(k in l for k in ('[gfx]', '[vsync]', '[gles]', 'IOCoreSurfaceRoot', 'AppleCLCD', 'Setup.app', 'abort_with_payload', 'connect_method', '0xe000', 'UNIMPLEMENTED'))
+            and not any(s in l for s in ('task_register_dyld', 'io_registry_entry_get_property', 'get_property'))
         ]
-        print("::notice::DIAG3 procs=" + " ".join(procs)[:1600] + " || events=" + " | ".join(interesting[:18])[:1800])
-        if len(interesting) > 18:
-            print("::notice::DIAG3B tail_events=" + " | ".join(interesting[-20:])[:3400])
+        print("::notice::DIAG3 procs=" + " ".join(procs[-40:])[:1700] + " || gfx=" + " | ".join(gfx[:20])[:1800])
+        if len(gfx) > 20:
+            print("::notice::DIAG3B gfx_tail=" + " | ".join(gfx[-25:])[:3400])
     import struct
     cp = "build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
     if os.path.isfile(cp):
