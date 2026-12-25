@@ -2007,6 +2007,12 @@ void Kernel::on_svc(uint32_t imm) {
         ~StatTimer() { if (t0) stats::sys_done(key, clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - t0); }
     } stat_timer;
     // perf: this call's host-handler / blocked time on this thread (host/perf.h; one branch when off).
+    // Fast path for mach_absolute_time (-3): #1 hottest trap (100k+ calls in backboardd/apps),
+    // non-blocking leaf that cannot fault or fork. Skip register snapshots, seq_cst in_sys, and histogram.
+    if (__builtin_expect(c.is64() && r12 == -3 && !trace && !stats::on && !perf::on, 0)) {
+        c.set_xreg(0, mach_absolute_time());
+        return;
+    }
     // mach_msg's key is replaced by the MIG routine or IOKit selector when it goes to a kernel port.
     perf::CallScope perf_call(r12 < 0 ? perf::kKeyTrap | (uint32_t)-r12 : perf::kKeyBsd | ((r12 ? (uint32_t)r12 : c.reg(0)) & 0xffffffu));
     if (stats::on) {
@@ -2018,7 +2024,8 @@ void Kernel::on_svc(uint32_t imm) {
     }
     Thread& cur = thread();
     uint64_t sys_n = cur.sys_count.fetch_add(1, std::memory_order_relaxed) + 1;
-    if (sys_n <= 400001) {  // spin diagnostic only: fixed array (key+1024), counting stops after the last report point
+    static const bool spin_diag = getenv("IOSUSER_SPIN_DIAG") != nullptr || getenv("IOSUSER_VERBOSE_LOG") != nullptr;
+    if (__builtin_expect(spin_diag && sys_n <= 400001, 0)) {  // spin diagnostic only: opt-in to avoid 16 KB TLS/thread
       thread_local uint64_t tl_sys_hist[2048] = {};
       int hk = r12 ? r12 : (int32_t)c.reg(0);
       if (hk >= -1024 && hk < 1024) tl_sys_hist[hk + 1024]++;

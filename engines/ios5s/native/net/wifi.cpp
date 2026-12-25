@@ -59,6 +59,7 @@ struct WlanClient : kern::iokit::UserClient {
 };
 
 const char* type_name(int t) {
+    if (t == 103 || t == 201) return "CURRENT_NETWORK";
     static const char* n[] = {"?", "SSID", "AUTH_TYPE", "CIPHER_KEY", "CHANNEL", "POWERSAVE", "PROTMODE", "TXPOWER", "RATE", "BSSID",
                               "SCAN_REQ", "SCAN_RESULT", "CARD_CAPABILITIES", "STATE", "PHY_MODE", "OP_MODE", "RSSI", "NOISE",
                               "INT_MIT", "POWER", "ASSOCIATE", "ASSOCIATE_RESULT", "DISASSOCIATE", "STATUS_DEV_NAME", "IBSS_MODE",
@@ -271,11 +272,53 @@ kern::Ret ioctl80211(kern::Kernel& k, const char* ifname, bool get, uint32_t a) 
         memcpy(ev + 20, &rssi, 4);
         post_kev(1, 6, 1, 4, ev, sizeof ev);
     }
-    if (type == 11 || type == 201 || type == 103) {   // SCAN_RESULT: one apple80211_scan_result (140 bytes; ie_len/ie_data at 134/136 left 0) per call,
+    if (type == 11 || type == 201 || type == 103) {   // SCAN_RESULT / CURRENT_NETWORK: one apple80211_scan_result per call,
                         // then EIO ends the list (Apple80211 treats any other errno as a failed scan)
         if (type == 11 && g_scan_next++ > 0) {
             if (config().trace) fprintf(stderr, "[wifi] %d GET SCAN_RESULT len %u -> end\n", k.task().pid, len);
             return kern::Ret::fail(EIO);
+        }
+        const uint8_t slen = (uint8_t)std::min<size_t>(ssid.size(), 32);
+        const uint32_t rates[8] = {1, 2, 5, 11, 6, 12, 24, 54};
+        if (lp64 && data && len >= 152) {
+            // 64-bit iOS 10-12 apple80211_scan_result (152 bytes, 0x98; verified from iOS 11/12 wifid):
+            //   +0x00 version(u32)=1, +0x04 chan{version=1, chan=6, flags=0xa}
+            //   +0x10 noise_valid(u16)=1, +0x12 noise(i16)=-92, +0x14 snr(i16)=47, +0x16 rssi(i16)=-45
+            //   +0x18 beacon_int(u16)=100, +0x1a cap(u16)=0x1 (ESS open)
+            //   +0x1c bssid[6], +0x22 nrates(u8)=8, +0x24 rates[15](u32)
+            //   +0x60 ssid_len(u8), +0x61 ssid[32], +0x84 age(u32)=0
+            //   +0x8a ie_len(u16) [in: capacity, out: written], +0x90 ie_data(u64 ptr)
+            uint8_t r[0x8a] = {};
+            auto put32 = [&](int o, uint32_t v) { memcpy(r + o, &v, 4); };
+            auto put16 = [&](int o, int16_t v) { memcpy(r + o, &v, 2); };
+            put32(0x00, 1);
+            put32(0x04, 1); put32(0x08, 6); put32(0x0c, 0x2 | 0x8);    // channel 6, 20 MHz, 2.4 GHz
+            put16(0x10, 1);                                            // asr_noise_valid = 1 (wifid skips NOISE/SNR/RSSI if 0)
+            put16(0x12, -92); put16(0x14, 47); put16(0x16, -45);       // noise, snr, rssi (dBm)
+            put16(0x18, 100); put16(0x1a, 0x1);                        // beacon interval, cap ESS (open)
+            memcpy(r + 0x1c, kBssid, 6);
+            r[0x22] = 8;
+            memcpy(r + 0x24, rates, sizeof rates);
+            r[0x60] = slen;
+            memcpy(r + 0x61, ssid.data(), slen);
+            uint16_t cap = 0;
+            k.mem().read(data + 0x8a, &cap, 2);
+            uint32_t ie_ptr = (uint32_t)kern::abi64::win(k.mem().r64(data + 0x90));
+            std::vector<uint8_t> ie = {0, slen};
+            ie.insert(ie.end(), ssid.begin(), ssid.begin() + slen);
+            for (uint8_t b : {1, 8, 0x82, 0x84, 0x8b, 0x96, 0x0c, 0x18, 0x30, 0x6c, 3, 1, 6}) ie.push_back(b);
+            k.mem().write(data, r, sizeof r);
+            if (ie_ptr && cap >= ie.size()) {
+                k.mem().write(ie_ptr, ie.data(), ie.size());
+                uint16_t n = (uint16_t)ie.size();
+                k.mem().write(data + 0x8a, &n, 2);
+            } else {
+                uint16_t z = 0;
+                k.mem().write(data + 0x8a, &z, 2);
+            }
+            if (config().trace) fprintf(stderr, "[wifi] %d GET %s len %u (64b) -> \"%s\" ie=%zu/%u\n", k.task().pid,
+                                        type == 11 ? "SCAN_RESULT" : "CURRENT_NETWORK", len, ssid.c_str(), ie.size(), cap);
+            return kern::Ret::ok(0);
         }
         uint8_t r[140] = {};
         auto put32 = [&](int o, uint32_t v) { memcpy(r + o, &v, 4); };
@@ -293,22 +336,19 @@ kern::Ret ioctl80211(kern::Kernel& k, const char* ifname, bool get, uint32_t a) 
         put16(20, 100); put16(22, 0x1);                     // beacon interval, cap ESS (open)
         memcpy(r + 24, kBssid, 6);
         r[30] = 8;
-        const uint32_t rates[8] = {1, 2, 5, 11, 6, 12, 24, 54};
         memcpy(r + 32, rates, sizeof rates);
-        r[92] = (uint8_t)std::min<size_t>(ssid.size(), 32);
-        memcpy(r + 93, ssid.data(), r[92]);
+        r[92] = slen;
+        memcpy(r + 93, ssid.data(), slen);
         // iOS 3 layout: same fields to 0x80 (age), then ie_len (u16) at 0x88 and the caller's IE
         // buffer pointer at 0x8c (capacity in ie_len). iPhone OS 1.x: the same 4 bytes earlier (ie_len
         // 0x84, pointer 0x88, 140-byte record); its Apple80211Parse80211dIE fails on a NULL buffer.
         const uint32_t ie_off = config().scan_ie_v1 ? 0x84 : 0x88;
         const uint32_t ptr_off = lp64 ? (ie_off + 8) & ~7u : ie_off + 4;
-        if (data && len >= ptr_off + (lp64 ? 8 : 4)) {  // IEs always: iOS 11/12 parser drops results without them
-            // Fill the IEs (SSID, rates, DS channel): the parser drops a result whose IE parsers fail
-            // on an empty buffer.
+        if (data && len >= ptr_off + (lp64 ? 8 : 4)) {
             uint16_t cap = (uint16_t)k.mem().r32(data + ie_off);
             uint32_t ie_ptr = lp64 ? (uint32_t)kern::abi64::win(k.mem().r64(data + ptr_off)) : k.mem().r32(data + ie_off + 4);
-            std::vector<uint8_t> ie = {0, r[92]};
-            ie.insert(ie.end(), ssid.begin(), ssid.begin() + r[92]);
+            std::vector<uint8_t> ie = {0, slen};
+            ie.insert(ie.end(), ssid.begin(), ssid.begin() + slen);
             for (uint8_t b : {1, 8, 0x82, 0x84, 0x8b, 0x96, 0x0c, 0x18, 0x30, 0x6c, 3, 1, 6}) ie.push_back(b);
             k.mem().write(data, r, ie_off);
             if (ie_ptr && cap >= ie.size()) {

@@ -126,13 +126,28 @@ bool lower_on() {
 }
 
 namespace {
-// A system daemon (R5c): not an app, not the shell, not launchd.
+bool is_ui_helper(const std::string& e, const char* b) {
+    return !strcmp(b, "com.apple.WebKit.WebContent") || !strcmp(b, "com.apple.WebKit.Networking") ||
+           !strcmp(b, "com.apple.WebKit.GPU") || !strcmp(b, "VTDecoderXPCService") ||
+           !strcmp(b, "com.apple.Safari.SafeBrowsing") || !strcmp(b, "com.apple.Safari.History") ||
+           !strcmp(b, "MobileSafari") || !strcmp(b, "kbd") ||
+           e.find(".app/") != std::string::npos || e.find(".appex/") != std::string::npos;
+}
+
+bool qos_verbose() {
+    static const bool v = env_int("IOSUSER_VERBOSE_LOG", "IOSUSER_QOS_LOG", 0) != 0 ||
+                          env_int("PURPLISH_QOS_LOG", nullptr, 0) != 0 || getenv("IOSUSER_PERF") != nullptr;
+    return v;
+}
+
+// A system daemon (R5c): not an app, not WebKit/video/UI helper, not the shell, not launchd.
 bool is_daemon(const Task& t) {
     const std::string& e = t.exe;
     if (e.empty() || e.compare(0, 13, "/Applications") == 0 || e.compare(0, 5, "/var/") == 0 ||
         e.compare(0, 13, "/private/var/") == 0)
         return false;
     const char* b = base(e);
+    if (is_ui_helper(e, b)) return false;
     // Critical-path daemons are never lowered: these gate app launch, keyboard/UI,
     // Wi-Fi, activation, and synchronous XPC/preference/container calls from UI tasks.
     return strcmp(b, "launchd") && strcmp(b, "SpringBoard") && strcmp(b, "backboardd") && strcmp(b, "mediaserverd") &&
@@ -160,12 +175,13 @@ void note_exe(Task& t) {
         uint64_t z = 0;
         g_sb_ns.compare_exchange_strong(z, now_ns(), std::memory_order_relaxed);
         pick(t, "name");
-    } else if (!strcmp(b, "backboardd") || !strcmp(b, "Setup") ||
+    } else if (!strcmp(b, "backboardd") || !strcmp(b, "Setup") || is_ui_helper(t.exe, b) ||
                t.exe.rfind("/Applications/", 0) == 0 ||
                t.exe.rfind("/var/containers/Bundle/Application/", 0) == 0 ||
                t.exe.rfind("/private/var/containers/Bundle/Application/", 0) == 0) {
-        // Raise compositor and all foreground UIKit apps (which submit layers to backboardd via
-        // Mach IPC and never call gl_present directly) to P-core UserInteractive QoS immediately.
+        // Raise compositor, WebKit/video XPC services, keyboard, and all foreground UIKit apps
+        // (which submit layers to backboardd via Mach IPC and never call gl_present directly)
+        // to P-core UserInteractive QoS immediately.
         // Leave mediaserverd at default QoS so background HDR/camera threads do not starve UI.
         pick(t, "app");
     }
@@ -186,7 +202,7 @@ void check(Thread& th) {
         if (!th.qos_lowered && lower_on() && is_daemon(*th.task)) {
             th.qos_lowered = true;
             int rc = pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
-            if (g_lines.fetch_add(1, std::memory_order_relaxed) < 400 || rc)
+            if ((qos_verbose() && g_lines.fetch_add(1, std::memory_order_relaxed) < 400) || rc)
                 fprintf(stderr, "[qos-lower] t=%.3f pid=%d exe=%s tid=%llu rc=%d\n", perf::t_s(), th.task->pid, base(th.task->exe),
                         (unsigned long long)th.tid, rc);
         }
@@ -196,7 +212,7 @@ void check(Thread& th) {
     th.qos_raised = true;
 #ifdef __APPLE__
     int rc = pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
-    if (g_lines.fetch_add(1, std::memory_order_relaxed) < 400 || rc)
+    if ((qos_verbose() && g_lines.fetch_add(1, std::memory_order_relaxed) < 400) || rc)
         fprintf(stderr, "[qos-raise] t=%.3f pid=%d exe=%s tid=%llu rc=%d\n", perf::t_s(), th.task->pid, base(th.task->exe),
                 (unsigned long long)th.tid, rc);
 #endif
@@ -216,7 +232,7 @@ void birth(Thread& th) {
     if (g_open.load(std::memory_order_acquire) && th.task && th.task->qos_ui.load(std::memory_order_relaxed)) { th.qos_raised = true; return; }
     int rc = pthread_set_qos_class_self_np(QOS_CLASS_DEFAULT, 0);
     static std::atomic<uint32_t> n{0};
-    if (n.fetch_add(1, std::memory_order_relaxed) < 50 || rc)
+    if ((qos_verbose() && n.fetch_add(1, std::memory_order_relaxed) < 50) || rc)
         fprintf(stderr, "[qos-birth] t=%.3f pid=%d exe=%s tid=%llu inherited user-interactive -> default rc=%d\n", perf::t_s(),
                 th.task ? th.task->pid : -1, th.task ? base(th.task->exe) : "?", (unsigned long long)th.tid, rc);
 #else
@@ -228,15 +244,14 @@ void host_thread_ui(const char* who) {
 #ifdef __APPLE__
     if (!raise_on()) return;
     int rc = pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
-    fprintf(stderr, "[qos-raise] t=%.3f host thread %s rc=%d\n", perf::t_s(), who, rc);
+    if (qos_verbose() || rc) fprintf(stderr, "[qos-raise] t=%.3f host thread %s rc=%d\n", perf::t_s(), who, rc);
 #else
     (void)who;
 #endif
 }
 
 void log_req(const char* fmt, ...) {
-    static const bool on = raise_on() || env_int("PURPLISH_QOS_LOG", "IOSUSER_QOS_LOG", 0) != 0 || getenv("IOSUSER_PERF");
-    if (!on) return;
+    if (!qos_verbose()) return;
     static std::atomic<uint32_t> n{0};
     uint32_t i = n.fetch_add(1, std::memory_order_relaxed);
     if (i >= 200 && i % 500) return;   // first 200, then every 500th

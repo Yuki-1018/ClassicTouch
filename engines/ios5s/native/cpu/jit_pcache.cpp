@@ -45,6 +45,8 @@ void jit_pcache_set_filter(bool (*)()) {}
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <mach-o/loader.h>
+#include <pthread.h>
+#include <pthread/qos.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -254,6 +256,8 @@ bool r_writer_stop = false;   // drain, then exit
 bool r_writer_drop = false;   // exit without writing the rest
 
 void writer_main() {
+    pthread_setname_np("pcache-writer");
+    pthread_set_qos_class_self_np(QOS_CLASS_BACKGROUND, 0);
     for (;;) {
         QItem it;
         {
@@ -413,7 +417,7 @@ void jit_pcache_init(const std::string& path) {
     r_writer = std::thread(writer_main);
     dynarmic_pcache_record = record_hook;
     const char* e = getenv("IOSUSER_JIT_PCACHE_RECORD_S");
-    const double secs = e ? atof(e) : 75;   // finalize early: system code is translated within ~150 s; recording longer only adds I/O
+    const double secs = e ? atof(e) : 180;   // capture boot + SpringBoard + UIKit + Setup; writer runs at BACKGROUND QoS
     fprintf(stderr, "[pcache] recording system code to %s for %.0f s\n", tmp.c_str(), secs);
     static std::atomic<unsigned> gen{0};
     const unsigned my = ++gen;

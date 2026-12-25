@@ -1962,6 +1962,11 @@ void Kernel::kernel_mig(Task& sender, std::unique_ptr<Message> mp, Task* target,
         rep = r.build();
         break;
     }
+    case 3444:  // task_register_dyld_image_infos (iOS 10 dyld image registry; 748+ spam calls/boot)
+    case 3447:  // task_register_dyld_shared_cache_image_info
+    case 3448:  // task_register_dyld_set_dyld_state
+        simple(0);
+        break;
     default:
         fprintf(stderr, "[mig] UNIMPLEMENTED kernel MIG id %d %s (%s port) -> MIG_BAD_ID\n", m.id, mig_name(m.id), m.dest.port->label.c_str());
         simple(MIG_BAD_ID);

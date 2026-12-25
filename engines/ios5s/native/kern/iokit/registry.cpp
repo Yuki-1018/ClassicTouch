@@ -1765,7 +1765,8 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         const Value* v = target ? target->props.get(name) : nullptr;
         ValueRef fb;
         if (!v && (fb = fallback_property(name, target))) v = fb.get();
-        if (k_.trace || !v) fprintf(stderr, "[iokit] get_property pid%d %s (%s, \"%s\") -> %s kind=%d\n", sender.pid, sender.exe.c_str(), target ? target->name.c_str() : "?", name.c_str(), v ? "ok" : "not found", v ? (int)v->kind : -1);
+        static const bool iokit_vlog = getenv("IOSUSER_VERBOSE_LOG") != nullptr;
+        if (k_.trace || (iokit_vlog && !v)) fprintf(stderr, "[iokit] get_property pid%d %s (%s, \"%s\") -> %s kind=%d\n", sender.pid, sender.exe.c_str(), target ? target->name.c_str() : "?", name.c_str(), v ? "ok" : "not found", v ? (int)v->kind : -1);
         if (!v) { simple(kIOReturnNotFound); break; }
         ool_value(*v);
         break;
@@ -1786,7 +1787,8 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         }
         ValueRef fb;
         if (!v && (fb = fallback_property(name, target))) v = fb.get();
-        if (k_.trace || ((!v || name == "display-scale") && log_dedupe("gpr:" + (target ? target->name : std::string("?")) + ":" + name))) fprintf(stderr, "[iokit] get_property_recursively(%s, \"%s\") -> %s\n", target ? target->name.c_str() : "?", name.c_str(), v ? "ok" : "not found");
+        static const bool gpr_vlog = getenv("IOSUSER_VERBOSE_LOG") != nullptr;
+        if (k_.trace || (gpr_vlog && (!v || name == "display-scale") && log_dedupe("gpr:" + (target ? target->name : std::string("?")) + ":" + name))) fprintf(stderr, "[iokit] get_property_recursively(%s, \"%s\") -> %s\n", target ? target->name.c_str() : "?", name.c_str(), v ? "ok" : "not found");
         if (!v) { simple(kIOReturnNotFound); break; }
         ool_value(*v);
         break;
@@ -1885,7 +1887,8 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
     case 2828: {  // io_registry_entry_set_properties(OOL) -> result
         Desc* d = q.desc(0);
         std::string text = d ? std::string(d->ool.begin(), d->ool.end()) : "";
-        fprintf(stderr, "[iokit] set_properties(%s, %s)\n", target ? target->name.c_str() : "?", text.c_str());
+        static const bool sp_vlog = getenv("IOSUSER_VERBOSE_LOG") != nullptr;
+        if (k_.trace || sp_vlog) fprintf(stderr, "[iokit] set_properties(%s, %s)\n", target ? target->name.c_str() : "?", text.c_str());
         if (ValueRef v = parse_xml(text.c_str()); v && target)
             for (auto& [k, x] : v->dict) {
                 target->set(k, x);
@@ -2109,7 +2112,8 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
                     auto* c2 = static_cast<Conn*>(e->port->kobj.get());
                     if (c2->service && c2->service->name == "IOCoreSurfaceRoot") id = c2->type;
                 }
-                fprintf(stderr, "[gfx] IOSurface lookupFromMachPort name=%llu -> id=%u\n", (unsigned long long)sin[0], id);
+                static const bool surf_vlog = getenv("IOSUSER_VERBOSE_LOG") != nullptr;
+                if (k_.trace || surf_vlog) fprintf(stderr, "[gfx] IOSurface lookupFromMachPort name=%llu -> id=%u\n", (unsigned long long)sin[0], id);
                 sin[0] = id;
             } else {
                 auto c2 = std::make_shared<Conn>();
@@ -2124,7 +2128,8 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
                 auto port = k_.ipc.new_port("io_connect", c2);
                 port->srights++;
                 uint32_t name = k_.ipc.insert(sender, Right{port, PORT_SEND});
-                fprintf(stderr, "[gfx] IOSurface createMachPort id=%u -> name=%u\n", c2->type, name);
+                static const bool surf_vlog = getenv("IOSUSER_VERBOSE_LOG") != nullptr;
+                if (k_.trace || surf_vlog) fprintf(stderr, "[gfx] IOSurface createMachPort id=%u -> name=%u\n", c2->type, name);
                 sin[0] = name;
             }
         }

@@ -469,7 +469,8 @@ int32_t Ipc::send(Task& t, uint32_t addr, uint32_t option, uint32_t send_size, u
         }
         fprintf(stderr, "[fudxpc] pid %d remote=0x%x strs=%s\n", t.pid, remote, strs.c_str());
     }
-    if (m->id == 268435456 && (t.exe_class & 2)) {
+    static const bool ipc_vlog = getenv("IOSUSER_VERBOSE_LOG") != nullptr;
+    if (ipc_vlog && m->id == 268435456 && (t.exe_class & 2)) {
         // Diagnostic: which XPC services do the UI processes look up (first time each)?
         // Setup creates no IOSurface at all (run #318 surfctx), so a display/CA service
         // lookup failing or never happening is the suspect; log the service names.
@@ -670,12 +671,13 @@ int32_t Ipc::send(Task& t, uint32_t addr, uint32_t option, uint32_t send_size, u
     {   // Diagnostic (always on, capped): large messages, to see whether a big
         // reply (e.g. installd -> lsd enumerate dictionary) is actually sent,
         // to whom, and whether it travels inline or as OOL.
+        static const bool big_vlog = getenv("IOSUSER_VERBOSE_LOG") != nullptr;
         static std::atomic<int> big_n{0};
         size_t maxool = 0;
-        for (auto& d : m->descs) if (d.type == 1 || d.type == 3) maxool = std::max(maxool, d.ool.size());
+        if (big_vlog) for (auto& d : m->descs) if (d.type == 1 || d.type == 3) maxool = std::max(maxool, d.ool.size());
         Port* dp0 = m->dest.port.get();
-        bool ls_related = (t.exe_class & 4) || (dp0 && dp0->receiver && (dp0->receiver->exe_class & 4));
-        if (big_n.load(std::memory_order_relaxed) < 300 && ls_related && (send_size >= 1024 || maxool >= 1024) && big_n.fetch_add(1) < 300) {
+        bool ls_related = big_vlog && ((t.exe_class & 4) || (dp0 && dp0->receiver && (dp0->receiver->exe_class & 4)));
+        if (big_vlog && big_n.load(std::memory_order_relaxed) < 300 && ls_related && (send_size >= 1024 || maxool >= 1024) && big_n.fetch_add(1) < 300) {
             Port* dp = dp0;
             std::string ds;
             for (auto& d : m->descs) {
@@ -773,9 +775,10 @@ int32_t Ipc::send(Task& t, uint32_t addr, uint32_t option, uint32_t send_size, u
         // com.apple.CARenderServer. Log first (and 100/1000/10000th) Mach
         // messages among Setup/SpringBoard/backboardd, excluding XPC lookups,
         // to see whether CAContext/scene transactions ever reach backboardd.
+        static const bool ui_vlog = getenv("IOSUSER_VERBOSE_LOG") != nullptr;
         static std::atomic<int> uiLog{0};
         Task* recv = (m->dest.port && m->dest.port->receiver) ? m->dest.port->receiver : nullptr;
-        if (uiLog.load(std::memory_order_relaxed) < 600 && (t.exe_class & 2) && recv && (recv->exe_class & 2) && recv->pid != t.pid && m->id != 268435456) {
+        if (ui_vlog && uiLog.load(std::memory_order_relaxed) < 600 && (t.exe_class & 2) && recv && (recv->exe_class & 2) && recv->pid != t.pid && m->id != 268435456) {
             static std::mutex uiMu;
             static std::map<std::string, uint64_t> uiSeen;
             std::string key = std::to_string(t.pid) + ">" + std::to_string(recv->pid) + ":" + std::to_string(m->id);
@@ -932,8 +935,9 @@ int32_t Ipc::receive(Task& t, uint32_t addr, uint32_t option, uint32_t rcv_size,
     const uint32_t msg_sz = (t.mem->is64 && m.complex()) ? msg64_size(m.data) : (uint32_t)m.data.size();
     uint32_t need = msg_sz + trailer_size(option);
     if (need > rcv_size) {
-        { static std::atomic<int> tl_n{0};
-          if (tl_n.fetch_add(1) < 100)
+        { static const bool tl_vlog = getenv("IOSUSER_VERBOSE_LOG") != nullptr;
+          static std::atomic<int> tl_n{0};
+          if (tl_vlog && tl_n.fetch_add(1) < 100)
               fprintf(stderr, "[rcvtoolarge] pid %d %s id %d need %u rcv_size %u option 0x%x sender %d\n",
                       t.pid, t.exe.c_str(), m.id, need, rcv_size, option, m.sender_pid); }
         // MACH_RCV_LARGE: report the 64-bit-adjusted size (no trailer) and leave the message queued.

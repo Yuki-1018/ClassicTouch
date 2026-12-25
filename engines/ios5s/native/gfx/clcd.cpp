@@ -280,7 +280,9 @@ struct ClcdClient : UserClient {
         auto ret = [&](std::initializer_list<uint64_t> v) {
             uint32_t i = 0;
             for (uint64_t x : v) { if (i < outCap && sOut) sOut[i] = x; i++; }
-            if (profile::ios10plus() && (sel == 8 || sel == 18 || sel == 28)) fprintf(stderr, "[gfx] AppleCLCD sel %u reply0=%llu reply1=%llu outcap=%u\n", sel, sOut&&outCap>0?(unsigned long long)sOut[0]:0, sOut&&outCap>1?(unsigned long long)sOut[1]:0, outCap);
+            static const bool vlog = getenv("IOSUSER_VERBOSE_LOG") != nullptr;
+            if ((g->cfg.trace || vlog) && profile::ios10plus() && (sel == 8 || sel == 18 || sel == 28))
+                fprintf(stderr, "[gfx] AppleCLCD sel %u reply0=%llu reply1=%llu outcap=%u\n", sel, sOut&&outCap>0?(unsigned long long)sOut[0]:0, sOut&&outCap>1?(unsigned long long)sOut[1]:0, outCap);
             if (nOut) *nOut = i < outCap ? i : outCap;
             return kIOReturnSuccess;
         };
@@ -326,11 +328,15 @@ struct ClcdClient : UserClient {
                     if (char* dot = strrchr(vs->who, '.')) *dot = 0;
                 }
 #endif
-                { static std::atomic<int> armLog{0}; if (armLog.fetch_add(1) < 32)
+                { static std::atomic<int> armLog{0};
+                  static const bool vlog = getenv("IOSUSER_VERBOSE_LOG") != nullptr;
+                  if (vlog && armLog.fetch_add(1) < 32)
                     fprintf(stderr, "[vsync] sel%u %s type %u cb=0x%llx refcon=0x%llx running=%d: %s\n", sel,
                             vs->cb ? "arm" : "disarm", ntype, (unsigned long long)vs->cb,
                             (unsigned long long)vs->refcon, (int)vs->running, vs->who); }
-                if (vs->cb && !vs->running) fprintf(stderr, "[vsync] client armed (sel %u type %u): %s\n", sel, ntype, vs->who);
+                { static std::atomic<int> cliLog{0};
+                  if (vs->cb && !vs->running && (g->cfg.trace || cliLog.fetch_add(1) < 8))
+                    fprintf(stderr, "[vsync] client armed (sel %u type %u): %s\n", sel, ntype, vs->who); }
                 if (host && host->send_async) vs->send = host->send_async;
                 if (vs->cb && !vs->running) {
                     vs->running = true;
@@ -353,6 +359,7 @@ struct ClcdClient : UserClient {
             case 51:  // SetParameter / SetMode (iOS 12, 1 scalar in)
             case 55:  // SetMatrix (iOS 12, 72-byte color matrix in)
             case 68:  // SetWhitePoint / SetGamut (iOS 12)
+            case 69:  // SwapSetColorMatrix / SetParameter (iOS 10, 136B struct in, 0 out)
                 return kIOReturnSuccess;
             case 57:  // GetMaxSwapLayers (iOS 12)
                 return ret({3});
@@ -404,6 +411,11 @@ struct ClcdClient : UserClient {
                 for (uint32_t i = 0; i < outCap && sOut; i++) sOut[i] = 0;
                 if (nOut) *nOut = outCap;
                 return kIOReturnSuccess;
+            case 0:
+                // iOS 10 backboardd opens AppleCLCD type 3 and calls sel 0 with stcap=968; returning
+                // success with 0 bytes leaves caller's stack buffer uninitialized -> huge mach_vm_map.
+                if (profile::ios10plus() && stCap > 0) return kIOReturnUnsupported;
+                [[fallthrough]];
             default:  // 0-2 (old surface API), 24 HDCP, 29 display area: unknown output layouts
                 fprintf(stderr, "[fail] gfx AppleCLCD selector %u -> ok(stub)\n", sel);
                 if (nOut) *nOut = 0;

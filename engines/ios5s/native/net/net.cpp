@@ -421,6 +421,7 @@ void register_iokit(const std::string& root) {
     ctl += "<key>IOMaxPacketSize</key>" + num(1518) + "<key>IOMinPacketSize</key>" + num(64);
     ctl += "<key>IOFeatures</key>" + num(0);
     ctl += "<key>IO80211Locale</key><string>FCC</string><key>IO80211CountryCode</key><string>US</string>";
+    ctl += "<key>WAPIEnabled</key><false/>";
     ctl += "<key>IOBuiltin</key><true/>";
     ctl += requested_files(root);
     ctl += "</dict>";

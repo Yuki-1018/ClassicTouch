@@ -330,11 +330,14 @@ struct CoreSurfaceClient : UserClient {
         std::lock_guard<std::mutex> lk(g->mu);
         s->id = g->nextId++;
         g->surfaces[s->id] = s;
-        { char who[64]="?"; pthread_getname_np(pthread_self(), who, sizeof who);
-          fprintf(stderr, "[gfx] IOSurface create id=%u %ux%u fmt=%08x bpr=%u size=0x%x bpe=%u planes=%zu addr=%x who=%s\n", s->id, s->width,
-                    s->height, s->pixelFormat, s->bytesPerRow, s->allocSize, s->bytesPerElement, s->planes.size(), s->address, who); }
+        static const bool cs_vlog = getenv("IOSUSER_VERBOSE_LOG") != nullptr;
+        if (g->cfg.trace || cs_vlog) {
+            char who[64]="?"; pthread_getname_np(pthread_self(), who, sizeof who);
+            fprintf(stderr, "[gfx] IOSurface create id=%u %ux%u fmt=%08x bpr=%u size=0x%x bpe=%u planes=%zu addr=%x who=%s\n", s->id, s->width,
+                    s->height, s->pixelFormat, s->bytesPerRow, s->allocSize, s->bytesPerElement, s->planes.size(), s->address, who);
+        }
         int r = infoOut(*s, out, outSize);
-        if (r || (s->width == 128 && s->height == 128))
+        if (r || (cs_vlog && s->width == 128 && s->height == 128))
             fprintf(stderr, "[gfx] IOSurface create r=%d id=%u %ux%u fmt=%08x bpr=%u size=0x%x bpe=%u planes=%zu xml=%.700s\n",
                     r, s->id, s->width, s->height, s->pixelFormat, s->bytesPerRow, s->allocSize, s->bytesPerElement,
                     s->planes.size(), xml.c_str());

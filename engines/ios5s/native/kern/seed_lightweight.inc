@@ -64,7 +64,7 @@ static void seed_ios12_lightweight(const std::string& overlay) {
             char buf[512] = {};
             size_t n = fread(buf, 1, sizeof(buf) - 1, rf);
             fclose(rf);
-            if (n > 0 && strstr(buf, "ct-prune-v7") != nullptr) need_write = false;
+            if (n > 0 && strstr(buf, "ct-prune-v8") != nullptr) need_write = false;
         }
         if (need_write) {
             static const char* kPruned[] = {
@@ -163,6 +163,7 @@ static void seed_ios12_lightweight(const std::string& overlay) {
                 "com.apple.medialibraryd",
                 "com.apple.mediaremoted",
                 "com.apple.mediastream.mstreamd",
+                "com.apple.mobile.backupd",
                 "com.apple.mobile.cache_delete_app_container_caches",
                 "com.apple.mobile.cache_delete_mobile_backup",
                 "com.apple.mobile.softwareupdated",
@@ -225,7 +226,7 @@ static void seed_ios12_lightweight(const std::string& overlay) {
             };
             std::string xml =
                 "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-                "<!-- ct-prune-v7 -->\n"
+                "<!-- ct-prune-v8 -->\n"
                 "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
                 "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
                 "<plist version=\"1.0\">\n<dict>\n";
