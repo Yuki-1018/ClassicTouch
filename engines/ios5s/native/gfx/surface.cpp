@@ -253,8 +253,23 @@ uint32_t Gfx::allocState(UserClientHost* host) {
 
 bool Gfx::ensureMapped(Surface& s, UserClientHost* host) {
     if (!host) return false;
+    const bool promoteWrapped = s.wrapped && s.owner && host != s.owner;
+    const bool useShared = !s.wrapped || promoteWrapped || (s.hasHost() && host != s.owner);
+    auto syncWrapped = [&] {
+        if (!promoteWrapped || !s.owner->read || !s.address || !s.allocSize) return;
+        // Cross-task lookup of a wrapped IOSurface (e.g. SpringBoard's 1392x1392 '420f'
+        // wallpaper handed to backboardd via IOSurfaceLookupFromMachPort): copy the owner's
+        // guest backing into shared host memory so the receiver can map and sample it.
+        if (!s.owner->read(s.address, s.hostBase(), s.allocSize)) {
+            for (uint32_t off = 0; off < s.allocSize;) {
+                uint32_t step = std::min<uint32_t>(s.allocSize - off, 0x1000u - ((s.address + off) & 0xfffu));
+                if (!s.owner->read(s.address + off, s.hostBase() + off, step)) memset(s.hostBase() + off, 0, step);
+                off += step;
+            }
+        }
+    };
 #ifdef IOS_USER_SOFT_MMU
-    if (!s.wrapped && host->map_object) {
+    if (useShared && host->map_object) {
         if (!s.memObj) {
             const uint32_t hp = 0x4000;
             uint32_t px = ((s.allocSize ? s.allocSize : 0x1000) + hp - 1) & ~(hp - 1);
@@ -266,10 +281,11 @@ bool Gfx::ensureMapped(Surface& s, UserClientHost* host) {
             s.hostSize = total;
             s.stateOff = px;
         }
+        syncWrapped();
         if (!s.maps.count(host)) {
             uint32_t a = host->map_object(s.memObj, s.hostSize);
 #else
-    if (!s.wrapped && host->map_shared) {
+    if (useShared && host->map_shared) {
         if (!s.hostMem) {
             const uint32_t hp = 0x4000;
             uint32_t px = ((s.allocSize ? s.allocSize : 0x1000) + hp - 1) & ~(hp - 1);
@@ -288,6 +304,7 @@ bool Gfx::ensureMapped(Surface& s, UserClientHost* host) {
             s.hostSize = total;
             s.stateOff = px;
         }
+        syncWrapped();
         if (!s.maps.count(host)) {
             uint32_t a = host->map_shared(s.hostMem.get(), s.hostSize);
 #endif
@@ -324,9 +341,9 @@ void Gfx::writeState(Surface& s) {
         for (auto& kv : s.values) payload += kv.first.size() + kv.second.size() + 24;
         st[6] = s.valuesSeed; st[8] = (uint32_t)(8 + payload);
     }
-    if (s.hasHost()) { memcpy(s.hostBase() + s.stateOff, st, sizeof st); return; }
-    if (!s.owner || !s.statePtr || !s.owner->write) return;
-    s.owner->write(s.statePtr, st, sizeof st);
+    if (s.hasHost()) memcpy(s.hostBase() + s.stateOff, st, sizeof st);
+    if ((!s.hasHost() || s.wrapped) && s.owner && s.statePtr && s.owner->write)
+        s.owner->write(s.statePtr, st, sizeof st);
 }
 
 void Gfx::fillInfoV11(const Surface& s, UserClientHost* host, uint8_t* o) {
@@ -336,8 +353,12 @@ void Gfx::fillInfoV11(const Surface& s, UserClientHost* host, uint8_t* o) {
     uint32_t addr = s.address, state = s.statePtr;
     if (s.hasHost()) {
         auto it = s.maps.find(host);
-        addr = it == s.maps.end() ? 0 : it->second;
-        state = addr ? addr + s.stateOff : 0;
+        if (it != s.maps.end()) {
+            addr = it->second;
+            state = addr ? addr + s.stateOff : 0;
+        } else if (!s.wrapped || host != s.owner) {
+            addr = 0; state = 0;
+        }
     }
     const bool c64 = host && host->is64;
     put_addr(o + 0x00, addr, c64);
@@ -375,8 +396,12 @@ void Gfx::fillInfoV12(const Surface& s, UserClientHost* host, uint8_t* o) {
     uint32_t addr = s.address, state = s.statePtr;
     if (s.hasHost()) {
         auto it = s.maps.find(host);
-        addr = it == s.maps.end() ? 0 : it->second;
-        state = addr ? addr + s.stateOff : 0;
+        if (it != s.maps.end()) {
+            addr = it->second;
+            state = addr ? addr + s.stateOff : 0;
+        } else if (!s.wrapped || host != s.owner) {
+            addr = 0; state = 0;
+        }
     }
     const bool c64 = host && host->is64;
     put_addr(o + 0x00, addr, c64);
@@ -414,8 +439,12 @@ void Gfx::fillInfo(const Surface& s, UserClientHost* host, uint8_t* o) {
     uint32_t addr = s.address, state = s.statePtr;
     if (s.hasHost()) {
         auto it = s.maps.find(host);
-        addr = it == s.maps.end() ? 0 : it->second;
-        state = addr ? addr + s.stateOff : 0;
+        if (it != s.maps.end()) {
+            addr = it->second;
+            state = addr ? addr + s.stateOff : 0;
+        } else if (!s.wrapped || host != s.owner) {
+            addr = 0; state = 0;
+        }
     }
     if (cfg.v6 && cfg.info_v5) {
         // iOS 5 (9A334 IOSurfaceClient getters, read from guest code: client object = reply - 8): the iOS 6 block
@@ -580,6 +609,7 @@ void Gfx::dropHost(UserClientHost* host) {
             // (apps hand surfaces to the render server). The guest view stays mapped: the task may
             // still draw into it, and gles keeps host pointers into it.
             s.maps.erase(host);
+            if (s.owner == host) { s.owner = nullptr; s.statePtr = 0; }
             ++it;
             continue;
         }

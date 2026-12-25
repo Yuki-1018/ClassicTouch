@@ -600,7 +600,13 @@ struct CoreSurfaceClient : UserClient {
                 std::lock_guard<std::mutex> lk(g->mu);
                 auto s = g->find(get32(in));
                 if (!s) return kIOReturnNotFound;
-                if (!(get32(in + 4) & 1)) { s->seed++; surfaceWritten(); }  // kIOSurfaceLockReadOnly keeps the seed
+                if (!(get32(in + 4) & 1)) {
+                    s->seed++;
+                    if (s->wrapped && s->hasHost() && s->owner && s->owner->read && s->address && s->allocSize) {
+                        s->owner->read(s->address, s->hostBase(), s->allocSize);
+                    }
+                    surfaceWritten();
+                }  // kIOSurfaceLockReadOnly keeps the seed
                 g->writeState(*s);
                 if (stOut && outCap >= 4) { memcpy(stOut, &s->seed, 4); *stOutSize = 4; }
                 return kIOReturnSuccess;

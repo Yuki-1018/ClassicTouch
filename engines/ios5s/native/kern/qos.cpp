@@ -140,7 +140,7 @@ bool is_daemon(const Task& t) {
            strcmp(b, "assertiond") && strcmp(b, "containermanagerd") && strcmp(b, "kbd") && strcmp(b, "lockdownd") &&
            strcmp(b, "wifid") && strcmp(b, "securityd") && strcmp(b, "budd") && strcmp(b, "mobileactivationd") &&
            strcmp(b, "configd") && strcmp(b, "com.apple.datamigrator") && strcmp(b, "languageassetd") &&
-           strcmp(b, "distnoted");
+           strcmp(b, "distnoted") && strcmp(b, "splashboardd") && strcmp(b, "lsdiconservice");
 }
 }  // namespace
 
@@ -160,8 +160,14 @@ void note_exe(Task& t) {
         uint64_t z = 0;
         g_sb_ns.compare_exchange_strong(z, now_ns(), std::memory_order_relaxed);
         pick(t, "name");
-    } else if (!strcmp(b, "backboardd") || !strcmp(b, "mediaserverd") || !strcmp(b, "Setup")) {
-        pick(t, "name");
+    } else if (!strcmp(b, "backboardd") || !strcmp(b, "Setup") ||
+               t.exe.rfind("/Applications/", 0) == 0 ||
+               t.exe.rfind("/var/containers/Bundle/Application/", 0) == 0 ||
+               t.exe.rfind("/private/var/containers/Bundle/Application/", 0) == 0) {
+        // Raise compositor and all foreground UIKit apps (which submit layers to backboardd via
+        // Mach IPC and never call gl_present directly) to P-core UserInteractive QoS immediately.
+        // Leave mediaserverd at default QoS so background HDR/camera threads do not starve UI.
+        pick(t, "app");
     }
 }
 

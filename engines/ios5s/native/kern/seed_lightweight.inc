@@ -64,7 +64,7 @@ static void seed_ios12_lightweight(const std::string& overlay) {
             char buf[512] = {};
             size_t n = fread(buf, 1, sizeof(buf) - 1, rf);
             fclose(rf);
-            if (n > 0 && strstr(buf, "ct-prune-v5") != nullptr) need_write = false;
+            if (n > 0 && strstr(buf, "ct-prune-v6") != nullptr) need_write = false;
         }
         if (need_write) {
             static const char* kPruned[] = {
@@ -93,6 +93,20 @@ static void seed_ios12_lightweight(const std::string& overlay) {
                 "com.apple.WirelessRadioManager",
                 "com.apple.adid",
                 "com.apple.aggregated",
+                "com.apple.ap.adprivacyd",
+                "com.apple.cdpd",
+                "com.apple.contextstored",
+                "com.apple.dmd",
+                "com.apple.familycircled",
+                "com.apple.managedconfiguration.mdmd",
+                "com.apple.matd",
+                "com.apple.mobile.softwareupdated",
+                "com.apple.nanoregistryd",
+                "com.apple.nanoregistrylaunchd",
+                "com.apple.remotemanagementd",
+                "com.apple.siriknowledged",
+                "com.apple.softwareupdateservicesd",
+                "com.apple.watchlistd",
                 "com.apple.airtunesd",
                 "com.apple.analyticsd",
                 "com.apple.ap.adtrackingd",
@@ -217,7 +231,7 @@ static void seed_ios12_lightweight(const std::string& overlay) {
             };
             std::string xml =
                 "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-                "<!-- ct-prune-v5 -->\n"
+                "<!-- ct-prune-v6 -->\n"
                 "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
                 "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
                 "<plist version=\"1.0\">\n<dict>\n";
