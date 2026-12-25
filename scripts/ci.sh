@@ -240,9 +240,13 @@ do_diagnose() {
     step diagnose-ipsw
     mkdir -p build/diagnose build/diagnose-cache
     DIAG_IOS="${DIAGNOSE_IOS:-12.5.8}"
+    DIAG_SECS="${DIAGNOSE_SECONDS:-480}"
     case "$(git log -1 --format=%B 2>/dev/null || true)" in
         *"[ios11]"*) DIAG_IOS="${DIAGNOSE_IOS:-11.4.1}" ;;
         *"[ios10]"*) DIAG_IOS="${DIAGNOSE_IOS:-10.3.3}" ;;
+    esac
+    case "$(git log -1 --format=%B 2>/dev/null || true)" in
+        *"[diag30]"*) DIAG_SECS=30; export IOSUSER_WAITDUMP=15 IOSUSER_DUMP_THREADS=1 ;;
     esac
     echo "diagnose iOS $DIAG_IOS"
     read -r IPSW_URL IPSW_FILE IPSW_SHA1 <<EOF
@@ -307,7 +311,7 @@ EOF
         --root "$ROOT/build/diagnose-pkg/rootfs" \
         --devicetree "$ROOT/build/diagnose-pkg/DeviceTree.bin" \
         --overlay "$ROOT/build/diagnose/overlay" \
-        --headless --gl on --seconds "${DIAGNOSE_SECONDS:-480}" \
+        --headless --gl on --seconds "$DIAG_SECS" \
         --png-dir "$ROOT/build/diagnose/png" --png-every 10 --script "$ROOT/build/diagnose/input.script" \
         /sbin/launchd > build/diagnose/boot.log 2>&1
     echo "$?" > build/diagnose/exit.txt
@@ -360,12 +364,12 @@ print("::notice::DIAG " + " ".join(summary))
 if crashes:
     print("::notice::DIAG2 crashes=" + " | ".join(crashes)[:3000])
 if not ff_m or gles_hello == 0 or sb_term > 0 or setup_term > 0:
-    if len(lines) <= 120:
+    if len(lines) <= 200:
         print("::notice::DIAG3 tail=" + " | ".join(l.strip()[:140] for l in lines)[-3800:])
     else:
         interesting = [
             l.strip()[:140] for l in lines
-            if any(k in l for k in ('[dyld]', 'UNIMPLEMENTED', '[gfx]', '[gles]', 'SpringBoard', 'backboardd', 'Setup.app', '[sig]', '[fault]', 'fault', 'frames64', '[fail]', '0xe000', 'abort', 'brk #'))
+            if any(k in l for k in ('[dyld]', 'UNIMPLEMENTED', '[gfx]', '[gles]', 'SpringBoard', 'backboardd', 'Setup.app', '[sig]', '[fault]', 'fault', 'frames64', '[waitdump]', '[dump]', '[wqstate]', '[fail]', '0xe000', 'abort', 'brk #'))
             and '[uimsg]' not in l and '[bigmsg]' not in l and '[qos-' not in l
         ]
         print("::notice::DIAG3 head=" + " | ".join(interesting[:12])[:1500] + " || tail=" + " | ".join(interesting[-15:])[:1500])
