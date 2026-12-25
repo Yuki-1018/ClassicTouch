@@ -1551,7 +1551,7 @@ Ret sys_kevent_qos(Kernel& k, const uint32_t* a) {
         for (size_t i = 0; i < out.size(); i++) kev_write_qos(k, ev_addr, (uint32_t)i, stack_events, out[i]);
         return Ret::fail(fatal);
     }
-    if (max == 0 || !out.empty() || (flags & kKevFlagImmediate)) {
+    if (max == 0 || !out.empty() || (flags & (kKevFlagImmediate | kKevFlagWorkq))) {
         for (size_t i = 0; i < out.size(); i++) kev_write_qos(k, ev_addr, (uint32_t)i, stack_events, out[i]);
         return Ret::ok((int64_t)out.size());
     }
