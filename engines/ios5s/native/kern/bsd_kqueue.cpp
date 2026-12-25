@@ -717,10 +717,10 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
     for (uint32_t i = 0; i < nchanges && (!fatal || submit); i++) {
         GKevent c;
         if (!kev_read_qos(k, ch_addr, i, c)) { fatal = EFAULT; return -1; }
-        if (k.trace) {
-            fprintf(stderr, "[kq-qos] pid %d t%llu change ident 0x%llx filter %d flags 0x%x qos 0x%x fflags 0x%x udata 0x%llx data 0x%llx ext=[0x%llx,0x%llx,0x%llx,0x%llx]\n",
-                    k.task().pid, (unsigned long long)k.thread().tid, (unsigned long long)c.ident, c.filter, c.flags, c.qos, c.fflags, (unsigned long long)c.udata, (long long)c.data,
-                    (unsigned long long)c.ext0, (unsigned long long)c.ext1, (unsigned long long)c.ext2, (unsigned long long)c.ext3);
+        if (k.trace || (getenv("IOSUSER_TRACE_CFP") && k.task().exe.find("cfprefsd") != std::string::npos)) {
+            fprintf(stderr, "[cfp-kq] pid %d t%llu sub=%d fd=%d chg ident=0x%llx filt=%d fl=0x%x qos=0x%x ffl=0x%x ud=0x%llx data=0x%llx ext=[0x%llx,0x%llx]\n",
+                    k.task().pid, (unsigned long long)k.thread().tid, (int)submit, kqfd, (unsigned long long)c.ident, c.filter, c.flags, c.qos, c.fflags, (unsigned long long)c.udata, (long long)c.data,
+                    (unsigned long long)c.ext0, (unsigned long long)c.ext1);
             if (c.filter == kEVFILT_WORKLOOP && wlh_id) {
                 uint64_t q[12] = {};
                 k.mem().read((uint32_t)wlh_id, q, sizeof(q));
@@ -1297,6 +1297,10 @@ void wq_kq_loop(Kernel* k, Task* t, int wq_kqfd, int w) {
                                 kqfd, (unsigned long long)wlh_id, kn.name, kn.flags,
                                 ready->queue.size(), ready->queue.front()->id,
                                 ready->queue.front()->data.size());
+                    if (getenv("IOSUSER_TRACE_CFP") && t->exe.find("cfprefsd") != std::string::npos)
+                        fprintf(stderr, "[cfp-kq] pick fd=%d name=0x%x fl=0x%x qos=0x%x q=%zu id=%d sz=%zu\n",
+                                kqfd, kn.name, kn.flags, kn.qos, ready->queue.size(),
+                                ready->queue.front()->id, ready->queue.front()->data.size());
                     batch.push_back(ev);
                     if (batch.size() >= 16) t->wq_kq_scan_off = (scan0 + ki + 1) % (nkn ? nkn : 1);
                 }

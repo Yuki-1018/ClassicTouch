@@ -207,6 +207,9 @@ bool enter_kevents(Kernel& k, Task& t, cpu::Cpu& c, const Thread& th, uint32_t e
                         (unsigned long long)th.tid, (unsigned long long)wlh_id,
                         (unsigned long long)ev.ident, (uint32_t)kr,
                         (unsigned long long)ev.ext[1], ready.size(), (int)reuse);
+            if (getenv("IOSUSER_TRACE_CFP") && t.exe.find("cfprefsd") != std::string::npos)
+                fprintf(stderr, "[cfp-wq] ent t%llu name=0x%llx kr=0x%x dst=0x%x sz=%u fl=0x%x qos=0x%x\n",
+                        (unsigned long long)th.tid, (unsigned long long)ev.ident, (uint32_t)kr, dst, sz, ev.flags, ev.qos);
             kq_clear_mach_inflight_id(t, wlh_id, (uint32_t)ev.ident);
             if (kr == ipc::RCV_TIMED_OUT || kr == ipc::RCV_INTERRUPTED) {
                 if (on_stack) sp += sz;
@@ -430,6 +433,9 @@ Ret sys_workq_kernreturn(Kernel& k, const uint32_t* a) {
         fprintf(stderr, "[ld-wq] pid %d tid %llu op=0x%x item=0x%x aff=%u prio=0x%x (idle=%d thr=%d)\n",
                 t.pid, (unsigned long long)me.tid, a[0], a[1], a[2], a[3], t.wq_idle, t.wq_threads);
     }
+    if (getenv("IOSUSER_TRACE_CFP") && t.exe.find("cfprefsd") != std::string::npos)
+        fprintf(stderr, "[cfp-wq] kernret t%llu op=0x%x a1=0x%x a2=%u a3=0x%x\n",
+                (unsigned long long)me.tid, a[0], a[1], a[2], a[3]);
     if ((int)a[0] == kQueueNewSpiSupp) return Ret::ok(0);
     if ((int)a[0] == kSetEventMgrPrio || (int)a[0] == kShouldNarrow || (int)a[0] == kSetupDispatch) return Ret::ok(0);
     if ((int)a[0] == kQueueReqThreads) {
