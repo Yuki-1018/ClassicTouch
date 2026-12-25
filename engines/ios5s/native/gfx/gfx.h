@@ -36,8 +36,9 @@ constexpr int kIOReturnNotFound = (int)0xe00002f0;
 
 constexpr uint32_t kScreenW = 640, kScreenH = 960;   // defaults (iPhone 4); the run uses Config width/height
 constexpr uint32_t kFmtBGRA = 0x42475241;  // 'BGRA': bytes B,G,R,A in memory
-constexpr uint32_t kInfoSize = 0x4bc;       // IOSurface client info block (iOS 4-10)
+constexpr uint32_t kInfoSize = 0x4bc;       // IOSurface client info block (iOS 4-9)
 constexpr uint32_t kInfoSizeV3 = 0x4b8;     // iOS 3 info block (no tile-mode byte)
+constexpr uint32_t kInfoSizeV10 = 0x3c8;    // iOS 10 IOSurface client info block (968 bytes)
 constexpr uint32_t kInfoSizeV11 = 0xbc8;    // iOS 11 IOSurface client info block (3016 bytes)
 constexpr uint32_t kInfoSizeV12 = 0xdd0;    // iOS 12 IOSurface client info block (3536 bytes)
 

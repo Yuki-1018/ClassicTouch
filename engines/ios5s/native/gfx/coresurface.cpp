@@ -236,8 +236,11 @@ struct CoreSurfaceClient : UserClient {
     int infoOut(Surface& s, void* structOut, size_t* structOutSize) {
         UserClientHost* h = caller ? caller : host;
         if (!g->ensureMapped(s, h)) return kIOReturnNoMemory;
-        // iOS 3 passes 0x4b8 (no tile-mode byte at +0x4b8); iOS 4-10 passes kInfoSize; iOS 11-12 passes kInfoSizeV12 (0xdd0).
-        if (!structOut || !structOutSize || *structOutSize < kInfoSizeV3) return kIOReturnBadArgument;
+        // iOS 3 passes 0x4b8 (no tile-mode byte at +0x4b8); iOS 4-9 passes kInfoSize;
+        // iOS 10 passes kInfoSizeV10 (0x3c8 = 968 bytes); iOS 11 passes kInfoSizeV11 (0xbc8);
+        // iOS 12 passes kInfoSizeV12 (0xdd0).
+        const size_t minInfo = (profile::ios10plus() && !profile::ios11plus()) ? kInfoSizeV10 : kInfoSizeV3;
+        if (!structOut || !structOutSize || *structOutSize < minInfo) return kIOReturnBadArgument;
         if (*structOutSize >= kInfoSizeV12) {
             std::vector<uint8_t> info12(kInfoSizeV12);
             g->fillInfoV12(s, h, info12.data());

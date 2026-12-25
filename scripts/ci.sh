@@ -387,14 +387,86 @@ if not ff_m or gles_hello == 0 or sb_term > 0 or setup_term > 0 or png_best < 20
             print("::notice::DIAG3B gfx_tail=" + " | ".join(gfx[-25:])[:3400])
     import struct
     cp = "build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
-    if os.path.isfile(cp):
-        h = open(cp, "rb").read(280)
-        magic = h[:16].split(b"\0")[0].decode("ascii", "replace")
-        mo, mc, io, ic = struct.unpack_from("<IIII", h, 16)
-        dba = struct.unpack_from("<Q", h, 32)[0]
-        acc_addr, acc_sz = struct.unpack_from("<QQ", h, 120)
-        ct = struct.unpack_from("<Q", h, 104)[0]
-        print(f"::notice::DIAG4 cache magic={magic} mapOff={hex(mo)} mapCnt={mc} imgOff={hex(io)} imgCnt={ic} dyldBase={hex(dba)} cacheType={ct} accel={hex(acc_addr)}+{hex(acc_sz)}")
+    if os.path.isfile(cp) and (not ff_m or png_best < 20000 or int(frames_m.group(1) if frames_m else 0) < 20):
+        with open(cp, "rb") as cf:
+            h = cf.read(280)
+            mo, mc, io, ic = struct.unpack_from("<IIII", h, 16)
+            cf.seek(mo)
+            maps = [struct.unpack("<QQQII", cf.read(32)) for _ in range(mc)]
+            def va2off(va):
+                for addr, sz, foff, _, _ in maps:
+                    if addr <= va < addr + sz:
+                        return foff + (va - addr)
+                return None
+            def read_cstr(off):
+                cf.seek(off)
+                b = cf.read(256)
+                return b.split(b"\0", 1)[0].decode("ascii", "replace")
+            cf.seek(io)
+            imgs = [struct.unpack("<QQQII", cf.read(32)) for _ in range(ic)]
+            targets = {
+                "IOSurface.framework/IOSurface": [
+                    "_IOSurfaceClientCreate", "_IOSurfaceClientLookup", "_IOSurfaceClientGetID",
+                    "_IOSurfaceClientGetWidth", "_IOSurfaceClientGetWidthOfPlane",
+                    "_IOSurfaceClientGetSeed", "_IOSurfaceClientGetUseCount",
+                    "_IOSurfaceClientCreateMachPort", "_IOSurfaceClientLookupFromMachPort",
+                    "_IOSurfaceClientCopyAllValues", "_IOSurfaceClientGetBaseAddressOfPlane",
+                    "_IOSurfaceClientGetPropertyMaximum",
+                ],
+                "IOMobileFramebuffer.framework/IOMobileFramebuffer": [
+                    "_IOMobileFramebufferSwapSetLayer", "_IOMobileFramebufferSwapEnd",
+                    "_IOMobileFramebufferSurfaceIsReplaceable", "_IOMobileFramebufferSwapBegin",
+                ],
+                "IOKit.framework/Versions/A/IOKit": [
+                    "_IOHIDEventCreateDigitizerEvent", "_IOHIDEventCreateKeyboardEvent",
+                ],
+            }
+            out = []
+            for addr, _, _, poff, _ in imgs:
+                path = read_cstr(poff)
+                for key, want in targets.items():
+                    if not path.endswith(key):
+                        continue
+                    foff = va2off(addr)
+                    if foff is None:
+                        continue
+                    cf.seek(foff)
+                    mh = cf.read(32)
+                    ncmds = struct.unpack_from("<I", mh, 16)[0]
+                    lcmds = cf.read(struct.unpack_from("<I", mh, 20)[0])
+                    pos = 0
+                    symoff = nsyms = stroff = 0
+                    linkedit_vm = linkedit_foff = 0
+                    for _ in range(ncmds):
+                        cmd, cmdsz = struct.unpack_from("<II", lcmds, pos)
+                        if cmd == 0x19:  # LC_SEGMENT_64
+                            seg = lcmds[pos+8:pos+24].split(b"\0", 1)[0]
+                            if seg == b"__LINKEDIT":
+                                linkedit_vm, _, linkedit_foff = struct.unpack_from("<QQQ", lcmds, pos+24)
+                        elif cmd == 0x2:  # LC_SYMTAB
+                            symoff, nsyms, stroff, _ = struct.unpack_from("<IIII", lcmds, pos+8)
+                        pos += cmdsz
+                    # dyld_shared_cache LC_SYMTAB offsets are file offsets directly in the cache!
+                    want_set = set(want)
+                    if symoff and nsyms:
+                        cf.seek(symoff)
+                        syms = cf.read(nsyms * 16)
+                        for i in range(nsyms):
+                            n_strx, n_type, _, _, n_val = struct.unpack_from("<IBBHQ", syms, i * 16)
+                            if not n_val:
+                                continue
+                            name = read_cstr(stroff + n_strx)
+                            if name in want_set:
+                                f = va2off(n_val)
+                                if f is not None:
+                                    cf.seek(f)
+                                    n = 20 if "Replaceable" in name or "MachPort" in name or "Swap" in name or "HIDEvent" in name else 12
+                                    words = struct.unpack(f"<{n}I", cf.read(n * 4))
+                                    out.append(f"{name[1:]}@{hex(n_val)}:" + ",".join(f"{w:08x}" for w in words))
+            if out:
+                print("::notice::DIAG4 abi=" + " | ".join(out)[:3500])
+                if len(" | ".join(out)) > 3500:
+                    print("::notice::DIAG4B abi2=" + " | ".join(out)[3500:7000])
 PYEOF
 
     # Embed largest PNG as base64 in boot.log tail for artifact inspection.
