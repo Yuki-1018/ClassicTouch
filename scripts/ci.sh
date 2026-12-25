@@ -368,15 +368,25 @@ if not ff_m or gles_hello == 0 or sb_term > 0 or setup_term > 0:
     if len(lines) <= 200:
         print("::notice::DIAG3 tail=" + " | ".join(l.strip()[:140] for l in lines)[-3800:])
     else:
-        interesting = [
-            l.strip()[:140] for l in lines
-            if any(k in l for k in ('[gfx]', '[gles]', 'SpringBoard', 'backboardd', 'Setup.app', 'IOCoreSurfaceRoot', 'AppleCLCD', 'connect_method', '[sig]', '[fault]', 'frames64', '[dump]', '[wqstate]', 'abort', 'brk #', 'UNIMPLEMENTED'))
-            and not any(s in l for s in ('[uimsg]', '[bigmsg]', '[qos-', 'task_register_dyld', 'io_registry_entry_get_property', 'get_property'))
-        ]
-        procs = [l.strip()[:120] for l in lines if 'SETEXEC' in l or 'exited with' in l or 'killed by signal' in l]
-        print("::notice::DIAG3 procs=" + " | ".join(procs[:25])[:1600] + " || events=" + " | ".join(interesting[:25])[:1800])
-        if len(interesting) > 25:
-            print("::notice::DIAG3B tail_events=" + " | ".join(interesting[-25:])[:3400])
+        procs = []
+        for l in lines:
+            if 'SETEXEC' in l:
+                p = l.split('SETEXEC)')[-1].strip().split()[0]
+                pid = l.split()[1]
+                procs.append(f"+{pid}:{os.path.basename(p)}")
+            elif 'exited with' in l or 'killed by signal' in l:
+                procs.append(l.strip().replace('[proc] ', '')[:80])
+        dumps = []
+        keep_dump = False
+        for l in lines:
+            if '[dump] pid ' in l:
+                keep_dump = any(x in l for x in ('launchd', 'cfprefsd', 'notifyd', 'backboardd', 'SpringBoard'))
+            elif not (l.startswith('[dump]') or l.startswith('[wqstate]') or l.startswith('[frames64]')):
+                keep_dump = False
+            if keep_dump or '[wq]' in l or '[kq-submit-drop]' in l or '[xpc-lookup] 126 ' in l or '[xpc-lookup] 127 ' in l:
+                dumps.append(l.strip()[:140])
+        print("::notice::DIAG3 procs=" + " ".join(procs)[:3400])
+        print("::notice::DIAG3B dumps=" + " | ".join(dumps[-30:])[:3400])
     import struct
     cp = "build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
     if os.path.isfile(cp):
