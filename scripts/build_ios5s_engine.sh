@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the completely isolated iPhone 5s / iOS 11-12 (A7 arm64) engine ->
+# Builds the completely isolated iPhone 5s / iOS 10-12 (A7 arm64) engine ->
 # build/Frameworks/libios5s.dylib (Purplish-derived usermode Darwin/XNU + Dynarmic A64 + APFS IPSW).
 # Exports ONLY _ios5s_* symbols so it never collides with libqemu-arm / libqemu-android / libqemu-winrt.
 set -euo pipefail

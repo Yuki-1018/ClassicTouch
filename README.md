@@ -6,7 +6,7 @@ ClassicTouch is a native multi-engine ARM virtualization and emulation app for m
 
 | Engine | Library | Guest Platforms |
 | :--- | :--- | :--- |
-| **iPhone 5s (64-bit Darwin/XNU)** | `libios5s.dylib` | iPhone 5s (`n51ap` / `iPhone6,1`) — **iOS 12.5.8** (`16H88`), **iOS 12.5.7** (`16H81`), **iOS 11.4.1** (`15G77`) via Purplish-derived usermode Darwin/XNU + Dynarmic A64 + host OpenGLES GPU bridge (`OpenGLES-arm64`) |
+| **iPhone 5s (64-bit Darwin/XNU)** | `libios5s.dylib` | iPhone 5s (`n51ap` / `iPhone6,1`) — **iOS 12.x** (`12.0`–`12.5.8`), **iOS 11.x** (`11.0`–`11.4.1`), **iOS 10.x** (`10.0.1`–`10.3.3`) via Purplish-derived usermode Darwin/XNU + Dynarmic A64 + host OpenGLES GPU bridge (`OpenGLES-arm64`) |
 | **Classic iOS (Apple SoC QEMU)** | `libqemu-arm.dylib` | iPhone 2G / 3GS / 4 / 5, iPod touch 1G–4G, iPad 1G (iPhone OS 1.0 – iOS 10.3.4; 329+ catalog builds) |
 | **Android / Firefox OS (Goldfish)** | `libqemu-android.dylib` | Android ARMv7 (with integrated APK installer) & Firefox OS (B2G) |
 | **Virt (QEMU ARM32 `virt`)** | `libqemu-winrt.dylib` | Windows RT / Windows 10 ARMv7, Chrome OS (ARM32), Ubuntu Touch (14.09 / 15.04) |
@@ -40,7 +40,7 @@ Pushes to `work/**` trigger `.github/workflows/build.yml` (`scripts/ci.sh`):
 - Default push: builds `dist/ClassicTouch.ipa` and `dist/ClassicTouch.tipa` (`ccache`-accelerated).
 - Commit message with `[diagnose]`: runs automated headless boot diagnostics.
 - Commit message with `[both] [diagnose]`: runs full IPA build + boot diagnostics.
-- Add `[ios11]` with `[diagnose]` to test iOS 11.4.1 instead of iOS 12.5.8.
+- Add `[ios11]` or `[ios10]` with `[diagnose]` to test iOS 11.4.1 or iOS 10.3.3 instead of iOS 12.5.8.
 
 ### Local / Manual Build Order
 ```sh
