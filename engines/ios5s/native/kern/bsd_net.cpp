@@ -242,6 +242,24 @@ Ret sys_connect(Kernel& k, const uint32_t* a) {
     if (int e; !sa_in(k, a[1], a[2], sa, l, false, &e)) return Ret::fail(e);
     if (Ret rr; net::connect_hook(k, a[0], &sa, l, rr)) return rr;   // PF_SYSTEM kernel controls (net/)
     net::rewrite_connect(&sa, l);
+    // If a guest fixed port (e.g. lockdownd 62078) collided on the host and was rebound to a free
+    // host port in sys_bind, redirect guest loopback connections to that remapped host port.
+    if (sa.ss_family == AF_INET) {
+        auto* s4 = (sockaddr_in*)&sa;
+        uint32_t ip = ntohl(s4->sin_addr.s_addr);
+        if (ip == INADDR_LOOPBACK) {
+            uint16_t p = ntohs(s4->sin_port);
+            uint16_t mapped = guest_tcp_port_lookup(p);
+            if (mapped && mapped != p) s4->sin_port = htons(mapped);
+        }
+    } else if (sa.ss_family == AF_INET6) {
+        auto* s6 = (sockaddr_in6*)&sa;
+        if (IN6_IS_ADDR_LOOPBACK(&s6->sin6_addr)) {
+            uint16_t p = ntohs(s6->sin6_port);
+            uint16_t mapped = guest_tcp_port_lookup(p);
+            if (mapped && mapped != p) s6->sin6_port = htons(mapped);
+        }
+    }
     int r = hostio::connect(s, (sockaddr*)&sa, l);
     const int err = r < 0 ? errno : 0;
     net::log_connect(k.task().pid, &sa, l, r, err);

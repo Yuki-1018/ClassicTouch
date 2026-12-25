@@ -147,11 +147,32 @@ void seed_known_network(const std::string& overlay) {
         else if (pl) CFRelease(pl);
     }
     if (!w) w = D();
-    CFStringRef key = S("List of known networks");
-    bool have = CFDictionaryContainsKey(w, key);
-    CFRelease(key);
-    if (have) { CFRelease(w); return; }
     const std::string& ssid = config().ssid;
+    CFStringRef key = S("List of known networks");
+    CFStringRef ssid_key = S("SSID_STR");
+    CFStringRef want_ssid = S(ssid.c_str());
+    CFMutableArrayRef list = nullptr;
+    CFTypeRef existing = CFDictionaryGetValue(w, key);
+    if (existing && CFGetTypeID(existing) == CFArrayGetTypeID()) {
+        CFArrayRef arr = (CFArrayRef)existing;
+        CFIndex n = CFArrayGetCount(arr);
+        for (CFIndex i = 0; i < n; i++) {
+            CFTypeRef item = CFArrayGetValueAtIndex(arr, i);
+            if (item && CFGetTypeID(item) == CFDictionaryGetTypeID()) {
+                CFTypeRef s = CFDictionaryGetValue((CFDictionaryRef)item, ssid_key);
+                if (s && CFGetTypeID(s) == CFStringGetTypeID() && CFEqual(s, want_ssid)) {
+                    CFRelease(want_ssid); CFRelease(ssid_key); CFRelease(key); CFRelease(w);
+                    return;
+                }
+            }
+        }
+        list = CFArrayCreateMutableCopy(nullptr, 0, arr);
+    } else {
+        list = CFArrayCreateMutable(nullptr, 0, &kCFTypeArrayCallBacks);
+    }
+    CFRelease(want_ssid);
+    CFRelease(ssid_key);
+    CFRelease(key);
     auto num = [](int v) { return CFNumberCreate(nullptr, kCFNumberIntType, &v); };
     CFMutableDictionaryRef net = D();
     put(net, "SSID_STR", S(ssid.c_str()));
@@ -164,7 +185,6 @@ void seed_known_network(const std::string& overlay) {
     put(net, "RSSI", num(-45));
     put(net, "NOISE", num(-92));
     put(net, "lastJoined", CFDateCreate(nullptr, CFAbsoluteTimeGetCurrent()));
-    CFMutableArrayRef list = CFArrayCreateMutable(nullptr, 0, &kCFTypeArrayCallBacks);
     CFArrayAppendValue(list, net);
     CFRelease(net);
     put(w, "List of known networks", list);

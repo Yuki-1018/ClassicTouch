@@ -6158,9 +6158,12 @@ static unsigned gles_surface_bpp(uint32_t fmt)
     case GLES_SURFACE_LA88: case GLES_SURFACE_LA88_IOS7: case GLES_SURFACE_LA8_IOS10:
     case GLES_SURFACE_ARGB1555: case GLES_SURFACE_ARGB1555_TWIDDLED: return 2;
     case GLES_SURFACE_A8: case GLES_SURFACE_L8:             return 1;
+#if !defined(GLES_HOST_EAGL) || defined(GLES_HOST_EAGL2)
+    case GLES_SURFACE_RGBA16F:                              return 8;
+#endif
 #ifndef GLES_HOST_EAGL
-    case GLES_SURFACE_ARGB64: case GLES_SURFACE_RGBA16F:    return 8;
-    case GLES_SURFACE_AG32:                               return 4;
+    case GLES_SURFACE_ARGB64:                               return 8;
+    case GLES_SURFACE_AG32:                                 return 4;
 #endif
     default:                                                return 0;
     }
@@ -9866,7 +9869,7 @@ static int64_t gles_host_call_1(CPUState *cpu, uint32_t slot, uint32_t ctx,
          * pass with it when the draw multiplies by it, and nothing else in the
          * log distinguishes "sampled black" from "drew nothing".
          */
-        if (level == 0 && target == GL_TEXTURE_2D) {
+        if (gles_trace_enabled() && level == 0 && target == GL_TEXTURE_2D) {
             GLint name = 0, minf = 0;
 
             glGetIntegerv(GL_TEXTURE_BINDING_2D, &name);

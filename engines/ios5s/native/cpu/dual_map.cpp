@@ -542,6 +542,10 @@ struct Pool {
         if (given.empty()) return;
         const uint32_t now = now_s();
         if (!force && now < pressure_until) force = true;
+        // When the memory governor is green (plenty of host RAM), keep freed JIT slices resident
+        // instead of MADV_FREE_REUSABLE-ing them every 30s (which caused iOS to evict active code
+        // pages and page-fault them back in under the pool mutex during UI interaction).
+        if (!force && gov_level.load(std::memory_order_relaxed) == 0) return;
         if (!force && now - last_sweep < 5) return;
         last_sweep = now;
         const size_t n = given.size();
@@ -586,13 +590,16 @@ struct Pool {
             if (!given[p]) { p++; continue; }
             size_t q = p;
             while (q < e && given[q]) {
-                // Not resident: iOS took the page, the next write gets a new physical page (the TXM question).
-                char v = 0;
-                if (mincore(rw + q * kPg, 1, &v) == 0 && !(v & MINCORE_INCORE)) refaulted++;
+                // Only probe per-page residency with mincore() when JIT stats are enabled; calling
+                // mincore() once per 16 KB page while holding the global JIT pool mutex stalls UI.
+                if (stats) {
+                    char v = 0;
+                    if (mincore(rw + q * kPg, 1, &v) == 0 && !(v & MINCORE_INCORE)) refaulted++;
+                }
                 freed_at[q] = 0; given[q++] = 0; given_bytes -= kPg;
             }
             madvise(rw + p * kPg, (q - p) * kPg, MADV_FREE_REUSE);
-            if (refaulted >= next_refault_log) {
+            if (stats && refaulted >= next_refault_log) {
                 fprintf(stderr, "[jit] pool: %zu given-back pages were taken by iOS and are now reused for code\n", refaulted);
                 next_refault_log = refaulted * 2;
             }

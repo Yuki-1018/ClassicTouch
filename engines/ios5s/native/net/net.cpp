@@ -1,6 +1,7 @@
 // Guest networking glue (see net.h). Guest layouts are xnu-1504 armv7 (ILP32), little endian.
 #include <filesystem>
 #include "net/net.h"
+#include "profile/profile.h"
 #include "net/weather.h"
 #include "net/siri.h"
 #include "kern/abi64.h"
@@ -468,7 +469,9 @@ void setup(const std::string& overlay, const std::string& root, bool trace) {
 void reseed(const std::string& overlay) {
     if (!config().enabled || overlay.empty()) return;
     seed_preferences(overlay);
-    if (config().known_network) seed_known_network(overlay);
+    // iOS 3 and iOS 9+ wifid disassociate from an unknown boot SSID unless it is in
+    // SystemConfiguration/com.apple.wifi.plist ("List of known networks").
+    if (config().known_network || profile::ios9plus()) seed_known_network(overlay);
 }
 
 std::vector<uint8_t> route_sysctl(int af, int op, int arg) {

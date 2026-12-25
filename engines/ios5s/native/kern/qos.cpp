@@ -133,10 +133,13 @@ bool is_daemon(const Task& t) {
         e.compare(0, 13, "/private/var/") == 0)
         return false;
     const char* b = base(e);
-    // Critical-path daemons are never lowered: notifyd/cfprefsd/lsd/installd
-    // gate app launch and preference/XPC sync for the whole system.
+    // Critical-path daemons are never lowered: these gate app launch, keyboard/UI,
+    // Wi-Fi, activation, and synchronous XPC/preference/container calls from UI tasks.
     return strcmp(b, "launchd") && strcmp(b, "SpringBoard") && strcmp(b, "backboardd") && strcmp(b, "mediaserverd") &&
-           strcmp(b, "notifyd") && strcmp(b, "cfprefsd") && strcmp(b, "lsd") && strcmp(b, "installd");
+           strcmp(b, "notifyd") && strcmp(b, "cfprefsd") && strcmp(b, "lsd") && strcmp(b, "installd") &&
+           strcmp(b, "assertiond") && strcmp(b, "containermanagerd") && strcmp(b, "kbd") && strcmp(b, "lockdownd") &&
+           strcmp(b, "wifid") && strcmp(b, "securityd") && strcmp(b, "budd") && strcmp(b, "mobileactivationd") &&
+           strcmp(b, "configd");
 }
 }  // namespace
 
