@@ -559,7 +559,10 @@ int main(int argc, char** argv) {
             fprintf(stderr, "ios-user: --gl on but %s is missing; GL off\n", bin.c_str());
             gl = false;
         }
-        // Plan A: no dyld-bootargs / force_dyld2; remove stale overlay file.
+        // Plan A (iOS 12): no dyld-bootargs / force_dyld2; remove stale overlay file.
+        // iOS 11 (dyld-551.1): dyld2 + no-dyld2-accelerator-tables bypasses ImageLoaderMegaDylib
+        // so overlay OpenGLES loads via loadPhase5 without dyld3 closured fork / dlopen abort.
+        std::string no_accel = overlay + "/System/Library/Caches/com.apple.dyld/no-dyld2-accelerator-tables";
         unlink((overlay + "/System/Library/Caches/com.apple.dyld/dyld-bootargs").c_str());
         if (gl) {
             // iOS 11+ dyld closures bind straight to the shared cache (dylibsExpectedOnDisk=0),
@@ -573,8 +576,16 @@ int main(int argc, char** argv) {
             int fd = open(sw.c_str(), O_CREAT | O_WRONLY, 0644);
             if (fd >= 0) close(fd);
             else fprintf(stderr, "ios-user: cannot create %s: %s (GL override not loaded)\n", sw.c_str(), strerror(errno));
+            if (profile::ios11plus() && !profile::ios12plus()) {
+                int afd = open(no_accel.c_str(), O_CREAT | O_WRONLY, 0644);
+                if (afd >= 0) close(afd);
+            } else {
+                unlink(no_accel.c_str());
+            }
+        } else {
+            unlink(sw.c_str());
+            unlink(no_accel.c_str());
         }
-        else unlink(sw.c_str());
     }
     // Thermal policy. libSystem's OSThermalNotification levels are notifyd states: the current level
     // (com.apple.system.thermalstatus) and one threshold per mitigation. No userland binary in 8C148

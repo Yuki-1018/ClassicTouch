@@ -414,31 +414,10 @@ bool Kernel::load_image64(mem::GuestMem& m, const std::string& guest, const std:
                         return ok;
                     };
                     if (fmtver == 8) {
-                        // iOS 11 launch_cache: hdr+0x98 dylibsImageGroupAddr, +0xa0 size.
-                        // ig: imgSize=r8(+0), cnt=r32(+8), poolOff=r32(+0xc),
-                        // strSz=r32(+0x78), strOff=r32(+0x7c); img=ig+poolOff+i*imgSize,
-                        // pathOff=r32(img+8), path=ig+strOff+pathOff, overridable=img[1] bit4.
-                        uint64_t ig_va = cache_template64->r64(b + 0x98);
-                        uint64_t ig_sz = cache_template64->r64(b + 0xa0);
-                        fprintf(stderr, "[dyld] launch_cache ImageGroup addr=0x%llx size=0x%llx\n",
-                                (unsigned long long)ig_va, (unsigned long long)ig_sz);
-                        if (ig_va >= 0x180000000ull && ig_sz >= 0x80 && ig_sz < 0x10000000ull) {
-                            uint32_t ig = b + (uint32_t)(ig_va - 0x180000000ull);
-                            uint8_t img_sz = 0; cache_template64->read(ig, &img_sz, 1);
-                            uint32_t cnt = cache_template64->r32(ig + 8);
-                            uint32_t pool_off = cache_template64->r32(ig + 0x0c);
-                            uint32_t str_sz = cache_template64->r32(ig + 0x78);
-                            uint32_t str_off = cache_template64->r32(ig + 0x7c);
-                            for (uint32_t i = 0; i < cnt && i < 8192 && img_sz >= 12 && !patched; i++) {
-                                uint32_t img = ig + pool_off + i * img_sz;
-                                uint32_t poff = cache_template64->r32(img + 8);
-                                if (poff >= str_sz) continue;
-                                if (cache_template64->read_cstr(ig + str_off + poff, 96) !=
-                                    "/System/Library/Frameworks/OpenGLES.framework/OpenGLES") continue;
-                                patched = patch_bit(img + 1, 0x10);
-                            }
-                            if (!patched) fprintf(stderr, "[dyld] OpenGLES launch_cache Image not found cnt=%u img_sz=%u\n", cnt, img_sz);
-                        }
+                        // iOS 11 uses force_dyld2=1 + no-dyld2-accelerator-tables (dyld2 loadPhase5),
+                        // because iOS 11 dyld3 (dyld-551.1) forks nonexistent /usr/libexec/closured
+                        // and aborts in dlopen AllImages::runInitialzersBottomUp on overridden dylibs.
+                        fprintf(stderr, "[dyld] iOS 11 cache format 8: using dyld2 + no-dyld2-accelerator-tables\n");
                     } else if (fmtver == 10) {
                         uint64_t arr_va = cache_template64->r64(b + 248);
                         uint64_t arr_sz = cache_template64->r64(b + 256);
@@ -2371,9 +2350,14 @@ uint32_t Kernel::do_mmap(Task& t, uint32_t addr, uint32_t len, uint32_t prot, ui
     uint32_t alen = (uint32_t)(((uint64_t)len + pmask) & ~(uint64_t)pmask);
     uint32_t where;
     bool shared = (flags & MAP_SHARED_) != 0;
-    if (alen >= (64u << 20))
+    if (alen >= (64u << 20)) {
         fprintf(stderr, "[mm] pid %d %s: large mmap %u MB prot %u flags 0x%x fd %d off 0x%llx\n", t.pid, t.exe.c_str(), alen >> 20, prot, flags, gfd,
                 (unsigned long long)off);
+        if (alen >= (128u << 20) && m.is64) {
+            if (Thread* th = current(); th && th->task == &t && th->sys_fp64)
+                print_frames64(t, th->sys_fp64, th->sys_lr64);
+        }
+    }
     {
         std::lock_guard<std::recursive_mutex> g(m.mu);
         if (flags & MAP_FIXED_) {

@@ -341,15 +341,22 @@ Node& build_tree() {
         Node& ba = kn.add(200, "bootargs", T_STR | F_RD | F_LOCKED, "A");   // ours (not an xnu number)
         ba.get = [](Ctx& c, Out& o) {
             static const bool hact = !getenv("IOSUSER_NO_HACTIVATE");
+            static const bool dyld_no_closures = [] { const char* e = getenv("PURPLISH_DYLD_NO_CLOSURES"); return e && atoi(e) != 0; }();
             const std::string& exe = c.k.task().exe;
             std::string s;
+            // iOS 11 (dyld-551.1) with overlay OpenGLES: force dyld2 so dyld3 never forks
+            // nonexistent /usr/libexec/closured (hanging installd->lsd->SpringBoard) or hits
+            // AllImages::runInitialzersBottomUp assert in UserEventAgent dlopen().
+            if (dyld_no_closures && profile::ios11plus() && !profile::ios12plus()) s = "force_dyld2=1";
             if (hact &&
                 (exe == "/usr/libexec/mobileactivationd" ||
                  exe == "/usr/libexec/lockdownd" ||
                  exe.find("/budd") != std::string::npos ||
                  exe.find("Setup.app") != std::string::npos ||
-                 exe == "/System/Library/PrivateFrameworks/MobileActivation.framework/Support/mobactivationd"))
-                s = "enable-hactivation-ma=1";
+                 exe == "/System/Library/PrivateFrameworks/MobileActivation.framework/Support/mobactivationd")) {
+                if (!s.empty()) s += ' ';
+                s += "enable-hactivation-ma=1";
+            }
             pack_str(o, s.c_str());
             return 0;
         };

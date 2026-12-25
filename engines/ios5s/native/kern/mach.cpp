@@ -503,7 +503,9 @@ void Kernel::mach_trap(int num) {
         switch (num) {
         case -10: case -15: {  // mach_vm_allocate / mach_vm_map (anon)
             uint32_t ptr = arg(1); uint64_t want = 0; mem().read(ptr, &want, 8);
-            uint32_t size = (uint32_t)arg64(2);
+            uint64_t size64 = arg64(2);
+            if (size64 > 0xffffffffull) { ret = KERN_NO_SPACE; break; }
+            uint32_t size = (uint32_t)size64;
             uint32_t flags = num == -10 ? arg(3) : arg(4);
             uint32_t addr = (flags & 1) ? 0 : (uint32_t)want & ~0xfffu;
             int err = 0; uint32_t where = 0;
@@ -685,13 +687,16 @@ void Kernel::kernel_mig(Task& sender, std::unique_ptr<Message> mp, Task* target,
         mid += 100000;
     switch (mid) {
     case 104800: {  // mach_vm_allocate(inout u64 address, u64 size, flags) -> u64 address
-        uint32_t addr = q.arg(0), size = q.arg(2), flags = q.arg(4);
+        uint32_t addr = q.arg(0);
+        uint64_t size64 = q.arg64(2);
+        uint32_t size = (uint32_t)size64, flags = q.arg(4);
         int err = 0;
         uint32_t where = 0;
         // xnu-2050 vm_user.c mach_vm_allocate: size 0 succeeds with address 0; ANYWHERE ignores the
         // passed address (callers leave junk there, e.g. 1); a fixed address is page-truncated.
         if (flags & 1) addr = 0; else addr &= ~0xfffu;
-        if (size == 0) {}
+        if (size64 > 0xffffffffull) err = 1;
+        else if (size == 0) {}
         else if (!(flags & 1) && addr == 0) err = 1;
         else if (!(flags & 1) && !(flags & 0x4000)) where = map_fixed_if_free(*this, tt, addr, size, err);
         else where = do_mmap(tt, addr, size, 3, (flags & 1) ? 0x1002 : 0x1012, -1, 0, err);

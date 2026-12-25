@@ -225,8 +225,18 @@ Ret sys_write(Kernel& k, const uint32_t* a) {
         if (seen[h]++ < 3)
             fprintf(stderr, "[asl %d] %.*s\n", k.task().pid, (int)std::min<ssize_t>(n, 1024), (const char*)buf.data());
     }
-    if (echo && a[0] == 2 && n > 0)
-        fprintf(stderr, "[stderr %d] %.*s\n", k.task().pid, (int)std::min<ssize_t>(n, 1024), (const char*)buf.data());
+    if (a[0] == 2 && n > 0) {
+        bool fatal = !echo && (memmem(buf.data(), (size_t)n, "Terminating app", 15) ||
+                               memmem(buf.data(), (size_t)n, "uncaught exception", 18) ||
+                               memmem(buf.data(), (size_t)n, "First throw", 11) ||
+                               memmem(buf.data(), (size_t)n, "libc++abi", 9) ||
+                               memmem(buf.data(), (size_t)n, "Assertion failure", 17) ||
+                               memmem(buf.data(), (size_t)n, "BUG IN CLIENT", 13) ||
+                               memmem(buf.data(), (size_t)n, "NSException", 11) ||
+                               memmem(buf.data(), (size_t)n, "FatalError", 10));
+        if (echo || fatal)
+            fprintf(stderr, "[stderr %d] %.*s\n", k.task().pid, (int)std::min<ssize_t>(n, 1024), (const char*)buf.data());
+    }
     return n < 0 ? Ret::fail(errno) : Ret::ok(n);
 }
 Ret sys_pread(Kernel& k, const uint32_t* a) {
@@ -265,10 +275,19 @@ Ret sys_writev(Kernel& k, const uint32_t* a) {
     // Same stderr echo as sys_write: NSException/abort messages arrive via
     // writev, and without this the reason never reaches the boot log.
     static const bool echo = getenv("IOSUSER_ECHO_STDERR") != nullptr;
-    if (echo && a[0] == 2 && n > 0) {
+    if (a[0] == 2 && n > 0) {
         std::string all;
         for (auto& v : iov) all.append((const char*)v.iov_base, v.iov_len);
-        fprintf(stderr, "[stderr %d] %.*s\n", k.task().pid, (int)std::min<size_t>(all.size(), 1024), all.data());
+        bool fatal = !echo && (all.find("Terminating app") != std::string::npos ||
+                               all.find("uncaught exception") != std::string::npos ||
+                               all.find("First throw") != std::string::npos ||
+                               all.find("libc++abi") != std::string::npos ||
+                               all.find("Assertion failure") != std::string::npos ||
+                               all.find("BUG IN CLIENT") != std::string::npos ||
+                               all.find("NSException") != std::string::npos ||
+                               all.find("FatalError") != std::string::npos);
+        if (echo || fatal)
+            fprintf(stderr, "[stderr %d] %.*s\n", k.task().pid, (int)std::min<size_t>(all.size(), 1024), all.data());
     }
     return n < 0 ? Ret::fail(errno) : Ret::ok(n);
 }

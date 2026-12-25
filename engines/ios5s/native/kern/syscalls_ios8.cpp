@@ -117,7 +117,13 @@ const SyscallTable& ios8_table() {
         // bsdthread_ctl(cmd, arg1, arg2, arg3) (pthread kext _bsdthread_ctl): QoS set/get and overrides. QoS is not
         // modeled, so the set / override commands succeed as no-ops; libdispatch and libxpc start and end QoS
         // overrides around every message regardless of the features bsdthread_register reported.
-        s.bsd[478] = [](Kernel&, const uint32_t* a) {
+        // On a libdispatch workqueue thread, XNU rejects BSDTHREAD_CTL_SET_SELF (0x100) attempts that clear
+        // the QoS class bits to 0 (QOS_CLASS_UNSPECIFIED) with EPERM so __pthread_set_properties_self
+        // (libsystem_pthread) does not zero TSD[4] (__TSD_THREAD_QOS_CLASS), which otherwise trips
+        // libdispatch's "Thread QoS corruption" BRK trap (e.g. ContextService [NSThread setThreadPriority:]).
+        s.bsd[478] = [](Kernel& k, const uint32_t* a) {
+            if (a[0] == 0x100 && k.thread().wq && (a[3] & 1u) && (a[1] & 0x3f00u) == 0)
+                return Ret::fail(EPERM);
             switch (a[0]) {
             case 0x10: case 0x40: case 0x80: case 0x100: case 0x200: case 0x400: return Ret::ok(0);
             default: return Ret::fail(EINVAL);

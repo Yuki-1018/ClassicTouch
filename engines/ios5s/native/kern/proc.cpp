@@ -252,13 +252,17 @@ static void apply_setuid_image(Kernel& k, Task& t, const std::string& guest) {
 static void dyld_env_inject(std::vector<std::string>& env, const std::string& exe) {
     static const bool on = [] { const char* e = getenv("PURPLISH_DYLD_NO_CLOSURES"); return e && atoi(e) != 0; }();
     if (!on) return;
-    // Plan A: every process gets DYLD_USE_CLOSURES=0. With DEV_FIRM=1 its
-    // mere presence selects dyld3 closures; no force_dyld2 anywhere.
+    // iOS 12 (dyld-655): Plan A — every process gets DYLD_USE_CLOSURES=0. With DEV_FIRM=1 its
+    // mere presence selects dyld3 closures which honor overridableDylib for OpenGLES.
+    // iOS 11 (dyld-551.1): DO NOT set DYLD_USE_CLOSURES=0 (it forces sEnableClosures=1 -> dyld3,
+    // which forks /usr/libexec/closured (ENOENT, child falls through without _exit() breaking
+    // installd/lsd/SpringBoard) and aborts UserEventAgent in dlopen AllImages::runInitialzersBottomUp).
+    // iOS 11 uses force_dyld2=1 + no-dyld2-accelerator-tables instead.
     (void)exe;
     env.erase(std::remove_if(env.begin(), env.end(),
                              [](const std::string& v) { return v.rfind("DYLD_USE_CLOSURES=", 0) == 0; }),
               env.end());
-    env.push_back("DYLD_USE_CLOSURES=0");
+    if (profile::ios12plus()) env.push_back("DYLD_USE_CLOSURES=0");
 }
 
 Ret exec_in_place(Kernel& k, const std::string& path, const std::vector<std::string>& argv, const std::vector<std::string>& envp,
