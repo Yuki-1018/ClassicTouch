@@ -247,6 +247,7 @@ do_diagnose() {
     esac
     case "$(git log -1 --format=%B 2>/dev/null || true)" in
         *"[diag30]"*) DIAG_SECS=30; export IOSUSER_WAITDUMP=15 IOSUSER_DUMP_THREADS=1 ;;
+        *"[diag90]"*) DIAG_SECS=90; export IOSUSER_WAITDUMP=45 IOSUSER_DUMP_THREADS=1 ;;
     esac
     echo "diagnose iOS $DIAG_IOS"
     read -r IPSW_URL IPSW_FILE IPSW_SHA1 <<EOF
@@ -369,10 +370,13 @@ if not ff_m or gles_hello == 0 or sb_term > 0 or setup_term > 0:
     else:
         interesting = [
             l.strip()[:140] for l in lines
-            if any(k in l for k in ('[dyld]', 'UNIMPLEMENTED', '[gfx]', '[gles]', 'SpringBoard', 'backboardd', 'Setup.app', '[sig]', '[fault]', 'fault', 'frames64', '[waitdump]', '[dump]', '[wqstate]', '[fail]', '0xe000', 'abort', 'brk #'))
-            and '[uimsg]' not in l and '[bigmsg]' not in l and '[qos-' not in l
+            if any(k in l for k in ('[gfx]', '[gles]', 'SpringBoard', 'backboardd', 'Setup.app', 'IOCoreSurfaceRoot', 'AppleCLCD', 'connect_method', '[sig]', '[fault]', 'frames64', '[dump]', '[wqstate]', 'abort', 'brk #', 'UNIMPLEMENTED'))
+            and not any(s in l for s in ('[uimsg]', '[bigmsg]', '[qos-', 'task_register_dyld', 'io_registry_entry_get_property', 'get_property'))
         ]
-        print("::notice::DIAG3 head=" + " | ".join(interesting[:12])[:1500] + " || tail=" + " | ".join(interesting[-15:])[:1500])
+        procs = [l.strip()[:120] for l in lines if 'SETEXEC' in l or 'exited with' in l or 'killed by signal' in l]
+        print("::notice::DIAG3 procs=" + " | ".join(procs[:25])[:1600] + " || events=" + " | ".join(interesting[:25])[:1800])
+        if len(interesting) > 25:
+            print("::notice::DIAG3B tail_events=" + " | ".join(interesting[-25:])[:3400])
     import struct
     cp = "build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
     if os.path.isfile(cp):
