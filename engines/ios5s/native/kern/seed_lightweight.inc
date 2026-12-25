@@ -29,10 +29,11 @@ static void seed_ios12_lightweight(const std::string& overlay) {
             char buf[512] = {};
             size_t n = fread(buf, 1, sizeof(buf) - 1, rf);
             fclose(rf);
-            if (n > 0 && strstr(buf, "ct-prune-v4") != nullptr) need_write = false;
+            if (n > 0 && strstr(buf, "ct-prune-v5") != nullptr) need_write = false;
         }
         if (need_write) {
             static const char* kPruned[] = {
+                "com.apple.ABDatabaseDoctor",
                 "com.apple.AppleCredentialManagerDaemon",
                 "com.apple.AssetCacheLocatorService",
                 "com.apple.BTServer.cloudpairing",
@@ -137,6 +138,7 @@ static void seed_ios12_lightweight(const std::string& overlay) {
                 "com.apple.ndoagent",
                 "com.apple.nehelper",
                 "com.apple.networkserviceproxy",
+                "com.apple.newspolicyd",
                 "com.apple.parsecd",
                 "com.apple.passd",
                 "com.apple.photoanalysisd",
@@ -153,6 +155,7 @@ static void seed_ios12_lightweight(const std::string& overlay) {
                 "com.apple.searchd",
                 "com.apple.security.cloudkeychainproxy3",
                 "com.apple.seld",
+                "com.apple.siri.context.service",
                 "com.apple.siriactionsd",
                 // com.apple.sharingd NOT pruned: Setup.app -> budd
                 // (BYDaemonProximityController -> SFDeviceSetupServiceiOS -> SFService)
@@ -179,7 +182,7 @@ static void seed_ios12_lightweight(const std::string& overlay) {
             };
             std::string xml =
                 "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-                "<!-- ct-prune-v4 -->\n"
+                "<!-- ct-prune-v5 -->\n"
                 "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
                 "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
                 "<plist version=\"1.0\">\n<dict>\n";

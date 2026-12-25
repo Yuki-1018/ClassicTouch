@@ -393,8 +393,27 @@ void register_iokit(const std::string& root) {
     using kern::iokit::register_service;
     auto num = [](long long v, int bits = 32) { return "<integer size=\"" + std::to_string(bits) + "\">" + std::to_string(v) + "</integer>"; };
     std::string mac = "<data>" + b64(kMac, 6) + "</data>";
+    // Parent "wlan" nub: MobileGestalt MGCopyAnswer(kMGQWifiAddress) / MGGetBoolAnswer("wi-fi")
+    // matches IONetworkController -> walks parents via IORegistryEntryCreateIterator (MIG 2833)
+    // looking for a parent with "local-mac-address", and MobileGestaltHelper queries "vendor-id"
+    // recursively on AppleBCMWLANCore. Without this parent + properties, every process stalls 5 s
+    // in MGIOKitSupport.c and Setup.app skips BuddyWiFiController because deviceHasWiFi == NO.
+    const uint8_t kVendorBcm[4] = {0xe4, 0x14, 0x00, 0x00};   // 0x14e4 Broadcom
+    const uint8_t kDevBcm[4] = {0xa2, 0x43, 0x00, 0x00};      // 0x43a2 BCM43342
+    std::string vid = "<data>" + b64(kVendorBcm, 4) + "</data>";
+    std::string did = "<data>" + b64(kDevBcm, 4) + "</data>";
+    std::string wlan = "<dict>";
+    wlan += "<key>name</key><data>d2xhbgA=</data>";
+    wlan += "<key>local-mac-address</key>" + mac;
+    wlan += "<key>vendor-id</key>" + vid;
+    wlan += "<key>device-id</key>" + did;
+    wlan += "</dict>";
+    register_service("wlan", {"IOPlatformDevice", "IOService"}, wlan);
     std::string ctl = "<dict>";
     ctl += "<key>IOMACAddress</key>" + mac;
+    ctl += "<key>local-mac-address</key>" + mac;
+    ctl += "<key>vendor-id</key>" + vid;
+    ctl += "<key>device-id</key>" + did;
     ctl += "<key>IOLinkStatus</key>" + num(3);
     ctl += "<key>IOLinkSpeed</key>" + num(54000000, 64);
     ctl += "<key>IOActiveMedium</key><string>00000080</string><key>IOSelectedMedium</key><string>00000080</string>";
@@ -405,7 +424,7 @@ void register_iokit(const std::string& root) {
     ctl += "<key>IOBuiltin</key><true/>";
     ctl += requested_files(root);
     ctl += "</dict>";
-    register_service("AppleBCMWLANCore", {"AppleBCMWLANCore", "AppleBCMWLAN", "IO80211Controller", "IOEthernetController", "IONetworkController"}, ctl);
+    register_service("wlan/AppleBCMWLANCore", {"AppleBCMWLANCore", "AppleBCMWLAN", "IO80211Controller", "IOEthernetController", "IONetworkController"}, ctl);
     std::string ifx = "<dict>";
     ifx += "<key>BSD Name</key><string>en0</string>";
     ifx += "<key>IOInterfaceName</key><string>en</string><key>IOInterfaceNamePrefix</key><string>en</string>";

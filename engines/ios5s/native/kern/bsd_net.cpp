@@ -15,7 +15,9 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <cstddef>
 #include <cstdio>
+#include <deque>
 #include <mutex>
 #include <unordered_map>
 #include <unordered_set>
@@ -120,30 +122,118 @@ std::unordered_set<int> g_nsp;
 bool nosigpipe_get(int hfd) { std::lock_guard<std::mutex> g(g_nsp_mu); return g_nsp.count(hfd) != 0; }
 void nosigpipe_set(int hfd, bool on) { std::lock_guard<std::mutex> g(g_nsp_mu); if (on) g_nsp.insert(hfd); else g_nsp.erase(hfd); }
 // AF_UNIX peer credentials. Every guest task lives in this one host process, so the host's
-// LOCAL_PEERCRED / LOCAL_PEERPID name the emulator (host uid), not the guest peer. launchd (iOS 7)
-// closes /var/tmp/launchd/sock clients whose cr_uid != its euid. Each end gets the guest creds of
-// the task that connected / created it, keyed by the host kernel socket id (soi_so); a query looks
-// the peer up through unsi_conn_so. Stale ids are overwritten when the kernel reuses them.
+// LOCAL_PEERCRED / LOCAL_PEERPID name the emulator (host uid/pid), not the guest peer.
+// On macOS, host_sockinfo() maps sockets via proc_pidfdinfo (soi_so / unsi_conn_so).
+// On iOS (no <libproc.h>) and Linux, host_sockinfo() is unavailable, so without a fallback
+// lockdownd receives the host app's PID on /var/run/lockdown.sock, fails csops(ENTITLEMENTS_BLOB),
+// and rejects Setup.app's GetValue("BrickState") with GetProhibited -> "Connect to iTunes".
+// Track AF_UNIX peer credentials portably by host fd (accept/connect/socketpair) and pending
+// connect FIFO per bound AF_UNIX path so LOCAL_PEERPID/LOCAL_PEERCRED work identically on iOS,
+// macOS, and Linux.
 struct PeerCred { int pid; uint32_t euid, egid; };
 std::mutex g_peer_mu;
 std::unordered_map<uint64_t, PeerCred> g_peer;
+std::unordered_map<int, PeerCred> g_fd_peer;
+std::unordered_map<std::string, PeerCred> g_unix_bind_cred;
+std::unordered_map<std::string, std::deque<PeerCred>> g_unix_pending;
+std::string unix_sock_key(const sockaddr_storage& sa, socklen_t l) {
+    if (sa.ss_family != AF_UNIX) return "";
+    const auto& u = (const sockaddr_un&)sa;
+    size_t off = offsetof(sockaddr_un, sun_path);
+    if ((size_t)l <= off) return "";
+    size_t maxn = std::min<size_t>((size_t)l - off, sizeof u.sun_path);
+    size_t n = strnlen(u.sun_path, maxn);
+    std::string p(u.sun_path, n);
+    while (p.size() >= 2 && p[0] == '.' && p[1] == '/') p.erase(0, 2);
+    if (p.empty()) return "";
+    struct stat st{};
+    if (stat(p.c_str(), &st) == 0) {
+        char buf[64];
+        snprintf(buf, sizeof buf, "ino:%llu:%llu", (unsigned long long)st.st_dev, (unsigned long long)st.st_ino);
+        return buf;
+    }
+    return p;
+}
 void note_peer(Kernel& k, int hfd) {
     uint64_t so = 0;
     if (!host_sockinfo(hfd, &so, nullptr) || !so) return;
     std::lock_guard<std::mutex> g(g_peer_mu);
     g_peer[so] = {k.task().pid, k.task().euid, k.task().egid};
 }
+void note_unix_bind(Kernel& k, const sockaddr_storage& sa, socklen_t l) {
+    std::string key = unix_sock_key(sa, l);
+    if (key.empty()) return;
+    std::lock_guard<std::mutex> g(g_peer_mu);
+    g_unix_bind_cred[key] = {k.task().pid, k.task().euid, k.task().egid};
+    g_unix_pending[key].clear();
+}
+// Enqueue BEFORE hostio::connect() so a concurrent accept() thread never beats us to the FIFO.
+std::string note_unix_connect_begin(Kernel& k, int hfd, const sockaddr_storage& sa, socklen_t l) {
+    std::string key = unix_sock_key(sa, l);
+    if (key.empty()) return "";
+    PeerCred me{k.task().pid, k.task().euid, k.task().egid};
+    std::lock_guard<std::mutex> g(g_peer_mu);
+    auto& q = g_unix_pending[key];
+    if (q.size() > 256) q.pop_front();
+    q.push_back(me);
+    auto bit = g_unix_bind_cred.find(key);
+    if (bit != g_unix_bind_cred.end()) g_fd_peer[hfd] = bit->second;
+    else g_fd_peer.erase(hfd);
+    return key;
+}
+void note_unix_connect_abort(const std::string& key, int pid, int hfd) {
+    if (key.empty()) return;
+    std::lock_guard<std::mutex> g(g_peer_mu);
+    g_fd_peer.erase(hfd);
+    auto it = g_unix_pending.find(key);
+    if (it == g_unix_pending.end()) return;
+    for (auto rit = it->second.rbegin(); rit != it->second.rend(); ++rit) {
+        if (rit->pid == pid) {
+            it->second.erase(std::next(rit).base());
+            break;
+        }
+    }
+}
+void note_unix_accept(int listen_hfd, int conn_hfd) {
+    sockaddr_storage lsa{};
+    socklen_t ll = sizeof lsa;
+    if (hostio::getsockname(listen_hfd, (sockaddr*)&lsa, &ll) != 0 || lsa.ss_family != AF_UNIX) {
+        std::lock_guard<std::mutex> g(g_peer_mu);
+        g_fd_peer.erase(conn_hfd);
+        return;
+    }
+    std::string key = unix_sock_key(lsa, ll);
+    std::lock_guard<std::mutex> g(g_peer_mu);
+    auto it = g_unix_pending.find(key);
+    if (it != g_unix_pending.end() && !it->second.empty()) {
+        g_fd_peer[conn_hfd] = it->second.front();
+        it->second.pop_front();
+    } else {
+        g_fd_peer.erase(conn_hfd);
+    }
+}
+void note_unix_pair(Kernel& k, int fd0, int fd1) {
+    PeerCred me{k.task().pid, k.task().euid, k.task().egid};
+    std::lock_guard<std::mutex> g(g_peer_mu);
+    g_fd_peer[fd0] = me;
+    g_fd_peer[fd1] = me;
+}
 // LOCAL_PEERCRED (1) / LOCAL_PEERPID (2) at SOL_LOCAL (0). False: not ours, use the host answer.
 bool peer_opt(Kernel& k, int hfd, uint32_t opt, uint32_t optval, uint32_t optlen_p) {
+    PeerCred pc{};
+    bool found = false;
     uint64_t conn = 0;
-    if (!host_sockinfo(hfd, nullptr, &conn) || !conn) return false;
-    PeerCred pc;
-    {
+    if (host_sockinfo(hfd, nullptr, &conn) && conn) {
         std::lock_guard<std::mutex> g(g_peer_mu);
         auto it = g_peer.find(conn);
-        if (it == g_peer.end()) return false;
-        pc = it->second;
+        if (it != g_peer.end()) { pc = it->second; found = true; }
     }
+    if (!found) {
+        std::lock_guard<std::mutex> g(g_peer_mu);
+        auto it = g_fd_peer.find(hfd);
+        if (it != g_fd_peer.end()) { pc = it->second; found = true; }
+    }
+    if (!found) return false;
     uint32_t l = optlen_p ? k.mem().r32(optlen_p) : 0;
     if (opt == 1) {   // struct xucred: cr_version, cr_uid, short cr_ngroups, gid_t cr_groups[16] (76 bytes)
         uint8_t x[76] = {};
@@ -184,6 +274,7 @@ Ret sys_socket(Kernel& k, const uint32_t* a) {
     int s = hostio::socket(dom, (int)a[1], (int)a[2]);
     if (k.trace || s < 0) fprintf(stderr, "[net] %d socket(%u, %u, %u) = %d\n", k.task().pid, a[0], a[1], a[2], s);
     if (s < 0) return Ret::fail(errno);
+    { std::lock_guard<std::mutex> g(g_peer_mu); g_fd_peer.erase(s); }
     host_nosigpipe(s);
     return Ret::ok(k.new_fd(s));
 }
@@ -199,6 +290,7 @@ Ret sys_bind(Kernel& k, const uint32_t* a) {
     if (sa.ss_family == AF_INET) want_port = ntohs(((sockaddr_in*)&sa)->sin_port);
     else if (sa.ss_family == AF_INET6) want_port = ntohs(((sockaddr_in6*)&sa)->sin6_port);
     int r = hostio::bind(s, (sockaddr*)&sa, l);
+    if (r == 0 && sa.ss_family == AF_UNIX) note_unix_bind(k, sa, l);
     // The guest's fixed ports share the host's port space: on an iPhone host, its own lockdownd holds
     // 62078 (iPhone OS 1.x lockdownd exits when its bind fails), and on a Mac another emulator may. The
     // guest owns its whole port space, so take any free port instead; record guest->host port mapping
@@ -260,10 +352,16 @@ Ret sys_connect(Kernel& k, const uint32_t* a) {
             if (mapped && mapped != p) s6->sin6_port = htons(mapped);
         }
     }
+    std::string unix_key;
+    if (sa.ss_family == AF_UNIX) unix_key = note_unix_connect_begin(k, s, sa, l);
     int r = hostio::connect(s, (sockaddr*)&sa, l);
     const int err = r < 0 ? errno : 0;
     net::log_connect(k.task().pid, &sa, l, r, err);
-    if (r == 0 && sa.ss_family == AF_UNIX) note_peer(k, s);
+    if ((r == 0 || err == EINPROGRESS) && sa.ss_family == AF_UNIX) {
+        note_peer(k, s);
+    } else if (!unix_key.empty()) {
+        note_unix_connect_abort(unix_key, k.task().pid, s);
+    }
     if (k.trace || r < 0) fprintf(stderr, "[net] %d connect(family %d) -> %d %s\n", k.task().pid, sa.ss_family, r, r < 0 ? strerror(err) : "");
     return r < 0 ? Ret::fail(err) : Ret::ok(0);
 }
@@ -283,6 +381,7 @@ Ret sys_accept(Kernel& k, const uint32_t* a) {
     if (c < 0) return Ret::fail(errno);
     host_nosigpipe(c);
     note_peer(k, c);   // the connector asking LOCAL_PEERCRED sees the acceptor
+    note_unix_accept(s, c);
     sa_out(k, a[1], a[2], sa, l);
     return Ret::ok(k.new_fd(c));
 }
@@ -291,7 +390,7 @@ Ret sys_socketpair(Kernel& k, const uint32_t* a) {
     int sv[2];
     if (hostio::socketpair((int)a[0], (int)a[1], (int)a[2], sv) < 0) return Ret::fail(errno);
     host_nosigpipe(sv[0]); host_nosigpipe(sv[1]);
-    if (a[0] == AF_UNIX) { note_peer(k, sv[0]); note_peer(k, sv[1]); }
+    if (a[0] == AF_UNIX) { note_peer(k, sv[0]); note_peer(k, sv[1]); note_unix_pair(k, sv[0], sv[1]); }
     uint32_t g[2] = {(uint32_t)k.new_fd(sv[0]), (uint32_t)k.new_fd(sv[1])};
     k.mem().write(a[3], g, 8);
     return Ret::ok(0);
@@ -417,6 +516,23 @@ Ret sys_getsockopt(Kernel& k, const uint32_t* a) {
     int s = k.hfd(a[0]);
     if (s < 0) return Ret::fail(EBADF);
     if (a[1] == 0 && (a[2] == 1 || a[2] == 2) && peer_opt(k, s, a[2], a[3], a[4])) return Ret::ok(0);
+    // XNU IPPROTO_TCP (6) opt 0x204 (TCP_PEER_PID / peer_is_safe): iOS 12 lockdownd checks
+    // getsockopt(fd, IPPROTO_TCP, 0x204, &pid, &len) == 0 && pid == 0 on loopback TCP (62078)
+    // to verify the peer is kernel usbmux. Return pid=0 for loopback peers so host tools
+    // (IPA installer / USB mux bridge) can talk to guest lockdownd on 62078.
+    if (a[1] == 6 && a[2] == 0x204) {
+        sockaddr_storage psa{};
+        socklen_t pl = sizeof psa;
+        if (hostio::getpeername(s, (sockaddr*)&psa, &pl) == 0 &&
+            ((psa.ss_family == AF_INET && ntohl(((sockaddr_in*)&psa)->sin_addr.s_addr) == INADDR_LOOPBACK) ||
+             (psa.ss_family == AF_INET6 && IN6_IS_ADDR_LOOPBACK(&((sockaddr_in6*)&psa)->sin6_addr)))) {
+            int32_t pid = 0;
+            socklen_t l = a[4] ? std::min<socklen_t>(k.mem().r32(a[4]), 4) : 4;
+            if (a[3] && l) k.mem().write(a[3], &pid, l);
+            if (a[4]) k.mem().w32(a[4], l);
+            return Ret::ok(0);
+        }
+    }
     socklen_t l = a[4] ? k.mem().r32(a[4]) : 0;
     if (a[1] == 0xffff && a[2] == gabi::SO_NOSIGPIPE_) {   // the guest's own setting, not the host's forced 1
         int32_t v = nosigpipe_get(s) ? 1 : 0;

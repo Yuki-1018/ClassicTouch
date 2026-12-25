@@ -139,7 +139,8 @@ bool is_daemon(const Task& t) {
            strcmp(b, "notifyd") && strcmp(b, "cfprefsd") && strcmp(b, "lsd") && strcmp(b, "installd") &&
            strcmp(b, "assertiond") && strcmp(b, "containermanagerd") && strcmp(b, "kbd") && strcmp(b, "lockdownd") &&
            strcmp(b, "wifid") && strcmp(b, "securityd") && strcmp(b, "budd") && strcmp(b, "mobileactivationd") &&
-           strcmp(b, "configd");
+           strcmp(b, "configd") && strcmp(b, "com.apple.datamigrator") && strcmp(b, "languageassetd") &&
+           strcmp(b, "distnoted");
 }
 }  // namespace
 

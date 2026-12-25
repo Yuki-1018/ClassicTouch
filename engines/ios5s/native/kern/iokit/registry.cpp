@@ -1447,12 +1447,15 @@ void Registry::load_device_tree(const std::string& path) {
     // Module services (hid/: CMHIDTouchscreen, CMHIDButtons).
     for (auto& x : extra_services()) {
         auto e = std::make_unique<Entry>();
-        // "Parent/Name": a child of an earlier module service (net/: AppleBCMWLANCore/en0).
+        // "Parent/Name": a child of an earlier module service (net/: wlan/AppleBCMWLANCore, AppleBCMWLANCore/en0).
         Entry* parent = pe;
         std::string nm = x.name;
         if (size_t sl = nm.find('/'); sl != std::string::npos) {
-            for (auto& c : pe->children)
-                if (c->name == nm.substr(0, sl)) parent = c.get();
+            std::string pname = nm.substr(0, sl);
+            std::vector<Entry*> all;
+            walk(pe, all);
+            for (Entry* c : all)
+                if (c != pe && c->name == pname) { parent = c; break; }
             nm = nm.substr(sl + 1);
         }
         e->parent = parent;
@@ -1779,6 +1782,7 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
     }
     case 2806:    // io_registry_create_iterator(plane, options) on the main port
     case 2812:    // io_registry_entry_create_iterator(plane, options)
+    case 2833:    // io_registry_entry_create_iterator(plane, options) (iOS 11/12 IOKit MIG)
     case 2835: {  // io_registry_entry_create_iterator(plane, options); on the main port, io_make_matching (below)
         if (mid == 2835 && !target && !it && !conn) {
         // io_make_matching(of_type, options, input inband) -> result, matching (io_string_t): xnu-1504/1878 MIG 2835
@@ -1807,7 +1811,10 @@ void Registry::handle(Task& sender, std::unique_ptr<Message> mp, Entry* target, 
         uint32_t options = q.arg(nx);
         Entry* from = target ? target : root_.get();
         std::vector<Entry*> v;
-        if (options & 1) {  // kIORegistryIterateRecursively: the whole subtree, depth first
+        if (options & 2) {  // kIORegistryIterateParents (optionally recursive via bit 0)
+            for (Entry* p = from->parent; p; p = (options & 1) ? p->parent : nullptr)
+                if (plane != "IODeviceTree" || !p->dt_name.empty()) v.push_back(p);
+        } else if (options & 1) {  // kIORegistryIterateRecursively: the whole subtree, depth first
             std::vector<Entry*> all;
             walk(from, all);
             for (Entry* e : all)
