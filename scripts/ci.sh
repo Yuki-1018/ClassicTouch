@@ -360,12 +360,25 @@ print("::notice::DIAG " + " ".join(summary))
 if crashes:
     print("::notice::DIAG2 crashes=" + " | ".join(crashes)[:3000])
 if not ff_m or gles_hello == 0 or sb_term > 0 or setup_term > 0:
-    interesting = [
-        l.strip()[:140] for l in lines
-        if any(k in l for k in ('[dyld]', 'UNIMPLEMENTED', '[gfx]', '[gles]', 'SpringBoard', 'backboardd', 'Setup.app', '[sig]', '[fail] iokit', '0xe000', 'abort', 'brk #'))
-        and '[uimsg]' not in l and '[bigmsg]' not in l and '[qos-' not in l
-    ]
-    print("::notice::DIAG3 head=" + " | ".join(interesting[:12])[:1500] + " || tail=" + " | ".join(interesting[-15:])[:1500])
+    if len(lines) <= 120:
+        print("::notice::DIAG3 full=" + " | ".join(l.strip()[:140] for l in lines)[:3800])
+    else:
+        interesting = [
+            l.strip()[:140] for l in lines
+            if any(k in l for k in ('[dyld]', 'UNIMPLEMENTED', '[gfx]', '[gles]', 'SpringBoard', 'backboardd', 'Setup.app', '[sig]', '[fault]', 'fault', 'frames64', '[fail]', '0xe000', 'abort', 'brk #'))
+            and '[uimsg]' not in l and '[bigmsg]' not in l and '[qos-' not in l
+        ]
+        print("::notice::DIAG3 head=" + " | ".join(interesting[:12])[:1500] + " || tail=" + " | ".join(interesting[-15:])[:1500])
+    import struct
+    cp = "build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
+    if os.path.isfile(cp):
+        h = open(cp, "rb").read(280)
+        magic = h[:16].split(b"\0")[0].decode("ascii", "replace")
+        mo, mc, io, ic = struct.unpack_from("<IIII", h, 16)
+        dba = struct.unpack_from("<Q", h, 32)[0]
+        acc_addr, acc_sz = struct.unpack_from("<QQ", h, 120)
+        ct = struct.unpack_from("<Q", h, 104)[0]
+        print(f"::notice::DIAG4 cache magic={magic} mapOff={hex(mo)} mapCnt={mc} imgOff={hex(io)} imgCnt={ic} dyldBase={hex(dba)} cacheType={ct} accel={hex(acc_addr)}+{hex(acc_sz)}")
 PYEOF
 
     # Embed largest PNG as base64 in boot.log tail for artifact inspection.
