@@ -331,20 +331,19 @@ bool Gfx::ensureMapped(Surface& s, UserClientHost* host) {
 
 void Gfx::writeState(Surface& s) {
     // iOS 1-9: seed at +0x08, useCount at +0x0c.
-    // iOS 10 (IOSurfaceClientGetSeed 0x18325bb44 / IsInUse 0x18325da9c): seed at +0x04, useCount at +0x0c.
-    // iOS 11-12 (IOSurfaceClientGetSeed): seed at +0x0c, useCount at +0x08.
+    // iOS 10 (14G60 IOSurface.framework): seed +0x04, useCount +0x0c, valuesSeed +0x10,
+    //   valuesSize +0x18, BulkAttachments (0x40 bytes) at +0x20..+0x5f (must remain zero).
+    // iOS 11-12 (IOSurfaceClientGetSeed/CopyAllValues): useCount +0x08, seed +0x0c,
+    //   valuesSeed +0x18, valuesSize +0x20, BulkAttachments (0x5c bytes) at +0x30.
     uint32_t st[9] = {0, 0, s.seed, s.useCount, 0, 0, 0, 0, 0};
+    size_t payload = 20;
+    for (auto& kv : s.values) payload += kv.first.size() + kv.second.size() + 24;
     if (profile::ios11plus()) {
         st[2] = s.useCount; st[3] = s.seed;
+        st[6] = s.valuesSeed; st[8] = (uint32_t)(8 + payload);
     } else if (profile::ios10plus()) {
         st[1] = s.seed; st[3] = s.useCount;
-    }
-    if (profile::ios10plus()) {
-        // valuesSeed +0x18, valuesSize +0x20 (8B header + serialized dict); guest
-        // CopyAllValues returns NULL without calling kernel when size is 0.
-        size_t payload = 20;
-        for (auto& kv : s.values) payload += kv.first.size() + kv.second.size() + 24;
-        st[6] = s.valuesSeed; st[8] = (uint32_t)(8 + payload);
+        st[4] = s.valuesSeed; st[6] = (uint32_t)(8 + payload);
     }
     if (s.hasHost()) memcpy(s.hostBase() + s.stateOff, st, sizeof st);
     if ((!s.hasHost() || s.wrapped) && s.owner && s.statePtr && s.owner->write)
