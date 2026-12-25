@@ -446,17 +446,42 @@ if not ff_m or gles_hello == 0 or sb_term > 0 or setup_term > 0 or png_best < 20
                         if img_a <= n_val <= va and n_val > best_s[1]:
                             best_s = (read_cstr(stroff + n_strx), n_val)
                 return f"{hex(va)}={path}!{best_s[0]}+{hex(va-best_s[1])}"
-            addrs = [0x183c88028, 0x183c880f4, 0x183c7cc74, 0x18cd6cdb8, 0x18cd976e4, 0x18cd9a7c8, 0x18cd997e8, 0x1877e9ec0]
-            syms_out = [sym_at(a) for a in addrs]
             code_out = []
-            for base, nw in [(0x183c88000, 28), (0x183c7cc10, 32)]:
-                f = va2off(base)
-                if f is not None:
-                    cf.seek(f)
-                    ws = struct.unpack(f"<{nw}I", cf.read(nw * 4))
-                    code_out.append(f"{hex(base)}:" + ",".join(f"{w:08x}" for w in ws))
-            print("::notice::DIAG4S syms=" + " | ".join(syms_out)[:3400])
+            # Dump iOS 10 IOSurfaceClientCopyAllValues (0x18325c53c) + find IOSurfaceClientGetBulkAttachments & SetValue & RemoveValue
+            for a, _, _, poff, _ in imgs:
+                path = read_cstr(poff)
+                if not path.endswith("IOSurface.framework/IOSurface"):
+                    continue
+                foff = va2off(a)
+                cf.seek(foff); mh = cf.read(32)
+                ncmds = struct.unpack_from("<I", mh, 16)[0]
+                lcmds = cf.read(struct.unpack_from("<I", mh, 20)[0])
+                pos = 0; symoff = nsyms = stroff = 0
+                for _ in range(ncmds):
+                    cmd, cmdsz = struct.unpack_from("<II", lcmds, pos)
+                    if cmd == 0x2: symoff, nsyms, stroff, _ = struct.unpack_from("<IIII", lcmds, pos+8)
+                    pos += cmdsz
+                cf.seek(symoff); syms = cf.read(nsyms * 16)
+                want = {
+                    "_IOSurfaceClientCopyAllValues": 96,
+                    "_IOSurfaceClientGetBulkAttachments": 28,
+                    "_IOSurfaceClientSetValue": 32,
+                    "_IOSurfaceClientRemoveValue": 32,
+                }
+                for i in range(nsyms):
+                    n_strx, _, _, _, n_val = struct.unpack_from("<IBBHQ", syms, i*16)
+                    if not n_val: continue
+                    nm = read_cstr(stroff + n_strx)
+                    if nm in want:
+                        nw = want[nm]
+                        f = va2off(n_val)
+                        if f is not None:
+                            cf.seek(f)
+                            ws = struct.unpack(f"<{nw}I", cf.read(nw * 4))
+                            code_out.append(f"{nm[1:]}@{hex(n_val)}:" + ",".join(f"{w:08x}" for w in ws))
             print("::notice::DIAG4C code=" + " | ".join(code_out)[:3400])
+            if len(" | ".join(code_out)) > 3400:
+                print("::notice::DIAG4C2 code2=" + " | ".join(code_out)[3400:6800])
 PYEOF
 
     # Embed largest PNG as base64 in boot.log tail for artifact inspection.
