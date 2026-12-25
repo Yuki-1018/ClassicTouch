@@ -343,7 +343,13 @@ gles_hello = cnt(r'\[gles\] shim hello')
 sb_term = cnt(r'SpringBoard.*(?:killed by signal|terminated by signal|exited with [^0])')
 setup_term = cnt(r'Setup\.app/Setup.*(?:killed by signal|terminated by signal)')
 mig_cnt = cnt(r'migrationpluginwrapper')
-crashes = [l.strip()[:160] for l in lines if 'killed by signal' in l or 'Terminating app' in l or 'SIGSEGV' in l or 'SIGBUS' in l or 'SIGILL' in l or '[fault]' in l or 'unmapped' in l][-14:]
+crashes = []
+for idx, l in enumerate(lines):
+    if 'guest fault' in l:
+        crashes.extend(x.strip()[:220] for x in lines[idx:idx+8])
+    elif 'killed by signal' in l or 'Terminating app' in l:
+        crashes.append(l.strip()[:160])
+crashes = crashes[-20:]
 dyld_gl = cnt(r'\[dyld\] open .*OpenGLES\.framework/OpenGLES')
 pngs = sorted(os.listdir('build/diagnose/png')) if os.path.isdir('build/diagnose/png') else []
 png_best = max((os.path.getsize(os.path.join('build/diagnose/png', f)) for f in pngs if f.endswith('.png')), default=0)
