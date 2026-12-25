@@ -361,7 +361,7 @@ if crashes:
     print("::notice::DIAG2 crashes=" + " | ".join(crashes)[:3000])
 if not ff_m or gles_hello == 0 or sb_term > 0 or setup_term > 0:
     if len(lines) <= 120:
-        print("::notice::DIAG3 full=" + " | ".join(l.strip()[:140] for l in lines)[:3800])
+        print("::notice::DIAG3 tail=" + " | ".join(l.strip()[:140] for l in lines)[-3800:])
     else:
         interesting = [
             l.strip()[:140] for l in lines
