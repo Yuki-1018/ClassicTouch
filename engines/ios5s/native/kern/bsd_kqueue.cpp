@@ -395,7 +395,7 @@ Ret sys_kevent_impl(Kernel& k, uint32_t* a, bool k64) {
                         if (k64) { it->fflags = c.fflags; it->ext0 = c.ext0; it->ext1 = c.ext1; }
                         it->flags = c.flags & (EV_ONESHOT | EV_CLEAR | EV_DISPATCH);
                         if (c.flags & EV_DISABLE) it->enabled = false;
-                        if (c.flags & (EV_ENABLE | EV_ADD)) it->enabled = !(c.flags & EV_DISABLE);
+                        if (c.flags & (EV_ENABLE | EV_ADD | EV_DISPATCH)) it->enabled = !(c.flags & EV_DISABLE);
                     }
                 }
             }
@@ -422,7 +422,7 @@ Ret sys_kevent_impl(Kernel& k, uint32_t* a, bool k64) {
                         it->fflags = c.fflags;
                         it->udata = c.udata;
                         if (c.flags & EV_DISABLE) it->enabled = false;
-                        if (c.flags & (EV_ENABLE | EV_ADD)) it->enabled = !(c.flags & EV_DISABLE);
+                        if (c.flags & (EV_ENABLE | EV_ADD | EV_DISPATCH)) it->enabled = !(c.flags & EV_DISABLE);
                     } else err = ENOENT;
                 }
             }
@@ -717,10 +717,10 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
     for (uint32_t i = 0; i < nchanges && (!fatal || submit); i++) {
         GKevent c;
         if (!kev_read_qos(k, ch_addr, i, c)) { fatal = EFAULT; return -1; }
-        if (k.trace || (getenv("IOSUSER_TRACE_CFP") && k.task().exe.find("cfprefsd") != std::string::npos)) {
-            fprintf(stderr, "[cfp-kq] pid %d t%llu sub=%d fd=%d chg ident=0x%llx filt=%d fl=0x%x qos=0x%x ffl=0x%x ud=0x%llx data=0x%llx ext=[0x%llx,0x%llx]\n",
-                    k.task().pid, (unsigned long long)k.thread().tid, (int)submit, kqfd, (unsigned long long)c.ident, c.filter, c.flags, c.qos, c.fflags, (unsigned long long)c.udata, (long long)c.data,
-                    (unsigned long long)c.ext0, (unsigned long long)c.ext1);
+        if (k.trace) {
+            fprintf(stderr, "[kq-qos] pid %d t%llu change ident 0x%llx filter %d flags 0x%x qos 0x%x fflags 0x%x udata 0x%llx data 0x%llx ext=[0x%llx,0x%llx,0x%llx,0x%llx]\n",
+                    k.task().pid, (unsigned long long)k.thread().tid, (unsigned long long)c.ident, c.filter, c.flags, c.qos, c.fflags, (unsigned long long)c.udata, (long long)c.data,
+                    (unsigned long long)c.ext0, (unsigned long long)c.ext1, (unsigned long long)c.ext2, (unsigned long long)c.ext3);
             if (c.filter == kEVFILT_WORKLOOP && wlh_id) {
                 uint64_t q[12] = {};
                 k.mem().read((uint32_t)wlh_id, q, sizeof(q));
@@ -809,9 +809,11 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                             kn->flags = c.flags & (EV_ONESHOT | EV_CLEAR | EV_DISPATCH | 0x0100u);
                         }
                         bool was_dispatch_disabled = kn->dispatch_disabled;
-                        if (c.flags & (EV_DISABLE | EV_ENABLE | EV_ADD | EV_DELETE)) kn->dispatch_disabled = false;
+                        // iOS 10 libdispatch-703 re-arms EV_DISPATCH2 knotes by passing bare
+                        // EV_DISPATCH|EV_UDATA_SPECIFIC (0x180) without EV_ENABLE or EV_DISABLE.
+                        if (c.flags & (EV_DISABLE | EV_ENABLE | EV_ADD | EV_DELETE | EV_DISPATCH)) kn->dispatch_disabled = false;
                         if (c.flags & EV_DISABLE) kn->enabled = false;
-                        if (c.flags & (EV_ENABLE | EV_ADD)) {
+                        if (c.flags & (EV_ENABLE | EV_ADD | EV_DISPATCH)) {
                             kn->enabled = !(c.flags & EV_DISABLE); kn->in_flight = false;
                             // Wake watcher only when re-enabling a knote the
                             // kernel dispatch-disabled, or cross-kqueue:
@@ -1127,7 +1129,7 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                         it->udata = c.udata;
                         it->qos = c.qos;
                         if (c.flags & EV_DISABLE) it->enabled = false;
-                        if (c.flags & (EV_ENABLE | EV_ADD)) it->enabled = !(c.flags & EV_DISABLE);
+                        if (c.flags & (EV_ENABLE | EV_ADD | EV_DISPATCH)) it->enabled = !(c.flags & EV_DISABLE);
                     } else err = ENOENT;
                 }
             }
@@ -1160,6 +1162,7 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
         uint32_t hfflags = c.fflags;
         int64_t hdata = c.data;
         uint16_t hflags = c.flags;
+        if ((hflags & EV_DISPATCH) && !(hflags & (EV_DISABLE | EV_DELETE | EV_ENABLE | EV_ADD))) hflags |= EV_ENABLE;
 #ifndef __APPLE__
         // Translate iOS 12 NOTE_MACHTIME (0x100, 24 MHz ticks) -> NOTE_NSECONDS (4) on Linux.
         if (c.filter == EVFILT_TIMER) {
@@ -1211,7 +1214,7 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                             it->udata = c.udata;
                             it->qos = c.qos;
                             if (c.flags & EV_DISABLE) it->enabled = false;
-                            else if (c.flags & (EV_ENABLE | EV_ADD)) it->enabled = true;
+                            else if (c.flags & (EV_ENABLE | EV_ADD | EV_DISPATCH)) it->enabled = true;
                         }
                     }
                 }
@@ -1297,10 +1300,6 @@ void wq_kq_loop(Kernel* k, Task* t, int wq_kqfd, int w) {
                                 kqfd, (unsigned long long)wlh_id, kn.name, kn.flags,
                                 ready->queue.size(), ready->queue.front()->id,
                                 ready->queue.front()->data.size());
-                    if (getenv("IOSUSER_TRACE_CFP") && t->exe.find("cfprefsd") != std::string::npos)
-                        fprintf(stderr, "[cfp-kq] pick fd=%d name=0x%x fl=0x%x qos=0x%x q=%zu id=%d sz=%zu\n",
-                                kqfd, kn.name, kn.flags, kn.qos, ready->queue.size(),
-                                ready->queue.front()->id, ready->queue.front()->data.size());
                     batch.push_back(ev);
                     if (batch.size() >= 16) t->wq_kq_scan_off = (scan0 + ki + 1) % (nkn ? nkn : 1);
                 }

@@ -246,7 +246,7 @@ do_diagnose() {
         *"[ios10]"*) DIAG_IOS="${DIAGNOSE_IOS:-10.3.3}" ;;
     esac
     case "$(git log -1 --format=%B 2>/dev/null || true)" in
-        *"[diag30]"*) DIAG_SECS=30; export IOSUSER_WAITDUMP=15 IOSUSER_DUMP_THREADS=1 IOSUSER_TRACE_CFP=1 ;;
+        *"[diag30]"*) DIAG_SECS=30; export IOSUSER_WAITDUMP=15 IOSUSER_DUMP_THREADS=1 ;;
         *"[diag90]"*) DIAG_SECS=90; export IOSUSER_WAITDUMP=45 IOSUSER_DUMP_THREADS=1 ;;
     esac
     echo "diagnose iOS $DIAG_IOS"
@@ -376,19 +376,14 @@ if not ff_m or gles_hello == 0 or sb_term > 0 or setup_term > 0:
                 procs.append(f"+{pid}:{os.path.basename(p)}")
             elif 'exited with' in l or 'killed by signal' in l:
                 procs.append(l.strip().replace('[proc] ', '')[:80])
-        dumps = []
-        keep_dump = False
-        for l in lines:
-            if '[dump] pid ' in l:
-                keep_dump = any(x in l for x in ('cfprefsd', 'notifyd'))
-            elif not (l.startswith('[dump]') or l.startswith('[wqstate]') or l.startswith('[kqstate]') or l.startswith('[ndring]') or l.startswith('[frames64]')):
-                keep_dump = False
-            if keep_dump:
-                dumps.append(l.strip()[:160])
-        cfp = [l.strip()[:140] for l in lines if l.startswith('[cfp-')]
-        print("::notice::DIAG3 cfp=" + " | ".join(cfp[:25])[:3600])
-        nd = [l.strip()[:140] for l in lines if l.startswith('[cfp-') or l.startswith('[kqstate] pid 135')]
-        print("::notice::DIAG3B cfp_tail=" + " | ".join(nd[-25:])[:3600])
+        interesting = [
+            l.strip()[:140] for l in lines
+            if any(k in l for k in ('[gfx]', '[gles]', 'SpringBoard', 'backboardd', 'Setup.app', 'IOCoreSurfaceRoot', 'AppleCLCD', 'connect_method', '[sig]', '[fault]', 'frames64', 'abort', 'brk #', 'UNIMPLEMENTED'))
+            and not any(s in l for s in ('[uimsg]', '[bigmsg]', '[qos-', 'task_register_dyld', 'io_registry_entry_get_property', 'get_property'))
+        ]
+        print("::notice::DIAG3 procs=" + " ".join(procs)[:1600] + " || events=" + " | ".join(interesting[:18])[:1800])
+        if len(interesting) > 18:
+            print("::notice::DIAG3B tail_events=" + " | ".join(interesting[-20:])[:3400])
     import struct
     cp = "build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
     if os.path.isfile(cp):
