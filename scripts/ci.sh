@@ -380,13 +380,14 @@ if not ff_m or gles_hello == 0 or sb_term > 0 or setup_term > 0:
         keep_dump = False
         for l in lines:
             if '[dump] pid ' in l:
-                keep_dump = any(x in l for x in ('launchd', 'cfprefsd', 'notifyd', 'backboardd', 'SpringBoard'))
-            elif not (l.startswith('[dump]') or l.startswith('[wqstate]') or l.startswith('[frames64]')):
+                keep_dump = any(x in l for x in ('cfprefsd', 'notifyd'))
+            elif not (l.startswith('[dump]') or l.startswith('[wqstate]') or l.startswith('[kqstate]') or l.startswith('[ndring]') or l.startswith('[frames64]')):
                 keep_dump = False
-            if keep_dump or '[wq]' in l or '[kq-submit-drop]' in l or '[xpc-lookup] 126 ' in l or '[xpc-lookup] 127 ' in l:
-                dumps.append(l.strip()[:140])
-        print("::notice::DIAG3 procs=" + " ".join(procs)[:3400])
-        print("::notice::DIAG3B dumps=" + " | ".join(dumps[-30:])[:3400])
+            if keep_dump:
+                dumps.append(l.strip()[:160])
+        print("::notice::DIAG3 dumps=" + " | ".join(dumps[-30:])[:3600])
+        nd = [l.strip()[:140] for l in lines if l.startswith('[ndring]') or l.startswith('[kqstate]')]
+        print("::notice::DIAG3B kq=" + " | ".join(nd[-30:])[:3600])
     import struct
     cp = "build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
     if os.path.isfile(cp):
