@@ -5,6 +5,11 @@
 #include <cstring>
 #include <list>
 #include <zlib.h>
+#ifdef __APPLE__
+#include <compression.h>
+#else
+#include <lzfse.h>
+#endif
 
 namespace ipsw {
 
@@ -46,15 +51,23 @@ struct UdifDev : BlockDev {
         std::vector<uint8_t> d((size_t)c.len, 0);
         if (c.type == 1) {
             if (!src->read(c.coff, d.data(), d.size())) { lasterr = "dmg raw read"; return nullptr; }
-        } else if (c.type == 0x80000005 || c.type == 0x80000006) {
+        } else if (c.type == 0x80000005 || c.type == 0x80000006 || c.type == 0x80000007) {
             std::vector<uint8_t> in((size_t)c.clen);
             if (!src->read(c.coff, in.data(), in.size())) { lasterr = "dmg chunk read"; return nullptr; }
             if (c.type == 0x80000005) {
                 uLongf n = (uLongf)d.size();
                 if (uncompress(d.data(), &n, in.data(), (uLong)in.size()) != Z_OK || n != d.size()) { lasterr = "dmg zlib chunk"; return nullptr; }
-            } else {
+            } else if (c.type == 0x80000006) {
                 unsigned n = (unsigned)d.size();
                 if (BZ2_bzBuffToBuffDecompress((char*)d.data(), &n, (char*)in.data(), (unsigned)in.size(), 0, 0) != BZ_OK || n != d.size()) { lasterr = "dmg bzip2 chunk"; return nullptr; }
+            } else {
+#ifdef __APPLE__
+                size_t n = compression_decode_buffer(d.data(), d.size(), in.data(), in.size(), nullptr, COMPRESSION_LZFSE);
+#else
+                std::vector<uint8_t> scratch(lzfse_decode_scratch_size());
+                size_t n = lzfse_decode_buffer(d.data(), d.size(), in.data(), in.size(), scratch.data());
+#endif
+                if (n != d.size()) { lasterr = "dmg lzfse chunk"; return nullptr; }
             }
         } else if (c.type == 0 || c.type == 2) {
             // zero fill / ignore: already zeros

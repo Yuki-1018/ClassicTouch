@@ -149,6 +149,10 @@ static const Os kOses[] = {
     {"ios12.5.7", "16H81", "12.5.7", "18.7.0", 199506, "xnu-4903.272.5~1", &kern::ios12_table,
      0, 0, 0, true, true, 0, false, false, 0xffff4000, true, true, true, kIos6BatteryUnplugged, kIos6BatteryCharging,
      0x2be00000},
+    // iOS 10.3.3 (build 14G60, Darwin 16.6.0, xnu-3789.70.16~2), iPhone 5s (n51ap/n53ap, S5L8960X arm64).
+    {"ios10.3.3", "14G60", "10.3.3", "16.6.0", 199506, "xnu-3789.70.16~2", &kern::ios12_table,
+     0, 0, 0, true, true, 0, false, false, 0xffff4000, true, true, true, kIos6BatteryUnplugged, kIos6BatteryCharging,
+     0x2be00000},
     // iOS 4.2.1 (xnu-1504), the first bring-up target; back in bring-up on branch ios-versions (untested).
     {"ios4.2.1", "8C148", "4.2.1", "10.4.0", 199506, "xnu-1504.58.28~3", &kern::ios4_table,
      2, 1, 1, true, true, 108037ull * 8192, false, false, 0x40000000, false, false, true},

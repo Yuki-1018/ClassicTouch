@@ -5,7 +5,7 @@
 #   build    deps -> portable -> firmwarekit -> engines (qemu-arm/android/winrt)
 #            -> ios5s -> app -> dist/ClassicTouch.ipa (unsigned, ldid adhoc)
 #   diagnose host ios-user harness + automated boot test (iOS 12.5.8 default,
-#            or iOS 11.4.1 with DIAGNOSE_IOS=11.4.1 / [ios11] commit tag).
+#            or iOS 11.4.1 with [ios11] / iOS 10.3.3 with [ios10] / DIAGNOSE_IOS=...).
 #            IPSWs are fetched at runtime from Apple CDN per Resources/ios5s-catalog.json
 #            and cached in build/diagnose-cache/; no Apple binaries are stored in git.
 set -euo pipefail
@@ -242,6 +242,7 @@ do_diagnose() {
     DIAG_IOS="${DIAGNOSE_IOS:-12.5.8}"
     case "$(git log -1 --format=%B 2>/dev/null || true)" in
         *"[ios11]"*) DIAG_IOS="${DIAGNOSE_IOS:-11.4.1}" ;;
+        *"[ios10]"*) DIAG_IOS="${DIAGNOSE_IOS:-10.3.3}" ;;
     esac
     echo "diagnose iOS $DIAG_IOS"
     read -r IPSW_URL IPSW_FILE IPSW_SHA1 <<EOF
@@ -298,7 +299,7 @@ EOF
         '380 button home 100' '395 button home 100' '410 png w4' \
         '420 tap 320 672' '440 png w5' \
         > build/diagnose/input.script
-    if [ "$DIAG_IOS" = "11.4.1" ]; then export IOSUSER_DUMP_SYSLOG=1; fi
+    if [ "$DIAG_IOS" = "11.4.1" ] || [ "$DIAG_IOS" = "10.3.3" ]; then export IOSUSER_DUMP_SYSLOG=1; fi
     set +e
     PURPLISH_DYLD_NO_CLOSURES=1 IOSUSER_JIT64_CACHE_MB=64 IOSUSER_ECHO_STDERR=1 \
         "$IOS_USER" \
@@ -358,6 +359,13 @@ if dt_m:
 print("::notice::DIAG " + " ".join(summary))
 if crashes:
     print("::notice::DIAG2 crashes=" + " | ".join(crashes)[:3000])
+if not ff_m or gles_hello == 0 or sb_term > 0 or setup_term > 0:
+    interesting = [
+        l.strip()[:140] for l in lines
+        if any(k in l for k in ('[dyld]', 'UNIMPLEMENTED', '[gfx]', '[gles]', 'SpringBoard', 'backboardd', 'Setup.app', '[sig]', '[fail] iokit', '0xe000', 'abort', 'brk #'))
+        and '[uimsg]' not in l and '[bigmsg]' not in l and '[qos-' not in l
+    ]
+    print("::notice::DIAG3 head=" + " | ".join(interesting[:12])[:1500] + " || tail=" + " | ".join(interesting[-15:])[:1500])
 PYEOF
 
     # Embed largest PNG as base64 in boot.log tail for artifact inspection.

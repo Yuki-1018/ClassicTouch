@@ -576,7 +576,7 @@ int main(int argc, char** argv) {
             int fd = open(sw.c_str(), O_CREAT | O_WRONLY, 0644);
             if (fd >= 0) close(fd);
             else fprintf(stderr, "ios-user: cannot create %s: %s (GL override not loaded)\n", sw.c_str(), strerror(errno));
-            if (profile::ios11plus() && !profile::ios12plus()) {
+            if (profile::ios10plus() && !profile::ios12plus()) {
                 int afd = open(no_accel.c_str(), O_CREAT | O_WRONLY, 0644);
                 if (afd >= 0) close(afd);
             } else {

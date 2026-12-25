@@ -11,6 +11,11 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <zlib.h>
+#ifdef __APPLE__
+#include <compression.h>
+#else
+#include <lzfse.h>
+#endif
 
 namespace ipsw {
 
@@ -115,38 +120,91 @@ struct Vol {
 };
 
 
-// decmpfs: type 3 = zlib inline, 4 = zlib in resource fork (64 KiB blocks). Writes to fd. Returns false if unsupported.
+// decmpfs: type 3/4 = zlib, 7/8 = LZVN, 11/12 = LZFSE (inline or 64 KiB blocks in resource fork).
+bool hfs_lzfse_decode(const uint8_t* src, size_t slen, uint8_t* dst, size_t dlen, size_t* out_len) {
+#ifdef __APPLE__
+    size_t n = compression_decode_buffer(dst, dlen, src, slen, nullptr, COMPRESSION_LZFSE);
+    if (n == 0 && dlen > 0) return false;
+    *out_len = n;
+    return true;
+#else
+    std::vector<uint8_t> scratch(lzfse_decode_scratch_size());
+    size_t n = lzfse_decode_buffer(dst, dlen, src, slen, scratch.data());
+    if (n == 0 && dlen > 0) return false;
+    *out_len = n;
+    return true;
+#endif
+}
+
+bool hfs_lzvn_decode(const uint8_t* src, size_t slen, uint8_t* dst, size_t dlen, size_t* out_len) {
+    std::vector<uint8_t> wrapped;
+    wrapped.reserve(12 + slen + 4);
+    wrapped.insert(wrapped.end(), {'b', 'v', 'x', 'n'});
+    uint32_t raw_sz = (uint32_t)dlen, pay_sz = (uint32_t)slen;
+    wrapped.insert(wrapped.end(), (uint8_t*)&raw_sz, (uint8_t*)&raw_sz + 4);
+    wrapped.insert(wrapped.end(), (uint8_t*)&pay_sz, (uint8_t*)&pay_sz + 4);
+    wrapped.insert(wrapped.end(), src, src + slen);
+    wrapped.insert(wrapped.end(), {'b', 'v', 'x', '$'});
+    return hfs_lzfse_decode(wrapped.data(), wrapped.size(), dst, dlen, out_len);
+}
+
 bool decmpfs_write(Vol& v, Fork& rsrc, const std::vector<uint8_t>& hdr, int fd, uint64_t* written, std::string* why) {
     if (hdr.size() < 16 || hdr[0] != 'f' || hdr[1] != 'p' || hdr[2] != 'm' || hdr[3] != 'c') { *why = "bad decmpfs header"; return false; }
     uint32_t type = hdr[4] | (hdr[5] << 8) | (hdr[6] << 16) | ((uint32_t)hdr[7] << 24);
     uint64_t usize = 0; for (int i = 7; i >= 0; --i) usize = (usize << 8) | hdr[8 + i];
     auto out = [&](const uint8_t* p, size_t n) { if (::write(fd, p, n) != (ssize_t)n) { *why = "write error (disk full?)"; return false; } *written += n; return true; };
-    auto block = [&](const uint8_t* p, size_t n, size_t want, std::vector<uint8_t>& tmp) {
+    std::vector<uint8_t> tmp;
+    auto block = [&](const uint8_t* p, size_t n, size_t want) {
         if (n && p[0] == 0xFF) return out(p + 1, n - 1);
         tmp.resize(want);
         uLongf dl = (uLongf)want;
         if (uncompress(tmp.data(), &dl, p, (uLong)n) != Z_OK) { *why = "decmpfs zlib error"; return false; }
         return out(tmp.data(), dl);
     };
-    std::vector<uint8_t> tmp;
-    if (type == 3) {
-        if (usize == 0) return true;
-        return block(hdr.data() + 16, hdr.size() - 16, (size_t)usize, tmp);
-    }
-    if (type == 4) {
-        if (usize == 0) return true;
+    auto lzvn_blk = [&](const uint8_t* p, size_t n, size_t want) {
+        if (n && p[0] == 0x06) return out(p + 1, n - 1);
+        tmp.resize(want);
+        size_t dl = 0;
+        if (!hfs_lzvn_decode(p, n, tmp.data(), want, &dl)) { *why = "decmpfs lzvn error"; return false; }
+        return out(tmp.data(), dl);
+    };
+    auto lzfse_blk = [&](const uint8_t* p, size_t n, size_t want) {
+        if (n && p[0] == 0xFF) return out(p + 1, n - 1);
+        tmp.resize(want);
+        size_t dl = 0;
+        if (!hfs_lzfse_decode(p, n, tmp.data(), want, &dl)) { *why = "decmpfs lzfse error"; return false; }
+        return out(tmp.data(), dl);
+    };
+    if (usize == 0 && (type == 3 || type == 4 || type == 7 || type == 8 || type == 11 || type == 12)) return true;
+    if (type == 3) return block(hdr.data() + 16, hdr.size() - 16, (size_t)usize);
+    if (type == 7) return lzvn_blk(hdr.data() + 16, hdr.size() - 16, (size_t)usize);
+    if (type == 11) return lzfse_blk(hdr.data() + 16, hdr.size() - 16, (size_t)usize);
+    if (type == 4 || type == 8 || type == 12) {
         std::vector<uint8_t> rf((size_t)rsrc.logical);
-        if (rf.size() < 0x108 || !v.read_fork(rsrc, 0, rf.data(), rf.size())) { *why = "decmpfs resource fork read"; return false; }
+        if (rf.empty() || !v.read_fork(rsrc, 0, rf.data(), rf.size())) { *why = "decmpfs resource fork read"; return false; }
         auto le32 = [&](size_t o) { return (uint32_t)rf[o] | (rf[o + 1] << 8) | (rf[o + 2] << 16) | ((uint32_t)rf[o + 3] << 24); };
-        uint32_t base = ((uint32_t)rf[0] << 24) | (rf[1] << 16) | (rf[2] << 8) | rf[3];   // data_offset (0x100)
-        uint32_t nblk = le32(base + 4);
-        if (base + 8 + (uint64_t)nblk * 8 > rf.size()) { *why = "bad decmpfs block table"; return false; }
+        if (type == 4) {
+            if (rf.size() < 0x108) { *why = "short type 4 rsrc fork"; return false; }
+            uint32_t base = ((uint32_t)rf[0] << 24) | (rf[1] << 16) | (rf[2] << 8) | rf[3];   // data_offset (0x100)
+            uint32_t nblk = le32(base + 4);
+            if (base + 8 + (uint64_t)nblk * 8 > rf.size()) { *why = "bad decmpfs block table"; return false; }
+            for (uint32_t i = 0; i < nblk; ++i) {
+                uint32_t off = le32(base + 8 + i * 8), len = le32(base + 12 + i * 8);
+                uint64_t o = (uint64_t)base + 4 + off;
+                if (o + len > rf.size()) { *why = "bad decmpfs block"; return false; }
+                size_t want = (size_t)std::min<uint64_t>(65536, usize - (uint64_t)i * 65536);
+                if (!block(&rf[o], len, want)) return false;
+            }
+            return true;
+        }
+        uint32_t nblk = (uint32_t)((usize + 65535) / 65536);
+        if ((uint64_t)(nblk + 1) * 4 > rf.size()) { *why = "bad type 8/12 offset table"; return false; }
         for (uint32_t i = 0; i < nblk; ++i) {
-            uint32_t off = le32(base + 8 + i * 8), len = le32(base + 12 + i * 8);
-            uint64_t o = (uint64_t)base + 4 + off;
-            if (o + len > rf.size()) { *why = "bad decmpfs block"; return false; }
+            uint32_t o0 = le32(i * 4), o1 = le32((i + 1) * 4);
+            if (o1 < o0 || o1 > rf.size()) { *why = "bad type 8/12 block bounds"; return false; }
             size_t want = (size_t)std::min<uint64_t>(65536, usize - (uint64_t)i * 65536);
-            if (!block(&rf[o], len, want, tmp)) return false;
+            if (type == 8) { if (!lzvn_blk(&rf[o0], o1 - o0, want)) return false; }
+            else { if (!lzfse_blk(&rf[o0], o1 - o0, want)) return false; }
         }
         return true;
     }
