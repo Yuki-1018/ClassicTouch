@@ -344,9 +344,10 @@ struct ClcdClient : UserClient {
                 return kIOReturnSuccess;
             }
             case 49:  // SurfaceIsReplaceable(surface id) -> 1 if not currently scanned out (iOS 12).
-                      // Was unimplemented: default stub left sOut unwritten with *nOut=0, so QuartzCore
-                      // judged every IOSurface non-reusable and created a new 640x1136 surface per
-                      // frame (run338: 1818 backboardd surfaces, guest VA exhaustion, layers 0/0/0).
+            case 80:  // SurfaceIsReplaceable(surface id) -> 1 if not currently scanned out (iOS 11, IOMFB 0x183eff8d8).
+                      // Without this, default stub left sOut unwritten with *nOut=0, so QuartzCore
+                      // judged every IOSurface non-reusable and allocated a new 640x1136 surface + GL
+                      // texture every frame (O(N^2) sel80 checks -> instant Jetsam OOM on iOS 11 Hello).
                 return ret({(nIn >= 1 && sIn && g->surfaceIsReplaceable((uint32_t)sIn[0])) ? 1u : 0u});
             case 50:  // SetParameter / SetDebugFlags (iOS 12)
             case 51:  // SetParameter / SetMode (iOS 12, 1 scalar in)
