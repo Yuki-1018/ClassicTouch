@@ -395,6 +395,68 @@ if not ff_m or gles_hello == 0 or sb_term > 0 or setup_term > 0 or png_best < 20
     hid_lines = [l.strip()[:140] for l in lines if '[glue] hid:' in l or '[fail] gfx AppleCLCD' in l or 'SpringBoard' in l and 'SETEXEC' in l or 'Setup.app/Setup' in l and 'SETEXEC' in l]
     if hid_lines:
         print("::notice::DIAG4 hid=" + " | ".join(hid_lines[-12:])[:2000])
+    import struct
+    cp = "build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
+    if os.path.isfile(cp) and os.environ.get("DIAG_IOS") == "10.3.3":
+        with open(cp, "rb") as cf:
+            h = cf.read(280)
+            mo, mc, io, ic = struct.unpack_from("<IIII", h, 16)
+            cf.seek(mo)
+            maps = [struct.unpack("<QQQII", cf.read(32)) for _ in range(mc)]
+            def va2off(va):
+                for addr, sz, foff, _, _ in maps:
+                    if addr <= va < addr + sz:
+                        return foff + (va - addr)
+                return None
+            def read_cstr(off):
+                cf.seek(off)
+                return cf.read(256).split(b"\0", 1)[0].decode("ascii", "replace")
+            cf.seek(io)
+            imgs = sorted(struct.unpack("<QQQII", cf.read(32)) for _ in range(ic))
+            def sym_at(va):
+                best_img = None
+                for a, _, _, poff, _ in imgs:
+                    if a <= va:
+                        best_img = (a, poff)
+                    else:
+                        break
+                if not best_img:
+                    return f"{hex(va)}:?"
+                img_a, poff = best_img
+                path = os.path.basename(read_cstr(poff))
+                foff = va2off(img_a)
+                if foff is None:
+                    return f"{hex(va)}:{path}+{hex(va-img_a)}"
+                cf.seek(foff)
+                mh = cf.read(32)
+                ncmds = struct.unpack_from("<I", mh, 16)[0]
+                lcmds = cf.read(struct.unpack_from("<I", mh, 20)[0])
+                pos = 0; symoff = nsyms = stroff = 0
+                for _ in range(ncmds):
+                    cmd, cmdsz = struct.unpack_from("<II", lcmds, pos)
+                    if cmd == 0x2:
+                        symoff, nsyms, stroff, _ = struct.unpack_from("<IIII", lcmds, pos+8)
+                    pos += cmdsz
+                best_s = ("?", 0)
+                if symoff and nsyms:
+                    cf.seek(symoff)
+                    syms = cf.read(nsyms * 16)
+                    for i in range(nsyms):
+                        n_strx, _, _, _, n_val = struct.unpack_from("<IBBHQ", syms, i*16)
+                        if img_a <= n_val <= va and n_val > best_s[1]:
+                            best_s = (read_cstr(stroff + n_strx), n_val)
+                return f"{hex(va)}={path}!{best_s[0]}+{hex(va-best_s[1])}"
+            addrs = [0x183c88028, 0x183c880f4, 0x183c7cc74, 0x18cd6cdb8, 0x18cd976e4, 0x18cd9a7c8, 0x18cd997e8, 0x1877e9ec0]
+            syms_out = [sym_at(a) for a in addrs]
+            code_out = []
+            for base, nw in [(0x183c88000, 28), (0x183c7cc10, 32)]:
+                f = va2off(base)
+                if f is not None:
+                    cf.seek(f)
+                    ws = struct.unpack(f"<{nw}I", cf.read(nw * 4))
+                    code_out.append(f"{hex(base)}:" + ",".join(f"{w:08x}" for w in ws))
+            print("::notice::DIAG4S syms=" + " | ".join(syms_out)[:3400])
+            print("::notice::DIAG4C code=" + " | ".join(code_out)[:3400])
 PYEOF
 
     # Embed largest PNG as base64 in boot.log tail for artifact inspection.
