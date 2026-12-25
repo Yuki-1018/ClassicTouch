@@ -1471,8 +1471,8 @@ void Kernel::stop_task(Task& t, int sig) {
 
 void Kernel::continue_task(Task& t) {
     if (t.zombie) return;
-    if (t.pid_suspended && profile::ios11plus()) {
-        // XNU POSIX_SPAWN_START_SUSPENDED: resumed by SIGCONT (iOS 11/12 launchd starts every boot task & daemon this way).
+    if (t.pid_suspended && profile::ios10plus()) {
+        // XNU POSIX_SPAWN_START_SUSPENDED: resumed by SIGCONT (iOS 10-12 launchd starts every boot task & daemon this way).
         t.pid_suspended = false;
         hold_task(t, 2, false);
         ipc.cv.notify_key(&t.pid_suspended);

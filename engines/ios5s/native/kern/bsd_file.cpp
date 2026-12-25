@@ -2009,7 +2009,7 @@ Ret sys_getfsstat64(Kernel& k, const uint32_t* a) {
     // fsck_hfs -q /dev/rdisk0s2 does not fail (exit 8) with "volume /private/var is mounted
     // with write access"; launchd halts (reboot RB_HALT) when fsck fails.
     uint32_t count = 2;
-    if (profile::ios11plus() && !g_data_mounted.load(std::memory_order_relaxed)) {
+    if (profile::ios10plus() && !g_data_mounted.load(std::memory_order_relaxed)) {
         std::lock_guard<std::mutex> lk(k.ipc.mu);
         if (k.find_task(1) != nullptr) count = 1;
     }
