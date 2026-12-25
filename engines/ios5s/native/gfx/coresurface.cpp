@@ -255,6 +255,13 @@ struct CoreSurfaceClient : UserClient {
             *structOutSize = kInfoSizeV11;
             return kIOReturnSuccess;
         }
+        if (profile::ios10plus() && !profile::ios11plus() && *structOutSize >= kInfoSizeV10) {
+            std::vector<uint8_t> info10(kInfoSizeV10);
+            g->fillInfoV10(s, h, info10.data());
+            memcpy(structOut, info10.data(), kInfoSizeV10);
+            *structOutSize = kInfoSizeV10;
+            return kIOReturnSuccess;
+        }
         uint8_t info[kInfoSize];
         g->fillInfo(s, h, info);
         size_t n = std::min(*structOutSize, (size_t)kInfoSize);
@@ -493,11 +500,11 @@ struct CoreSurfaceClient : UserClient {
         if (g->cfg.trace) fprintf(stderr, "[gfx] IOCoreSurfaceRoot sel %u nIn=%u st=%zu outcap=%zu\n", sel, nIn, stInSize, outCap);
         if (stOutSize) *stOutSize = 0;
         const uint8_t* in = (const uint8_t*)stIn;
-        // iOS 12 IOSurface selector table (dyld cache _iosConnectInitialize etc.):
-        // 13 = limits/version query (24B out, u16 version@0x16 must be 1) at connect
-        // time; without it the guest closes the connection and every IOSurfaceCreate
-        // returns NULL before reaching us (mediaserverd HDR CVPixelBufferCreate crash).
-        if (profile::ios11plus()) {
+        // iOS 10-12 IOSurface selector table (dyld cache _iosConnectInitialize etc.):
+        // lockPlane/unlockPlane (4/5) were removed in iOS 10, shifting Lookup->4,
+        // SetYCbCr->5, WrapClientImage->6, WrapMem->7, SetValue->9, CopyAllValues->10,
+        // RemoveValue->11, BindAccel->12, Limits->13, IncUse->14, DecUse->15.
+        if (profile::ios10plus()) {
             if (sel == 13 && stInSize == 0) {
                 if (!stOut || outCap < 20) return kIOReturnBadArgument;
                 uint32_t lim[6] = {31, 31, 0x7fffffff, 0x7fffffff, 0x7fffffff, 0x00010000};
@@ -626,7 +633,7 @@ struct CoreSurfaceClient : UserClient {
             case 8: {  // wrapClientImage {w, h, fmt, bpe, bpr, allocSize, address}
                 if (stInSize < 28) return kIOReturnBadArgument;
                 auto s = std::make_shared<Surface>();
-                if ((g->cfg.v6 || profile::ios11plus()) && stInSize >= 32) {
+                if ((g->cfg.v6 || profile::ios10plus()) && stInSize >= 32) {
                     // iOS 6 (10B329 IOSurfaceClient wrap, 32 bytes): {u64 address, w, h, fmt, bpe, bpr, allocSize}.
                     s->address = get32(in);
                     s->width = get32(in + 8);

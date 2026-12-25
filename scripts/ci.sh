@@ -249,6 +249,7 @@ do_diagnose() {
         *"[diag30]"*) DIAG_SECS=30; export IOSUSER_WAITDUMP=15 IOSUSER_DUMP_THREADS=1 ;;
         *"[diag90]"*) DIAG_SECS=90; export IOSUSER_WAITDUMP=45 IOSUSER_DUMP_THREADS=1 ;;
     esac
+    export DIAG_IOS
     echo "diagnose iOS $DIAG_IOS"
     read -r IPSW_URL IPSW_FILE IPSW_SHA1 <<EOF
 $(python3 -c "
@@ -378,16 +379,19 @@ if not ff_m or gles_hello == 0 or sb_term > 0 or setup_term > 0 or png_best < 20
                 if 'CommCenter' not in l:
                     procs.append(l.strip().replace('[proc] ', '')[:80])
         gfx = [
-            l.strip()[:140] for l in lines
+            (l.strip()[:600] if 'swap block' in l else l.strip()[:140]) for l in lines
             if any(k in l for k in ('[gfx]', '[vsync]', '[gles]', 'IOCoreSurfaceRoot', 'AppleCLCD', 'Setup.app', 'abort_with_payload', 'connect_method', '0xe000', 'UNIMPLEMENTED'))
             and not any(s in l for s in ('task_register_dyld', 'io_registry_entry_get_property', 'get_property'))
         ]
         print("::notice::DIAG3 procs=" + " ".join(procs[-40:])[:1700] + " || gfx=" + " | ".join(gfx[:20])[:1800])
         if len(gfx) > 20:
             print("::notice::DIAG3B gfx_tail=" + " | ".join(gfx[-25:])[:3400])
+    swaps = [l.strip()[:700] for l in lines if 'swap block (' in l or '[gfx] swap#' in l][:6]
+    if swaps and os.environ.get("DIAG_IOS") == "10.3.3":
+        print("::notice::DIAG4S swaps=" + " | ".join(swaps)[:3500])
     import struct
     cp = "build/diagnose-pkg/rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64"
-    if os.path.isfile(cp) and (not ff_m or png_best < 20000 or int(frames_m.group(1) if frames_m else 0) < 20):
+    if os.path.isfile(cp) and (os.environ.get("DIAG_IOS") == "10.3.3" or not ff_m or png_best < 20000 or int(frames_m.group(1) if frames_m else 0) < 20):
         with open(cp, "rb") as cf:
             h = cf.read(280)
             mo, mc, io, ic = struct.unpack_from("<IIII", h, 16)
@@ -405,20 +409,11 @@ if not ff_m or gles_hello == 0 or sb_term > 0 or setup_term > 0 or png_best < 20
             cf.seek(io)
             imgs = [struct.unpack("<QQQII", cf.read(32)) for _ in range(ic)]
             targets = {
-                "IOSurface.framework/IOSurface": [
-                    "_IOSurfaceClientCreate", "_IOSurfaceClientLookup", "_IOSurfaceClientGetID",
-                    "_IOSurfaceClientGetWidth", "_IOSurfaceClientGetWidthOfPlane",
-                    "_IOSurfaceClientGetSeed", "_IOSurfaceClientGetUseCount",
-                    "_IOSurfaceClientCreateMachPort", "_IOSurfaceClientLookupFromMachPort",
-                    "_IOSurfaceClientCopyAllValues", "_IOSurfaceClientGetBaseAddressOfPlane",
-                    "_IOSurfaceClientGetPropertyMaximum",
-                ],
                 "IOMobileFramebuffer.framework/IOMobileFramebuffer": [
-                    "_IOMobileFramebufferSwapSetLayer", "_IOMobileFramebufferSwapEnd",
-                    "_IOMobileFramebufferSurfaceIsReplaceable", "_IOMobileFramebufferSwapBegin",
+                    "_IOMobileFramebufferSwapSetLayer",
                 ],
                 "IOKit.framework/Versions/A/IOKit": [
-                    "_IOHIDEventCreateDigitizerEvent", "_IOHIDEventCreateKeyboardEvent",
+                    "_IOHIDEventCreateDigitizerEvent",
                 ],
             }
             out = []
@@ -456,11 +451,11 @@ if not ff_m or gles_hello == 0 or sb_term > 0 or setup_term > 0 or png_best < 20
                             if not n_val:
                                 continue
                             name = read_cstr(stroff + n_strx)
-                            if name in want_set:
+                            if name in want_set or ("IOMobileFramebuffer" in key and "Replace" in name):
                                 f = va2off(n_val)
                                 if f is not None:
                                     cf.seek(f)
-                                    n = 20 if "Replaceable" in name or "MachPort" in name or "Swap" in name or "HIDEvent" in name else 12
+                                    n = 56 if "Digitizer" in name else 24
                                     words = struct.unpack(f"<{n}I", cf.read(n * 4))
                                     out.append(f"{name[1:]}@{hex(n_val)}:" + ",".join(f"{w:08x}" for w in words))
             if out:

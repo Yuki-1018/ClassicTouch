@@ -238,9 +238,9 @@ std::shared_ptr<Surface> Gfx::find(uint32_t id) {
 }
 
 uint32_t Gfx::allocState(UserClientHost* host) {
-    // 32-byte state blocks carved out of one guest page per task.
+    // 32-byte state blocks carved out of one guest page per task (0xa0 on iOS 10+).
     auto& sp = statePages[host];
-    uint32_t stride = profile::ios11plus() ? 0xa0 : 32;
+    uint32_t stride = profile::ios10plus() ? 0xa0 : 32;
     if (!sp.first || sp.second + stride > 4096) {
         sp.first = host->map_anywhere ? host->map_anywhere(4096) : 0;
         sp.second = 0;
@@ -330,11 +330,16 @@ bool Gfx::ensureMapped(Surface& s, UserClientHost* host) {
 }
 
 void Gfx::writeState(Surface& s) {
-    // iOS 1-10: seed at +0x08, useCount at +0x0c.
+    // iOS 1-9: seed at +0x08, useCount at +0x0c.
+    // iOS 10 (IOSurfaceClientGetSeed 0x18325bb44 / IsInUse 0x18325da9c): seed at +0x04, useCount at +0x0c.
     // iOS 11-12 (IOSurfaceClientGetSeed): seed at +0x0c, useCount at +0x08.
     uint32_t st[9] = {0, 0, s.seed, s.useCount, 0, 0, 0, 0, 0};
-    if (profile::ios11plus()) { st[2] = s.useCount; st[3] = s.seed; }
     if (profile::ios11plus()) {
+        st[2] = s.useCount; st[3] = s.seed;
+    } else if (profile::ios10plus()) {
+        st[1] = s.seed; st[3] = s.useCount;
+    }
+    if (profile::ios10plus()) {
         // valuesSeed +0x18, valuesSize +0x20 (8B header + serialized dict); guest
         // CopyAllValues returns NULL without calling kernel when size is 0.
         size_t payload = 20;
@@ -344,6 +349,52 @@ void Gfx::writeState(Surface& s) {
     if (s.hasHost()) memcpy(s.hostBase() + s.stateOff, st, sizeof st);
     if ((!s.hasHost() || s.wrapped) && s.owner && s.statePtr && s.owner->write)
         s.owner->write(s.statePtr, st, sizeof st);
+}
+
+void Gfx::fillInfoV10(const Surface& s, UserClientHost* host, uint8_t* o) {
+    // iOS 10 IOSurface client reply (0x3c8 = 968 bytes; copied to client + 0x58).
+    // Verified from 14G60 IOSurface.framework: addr +0x00, state +0x08, id +0x10,
+    // allocSize +0x14, w/h/bpr/off/fmt +0x18..+0x28, planeCount +0x30, bpe/ew/eh +0x38..+0x3b,
+    // 32 plane records at +0x48 with stride 0x1c (0x48 + 32*0x1c = 0x3c8).
+    memset(o, 0, kInfoSizeV10);
+    uint32_t addr = s.address, state = s.statePtr;
+    if (s.hasHost()) {
+        auto it = s.maps.find(host);
+        if (it != s.maps.end()) {
+            addr = it->second;
+            state = addr ? addr + s.stateOff : 0;
+        } else if (!s.wrapped || host != s.owner) {
+            addr = 0; state = 0;
+        }
+    }
+    const bool c64 = host && host->is64;
+    put_addr(o + 0x00, addr, c64);
+    put_addr(o + 0x08, state, c64);
+    put32(o + 0x10, s.id);
+    put32(o + 0x14, s.allocSize);
+    put32(o + 0x18, s.width);
+    put32(o + 0x1c, s.height);
+    put32(o + 0x20, s.bytesPerRow);
+    put32(o + 0x24, s.offset);
+    put32(o + 0x28, s.pixelFormat);
+    uint32_t np = (uint32_t)std::min<size_t>(s.planes.size(), 32);
+    put32(o + 0x30, np);
+    uint16_t bpe = s.bytesPerElement;
+    memcpy(o + 0x38, &bpe, 2);
+    o[0x3a] = s.elemW;
+    o[0x3b] = s.elemH;
+    for (uint32_t i = 0; i < np; i++) {
+        const auto& p = s.planes[i];
+        uint8_t* r = o + 0x48 + 0x1c * i;
+        put32(r + 0x00, p.width);
+        put32(r + 0x04, p.height);
+        put32(r + 0x08, p.size);
+        put32(r + 0x0c, p.offset);
+        put32(r + 0x10, p.bytesPerRow);
+        memcpy(r + 0x18, &p.bytesPerElement, 2);
+        r[0x1a] = p.elemW;
+        r[0x1b] = p.elemH;
+    }
 }
 
 void Gfx::fillInfoV11(const Surface& s, UserClientHost* host, uint8_t* o) {
@@ -649,7 +700,7 @@ void Gfx::composeAndPresent(const uint8_t* sw, size_t n) {
     // dst +340, mask +404, bg +412).
     // iOS 12 (632 bytes, 0x278): swap id +0x40, ids[3] +0x44, src[3] +0x50, dst[3] +0x98, mask +0xc8, bg +0xd0.
     const bool v12 = n >= 632;
-    const bool v11 = !v12 && n >= 616;  // iOS 11: same fields, all 8 bytes earlier
+    const bool v11 = !v12 && n >= 600;  // iOS 10 (600B) & iOS 11 (616B): same fields, 8 bytes earlier than iOS 12
     const bool v7 = !v12 && !v11 && n >= 312;
     const uint32_t d8 = v7 && n >= 448 ? 136 : 0;
     const bool sw6 = cfg.v6 || cfg.swap_v6;

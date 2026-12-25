@@ -134,6 +134,8 @@ public:
     bool ensureMapped(Surface& s, UserClientHost* host);
     // Fill the 0x4bc client info block for `s` as seen from `host` (addresses in its task).
     void fillInfo(const Surface& s, UserClientHost* host, uint8_t* out);
+    // Fill the 0x3c8 iOS 10 client info block for `s` as seen from `host`.
+    void fillInfoV10(const Surface& s, UserClientHost* host, uint8_t* out);
     void fillInfoV11(const Surface& s, UserClientHost* host, uint8_t* out);
     // Fill the 0xdd0 iOS 12 client info block for `s` as seen from `host`.
     void fillInfoV12(const Surface& s, UserClientHost* host, uint8_t* out);
