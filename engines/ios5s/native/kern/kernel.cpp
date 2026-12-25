@@ -414,10 +414,33 @@ bool Kernel::load_image64(mem::GuestMem& m, const std::string& guest, const std:
                         return ok;
                     };
                     if (fmtver == 8) {
-                        // iOS 11 uses force_dyld2=1 + no-dyld2-accelerator-tables (dyld2 loadPhase5),
-                        // because iOS 11 dyld3 (dyld-551.1) forks nonexistent /usr/libexec/closured
-                        // and aborts in dlopen AllImages::runInitialzersBottomUp on overridden dylibs.
-                        fprintf(stderr, "[dyld] iOS 11 cache format 8: using dyld2 + no-dyld2-accelerator-tables\n");
+                        // iOS 11 uses dyld2 (force_dyld2=1 + no-dyld2-accelerator-tables) to avoid
+                        // dyld3's closured fork and dlopen abort, BUT iOS 11 dyld2 loadPhase5 (0x92cc)
+                        // STILL checks launch_cache::Image::overridableDylib() (0x20c44, img[1] bit4)
+                        // before stat()ing the disk overlay. Patch bit4 on OpenGLES so dyld2 loads
+                        // our overlay OpenGLES shim (without it, SpringBoard loads cached OpenGLES
+                        // and crash-loops in CoreImage at 0x1861421cc on NULL getMacroContextPrivate).
+                        uint64_t ig_va = cache_template64->r64(b + 0x98);
+                        uint64_t ig_sz = cache_template64->r64(b + 0xa0);
+                        fprintf(stderr, "[dyld] launch_cache ImageGroup addr=0x%llx size=0x%llx\n",
+                                (unsigned long long)ig_va, (unsigned long long)ig_sz);
+                        if (ig_va >= 0x180000000ull && ig_sz >= 0x80 && ig_sz < 0x10000000ull) {
+                            uint32_t ig = b + (uint32_t)(ig_va - 0x180000000ull);
+                            uint8_t img_sz = 0; cache_template64->read(ig, &img_sz, 1);
+                            uint32_t cnt = cache_template64->r32(ig + 8);
+                            uint32_t pool_off = cache_template64->r32(ig + 0x0c);
+                            uint32_t str_sz = cache_template64->r32(ig + 0x78);
+                            uint32_t str_off = cache_template64->r32(ig + 0x7c);
+                            for (uint32_t i = 0; i < cnt && i < 8192 && img_sz >= 12 && !patched; i++) {
+                                uint32_t img = ig + pool_off + i * img_sz;
+                                uint32_t poff = cache_template64->r32(img + 8);
+                                if (poff >= str_sz) continue;
+                                if (cache_template64->read_cstr(ig + str_off + poff, 96) !=
+                                    "/System/Library/Frameworks/OpenGLES.framework/OpenGLES") continue;
+                                patched = patch_bit(img + 1, 0x10);
+                            }
+                            if (!patched) fprintf(stderr, "[dyld] OpenGLES launch_cache Image not found cnt=%u img_sz=%u\n", cnt, img_sz);
+                        }
                     } else if (fmtver == 10) {
                         uint64_t arr_va = cache_template64->r64(b + 248);
                         uint64_t arr_sz = cache_template64->r64(b + 256);

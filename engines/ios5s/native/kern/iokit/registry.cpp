@@ -1123,16 +1123,73 @@ void Registry::load_device_tree(const std::string& path) {
     }
     size_t pos = 0;
     auto u32 = [&]() -> uint32_t { uint32_t v = 0; if (pos + 4 <= buf.size()) memcpy(&v, buf.data() + pos, 4); pos += 4; return v; };
-    int count = 0;
+    int count = 0, tmpl_resolved = 0, tmpl_omitted = 0;
+    // Bit 31 (0x80000000) of a DeviceTree property's length marks an iBoot template string
+    // (comma-separated fallback directives like "syscfg/SwBh/0x10,zeroes/0x10" or
+    // "macaddr/wifiaddr,syscfg/WMac/6"). Keeping the raw ASCII template string in IODeviceTree
+    // corrupts binary properties — notably chosen/software-behavior started with 's' (0x73),
+    // setting bit 5 (NoWiFi), which made MobileWiFiContainsRadio() / MGGetBoolAnswer("wi-fi")
+    // return NO and caused iOS 12 Setup.app to skip Wi-Fi and crash in DeviceRestoreChoiceController.
+    auto resolve_dt_template = [](const std::string& raw, std::string& out) -> bool {
+        // Same Apple OUI base MAC as net/net.cpp (kMac).
+        static const uint8_t kWifiMac[6] = {0x00, 0x26, 0x08, 0x5a, 0x10, 0x01};
+        static const uint8_t kBtMac[6]   = {0x00, 0x26, 0x08, 0x5a, 0x10, 0x02};
+        static const uint8_t kEth0Mac[6] = {0x00, 0x26, 0x08, 0x5a, 0x10, 0x03};
+        static const uint8_t kEth1Mac[6] = {0x00, 0x26, 0x08, 0x5a, 0x10, 0x04};
+        std::string s(raw.c_str(), strnlen(raw.data(), raw.size()));
+        size_t start = 0;
+        while (start < s.size()) {
+            size_t comma = s.find(',', start);
+            std::string tok = (comma == std::string::npos) ? s.substr(start) : s.substr(start, comma - start);
+            start = (comma == std::string::npos) ? s.size() : comma + 1;
+            if (tok == "macaddr/wifiaddr" || tok.rfind("syscfg/WMac", 0) == 0) {
+                out.assign((const char*)kWifiMac, 6);
+                return true;
+            }
+            if (tok == "macaddr/btaddr" || tok.rfind("syscfg/BMac", 0) == 0) {
+                out.assign((const char*)kBtMac, 6);
+                return true;
+            }
+            if (tok == "macaddr/ethaddr1" || tok.rfind("syscfg/EMc2", 0) == 0) {
+                out.assign((const char*)kEth1Mac, 6);
+                return true;
+            }
+            if (tok == "macaddr/ethaddr" || tok.rfind("syscfg/EMac", 0) == 0) {
+                out.assign((const char*)kEth0Mac, 6);
+                return true;
+            }
+            if (tok.rfind("zeroes/", 0) == 0) {
+                unsigned long n = strtoul(tok.c_str() + 7, nullptr, 0);
+                if (n > 0 && n <= 0x10000) {
+                    out.assign((size_t)n, '\0');
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
     std::function<void(Entry*)> node = [&](Entry* e) {
         uint32_t np = u32(), nc = u32();
         for (uint32_t i = 0; i < np && pos + 36 <= buf.size(); i++) {
             std::string name(buf.data() + pos, strnlen(buf.data() + pos, 32));
             pos += 32;
-            uint32_t len = u32() & 0x7fffffff;
+            uint32_t raw_len = u32();
+            bool is_tmpl = (raw_len & 0x80000000u) != 0;
+            uint32_t len = raw_len & 0x7fffffffu;
             if (pos + len > buf.size()) { pos = buf.size(); return; }
-            e->set(name, Value::d(buf.substr(pos, len)));
+            std::string raw = buf.substr(pos, len);
             pos += (len + 3) & ~3u;
+            if (is_tmpl) {
+                std::string resolved;
+                if (resolve_dt_template(raw, resolved)) {
+                    e->set(name, Value::d(std::move(resolved)));
+                    tmpl_resolved++;
+                } else {
+                    tmpl_omitted++;
+                }
+            } else {
+                e->set(name, Value::d(std::move(raw)));
+            }
         }
         if (const Value* n = e->props.get("name")) {
             std::string s = n->str.c_str();
@@ -1155,7 +1212,8 @@ void Registry::load_device_tree(const std::string& path) {
         }
     };
     if (buf.size() > 8) node(pe);
-    fprintf(stderr, "[iokit] device tree: %d nodes from %s\n", count, path.empty() ? "(none)" : path.c_str());
+    fprintf(stderr, "[iokit] device tree: %d nodes from %s (templates: %d resolved, %d omitted)\n",
+            count, path.empty() ? "(none)" : path.c_str(), tmpl_resolved, tmpl_omitted);
     if (const Value* m = pe->props.get("model")) pe->name = m->str.c_str();
     if (const Value* c = pe->props.get("compatible")) (void)c;    // iBoot fills these root-node strings from syscfg at boot; the decrypted DeviceTree.bin has
     // them zeroed. lockdownd's ModelNumber/RegionInfo (Settings > General > About "Model") come
