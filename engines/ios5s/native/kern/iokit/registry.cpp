@@ -1314,16 +1314,7 @@ void Registry::load_device_tree(const std::string& path) {
         uint32_t sc = profile::dev().display_scale ? profile::dev().display_scale : profile::dev().screen_w >= 640 ? 2 : 1;
         for (auto& c : pe->children) {
             if (c->dt_name != "product") continue;
-            for (auto& kv : c->props.dict) if (kv.first.rfind("artwork-",0)==0 || kv.first=="product-description") { fprintf(stderr, "[iokit] product/%s kind=%d hex=", kv.first.c_str(), (int)kv.second->kind); for (size_t i=0;i<kv.second->str.size() && i<32;i++) fprintf(stderr, "%02x", (uint8_t)kv.second->str[i]); fprintf(stderr, " num=%llu\n", (unsigned long long)kv.second->num); }
-            const Value* as = c->props.get("artwork-scale-factor");
-            fprintf(stderr, "[iokit] product/artwork-scale-factor was %s hex=",
-                    !as ? "absent" : as->str.size() >= 4 && !memcmp(as->str.data(), "\0\0\0\0", 4) ? "zero" : "nonzero");
-            if (as) for (size_t i = 0; i < as->str.size() && i < 16; i++) fprintf(stderr, "%02x", (uint8_t)as->str[i]);
-            fprintf(stderr, "\n");
-            if (true) {
-                c->set("artwork-scale-factor", Value::d(std::string((const char*)&sc, 4))); // run101: OSNumber form also scale=0, restore DT data
-                fprintf(stderr, "[iokit] product/artwork-scale-factor filled=%u\n", sc);
-            }
+            c->set("artwork-scale-factor", Value::d(std::string((const char*)&sc, 4)));
         }
     }
     // iBoot fills arm-io/clcd/dot-pitch (the panel's ppi; 0 in the image except on the 3GS). iOS 6 MobileGestalt

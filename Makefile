@@ -18,21 +18,30 @@ ClassicTouch_FILES = \
 	src/IPSWDownloader.m \
 	src/ios_audio_bridge.m \
 	src/ios_metal_view.m \
+	src/FrameMailbox.cpp \
+	src/AndroidMetalView.mm \
+	src/adb/Protocol.cpp \
+	src/adb/RSAPublicKey.cpp \
+	src/adb/Client.cpp \
+	src/adb/ADBKey.mm \
+	src/adb/ADBClient.mm \
 	src/ios_motion_manager.m \
 	src/ios_network_proxy.mm \
 	src/ios_usb_mux.mm \
 	src/ios_ipa_installer.mm \
 	src/ios_guest_tools.m \
 	src/ios_jit_helper.c \
+	src/ios_winrt_qcow2.c \
 	src/ios5s_bridge.mm \
 	src/henge-brk.S
 
 ClassicTouch_CFLAGS = \
 	-O3 -mcpu=apple-a9 \
-	-std=c++17 \
+	-std=c++20 \
 	-fobjc-arc \
 	-Wno-deprecated-declarations \
 	-Isrc \
+	-Isrc/adb \
 	-I$(SYSROOT)/include \
 	-Irefs/LightTouch/Portable/include \
 	-Irefs/LightTouch/Portable/network

@@ -1,5 +1,6 @@
 // Headless Linux host shims for Purplish's Apple-framework-backed subsystems.
 // Compiled ONLY on non-Apple hosts (Linux x86_64 bring-up/testing harness).
+#include <dirent.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>

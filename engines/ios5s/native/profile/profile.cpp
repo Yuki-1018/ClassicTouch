@@ -66,13 +66,15 @@ static const Device kDevices[] = {
     // iPhone 5s (GSM), 16 GB space grey (A7, S5L8960X Cyclone arm64, 2 cores, 1.3 GHz, 640x1136, 1 GB).
     // PMU (AppleD2045PMUPowerSource), audio codec (AppleCS42L67Audio), speaker amp (AppleCS35L19Audio),
     // and video decoder (AppleVXD393) verified from 16H81 (iOS 12.5.7) n51ap DeviceTree and kernelcache.
-    {"n51ap", "N51AP", "iPhone6,1", "N51AP", "N51DEV", "ME305", "B", "s5l8960x", "RELEASE_ARM64_S5L8960X",
+    // region_info must include "/A" (e.g. "LL/A"): libMobileGestalt RegionCode (h63QSdBCiT/z0WU6rdQv6Q)
+    // splits RegionInfo on '/' and returns NULL when fewer than 2 components are present.
+    {"n51ap", "N51AP", "iPhone6,1", "N51AP", "N51DEV", "ME305", "LL/A", "s5l8960x", "RELEASE_ARM64_S5L8960X",
      640, 1136, 1024, 1048576, "AppleD2045PMUPowerSource", 1560, nullptr,
      "arm64", 0, 0x37a09642, 1300000000, "AppleCS42L67Audio", "AppleVXD393",
      "AppleCS35L19Audio:Speaker:inpt*=spV0/spI0/spP0/spB0/spV1/spI1/spP1/spB1 AppleCS42L67Audio:Voice:glob=ap2v/ap2d "
      "AppleCS42L67Audio:Reference:glob=ap2x", 2, "Codec", true, "inpt*=imic/smic/fmic", true, false, true, 2, 0x8960},
     // iPhone 5s (Global, iPhone6,2 / n53ap): identical A7 S5L8960X hardware to n51ap.
-    {"n53ap", "N53AP", "iPhone6,2", "N53AP", "N53DEV", "ME323", "B", "s5l8960x", "RELEASE_ARM64_S5L8960X",
+    {"n53ap", "N53AP", "iPhone6,2", "N53AP", "N53DEV", "ME323", "LL/A", "s5l8960x", "RELEASE_ARM64_S5L8960X",
      640, 1136, 1024, 1048576, "AppleD2045PMUPowerSource", 1560, nullptr,
      "arm64", 0, 0x37a09642, 1300000000, "AppleCS42L67Audio", "AppleVXD393",
      "AppleCS35L19Audio:Speaker:inpt*=spV0/spI0/spP0/spB0/spV1/spI1/spP1/spB1 AppleCS42L67Audio:Voice:glob=ap2v/ap2d "

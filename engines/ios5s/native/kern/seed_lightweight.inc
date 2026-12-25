@@ -22,6 +22,41 @@ static void seed_ios12_lightweight(const std::string& overlay) {
     }
     chmod((overlay + "/private/var/db/com.apple.xpc.launchd").c_str(), 0755);
 
+    // One-time invalidation of stale MobileGestalt cache plists in pre-existing VM containers.
+    // Prior builds exposed raw iBoot DeviceTree templates ("syscfg/SwBh/..." where 's'=0x73 set
+    // RegionalBehaviorNoWiFi) and bare region-info ("B"), which MobileGestalt persisted into
+    // SystemGroup/<UUID>/Library/Caches/com.apple.MobileGestalt.plist. Clearing stale cache files
+    // once lets existing containers regenerate clean answers (wi-fi=YES, RegionalBehaviorNoWiFi=NO)
+    // so Setup.app does not skip Wi-Fi or crash in DeviceRestoreChoiceController.
+    {
+        std::string mg_stamp = overlay + "/.ios5s_mg_cache_v1";
+        struct stat mst;
+        if (stat(mg_stamp.c_str(), &mst) != 0) {
+            int removed = 0;
+            for (const char* rel : {
+                     "/private/var/mobile/Library/Caches/com.apple.MobileGestalt.plist",
+                     "/private/var/mobile/Library/Preferences/com.apple.MobileGestalt.plist",
+                     "/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.mobilegestaltcache/Library/Caches/com.apple.MobileGestalt.plist",
+                 }) {
+                if (unlink((overlay + rel).c_str()) == 0) removed++;
+            }
+            std::string sg_dir = overlay + "/private/var/containers/Shared/SystemGroup";
+            if (DIR* d = opendir(sg_dir.c_str())) {
+                while (struct dirent* de = readdir(d)) {
+                    if (de->d_name[0] == '.') continue;
+                    std::string p = sg_dir + "/" + de->d_name + "/Library/Caches/com.apple.MobileGestalt.plist";
+                    if (unlink(p.c_str()) == 0) removed++;
+                }
+                closedir(d);
+            }
+            if (removed > 0) fprintf(stderr, "[seed] cleared %d stale MobileGestalt.plist cache file(s)\n", removed);
+            if (FILE* f = fopen(mg_stamp.c_str(), "wb")) {
+                fputs("v1\n", f);
+                fclose(f);
+            }
+        }
+    }
+
     if (!getenv("IOSUSER_IOS12_ALL_DAEMONS")) {
         std::string dp = overlay + "/private/var/db/com.apple.xpc.launchd/disabled.plist";
         bool need_write = true;

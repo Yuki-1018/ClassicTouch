@@ -31,8 +31,8 @@ jobs:
 
       - name: Install tools
         run: |
-          brew install meson ninja pkg-config boost ldid dpkg || true
-          meson --version; ninja --version; ldid 2>&1 | head -1 || true
+          brew install meson ninja pkg-config boost ldid dpkg ccache || true
+          meson --version; ninja --version; ccache --version | head -1 || true; ldid 2>&1 | head -1 || true
 
       # Restore/save are split so the cache is saved even when the build
       # fails (actions/cache only saves on success); otherwise every fix
@@ -42,6 +42,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: |
+            build/ccache
             build/sysroot
             build/src
             build/dynarmic
@@ -67,7 +68,7 @@ jobs:
           fi
           echo "mode=$MODE"
           set -o pipefail
-          sh scripts/ci.sh "$MODE" 2>&1 | tee ci.log
+          bash scripts/ci.sh "$MODE" 2>&1 | tee ci.log
 
       - name: Error summary
         if: failure()
@@ -93,6 +94,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: |
+            build/ccache
             build/sysroot
             build/src
             build/dynarmic
