@@ -24,10 +24,10 @@ constexpr uint32_t kOptAbsolute = 0x1, kOptRange = 0x10000, kOptTouch = 0x20000;
 // treats the touch as external/non-display and does not route it to the Setup scene.
 constexpr uint32_t kOptIsCollection = 0x2, kOptIsBuiltIn = 0x10, kOptIsDisplayIntegrated = 0x80000;
 constexpr uint32_t kTransducerFinger = 0x22, kTransducerHand = 0x23;
-// IOHIDTransducerType (IOKit): Finger=2, Hand=3 on modern iOS; 0x22/0x23 are
-// the pre-iOS11 values backboardd no longer classifies as touch.
-uint32_t transducerFinger() { return profile::ios11plus() ? 2 : kTransducerFinger; }
-uint32_t transducerHand() { return profile::ios11plus() ? 3 : kTransducerHand; }
+// IOHIDTransducerType (IOKit): Finger=2, Hand=3 on modern iOS (10+); 0x22/0x23 are
+// the pre-iOS10 values backboardd no longer classifies as touch.
+uint32_t transducerFinger() { return profile::ios10plus() ? 2 : kTransducerFinger; }
+uint32_t transducerHand() { return profile::ios10plus() ? 3 : kTransducerHand; }
 constexpr uint32_t kOrientationQuality = 2;
 
 // iOS 4 (and 3): header 0x18 {u64 ts, u64 senderID, u32 flags, u32 count}; event base 0x14
@@ -76,7 +76,7 @@ const Layout& layout(bool v6) {
     const bool ios70 = strncmp(profile::os().version, "7.0", 3) == 0;
     // iOS 4.3 (8L1 IOKit _IOHIDEventCreateWithData 0x3050fe44) already parses the iOS 5 layout: depth at +0x14.
     if (atoi(profile::os().version) == 5 || !strncmp(profile::os().version, "4.3", 3)) return kV5;
-    return !v6 ? kV4 : ios70 ? kV70 : profile::ios11plus() ? kV12 : profile::ios8plus() ? kV8 : ios7 ? kV7 : kV6;
+    return !v6 ? kV4 : ios70 ? kV70 : profile::ios10plus() ? kV12 : profile::ios8plus() ? kV8 : ios7 ? kV7 : kV6;
 }
 
 void put32(uint8_t* p, uint32_t v) { memcpy(p, &v, 4); }
@@ -122,7 +122,7 @@ void digitizer(const Layout& L, std::vector<uint8_t>& out, uint64_t ts, uint8_t 
                uint32_t index, uint32_t identity, uint32_t mask, uint32_t childMask, bool touching, float x,
                float y) {
     uint32_t opts = kOptAbsolute | (touching ? kOptRange | kOptTouch : 0);
-    if (profile::ios11plus()) {
+    if (profile::ios10plus()) {
         opts |= kOptIsBuiltIn | kOptIsDisplayIntegrated;
         if (transducer == transducerHand()) opts |= kOptIsCollection;
     }
