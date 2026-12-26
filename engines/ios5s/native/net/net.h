@@ -70,6 +70,10 @@ void reseed(const std::string& overlay);
 
 // sysctl CTL_NET.PF_ROUTE.0.af.{NET_RT_DUMP=1, NET_RT_FLAGS=2, NET_RT_IFLIST=3}.arg
 std::vector<uint8_t> route_sysctl(int af, int op, int arg);
+// sysctl CTL_NET.PF_LINK.NETLINK_GENERIC.IFMIB_IFDATA(2).row.op (IFDATA_GENERAL=1 -> 148-byte ifmibdata)
+bool ifmib_sysctl(int row, int op, std::vector<uint8_t>& out);
+// sysctl CTL_NET.PF_LINK.NETLINK_GENERIC.IFMIB_SYSTEM(1).IFMIB_IFCOUNT(1)
+int32_t ifmib_count();
 
 // socket(): PF_ROUTE and PF_SYSTEM are emulated. Returns true (and sets r) when handled.
 bool socket_hook(kern::Kernel& k, int domain, int type, int proto, kern::Ret& r);
@@ -85,6 +89,8 @@ inline constexpr const char* kWifiStatusDev = "apple80211_status0";
 void post_wifi_status(uint32_t type, const void* data, size_t n);
 // Queue a kernel event on every PF_SYSTEM socket whose SIOCSKEVFILT filter matches.
 void post_kev(uint32_t vendor, uint32_t cls, uint32_t subcls, uint32_t code, const void* data, size_t n);
+// Queue KEV_DL_LINK_ON (13) or KEV_DL_LINK_OFF (12) for en0 so configd updates State:/Network/Interface/en0/Link.
+void post_link_event(bool up);
 // ioctl on any fd: interface / kernel-event / 802.11 requests. Returns true when handled.
 bool ioctl_hook(kern::Kernel& k, kern::HostFile& f, uint32_t req, uint32_t arg, kern::Ret& r);
 

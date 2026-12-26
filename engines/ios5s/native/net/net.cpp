@@ -533,6 +533,34 @@ std::vector<uint8_t> route_sysctl(int af, int op, int arg) {
     return b.v;
 }
 
+int32_t ifmib_count() { return (int32_t)interfaces().size(); }
+
+bool ifmib_sysctl(int row, int op, std::vector<uint8_t>& out) {
+    if (op != 1 /* IFDATA_GENERAL */) return false;
+    auto ifs = interfaces();
+    const Ifc* found = nullptr;
+    for (auto& i : ifs) {
+        if (i.index == row) { found = &i; break; }
+    }
+    if (!found) return false;
+    // struct ifmibdata (148 bytes on both ILP32 and LP64 in XNU):
+    //   char ifmd_name[16]; int ifmd_pcount, ifmd_flags, ifmd_snd_len, ifmd_snd_maxlen, ifmd_snd_drops;
+    //   int ifmd_filler[4]; struct if_data ifmd_data (96 bytes).
+    Buf b;
+    char nm[16] = {};
+    strncpy(nm, found->name, sizeof nm - 1);
+    for (char c : nm) b.u8((uint8_t)c);
+    b.u32(0);                                              // ifmd_pcount
+    b.u32(found->flags);                                   // ifmd_flags
+    b.u32(0);                                              // ifmd_snd_len
+    b.u32(128);                                            // ifmd_snd_maxlen
+    b.u32(0);                                              // ifmd_snd_drops
+    b.zero(16);                                            // ifmd_filler[4]
+    if_data(b, *found);                                    // 96 bytes
+    out = std::move(b.v);
+    return true;
+}
+
 bool socket_hook(kern::Kernel& k, int domain, int type, int proto, kern::Ret& r) {
     // Not gated on --net: XNU always has PF_ROUTE and PF_SYSTEM. With networking off they serve lo0
     // only. configd's KernelEventMonitor CFReleases its store (without clearing it) when the event
@@ -650,8 +678,8 @@ bool ioctl_hook(kern::Kernel& k, kern::HostFile& f, uint32_t req, uint32_t arg, 
         r = wifi::ioctl80211(k, name, nr == 201, arg);
         return true;
     }
-    if (req == 0xc0086924) {   // SIOCGIFCONF {int len; char* buf}: one 32-byte ifreq per IPv4 address
-        uint32_t cap = rd32(k, arg), buf = k.mem().is64 ? (uint32_t)kern::abi64::win(k.mem().r64(arg + 8)) : rd32(k, arg + 4), used = 0;  // LP64 ifconf buf at +8
+    if (req == 0xc0086924 || req == 0xc0106924) {   // SIOCGIFCONF {int len; char* buf}: ILP32 (8B) / LP64 (16B)
+        uint32_t cap = rd32(k, arg), buf = req == 0xc0106924 ? (uint32_t)kern::abi64::win(k.mem().r64(arg + 8)) : rd32(k, arg + 4), used = 0;
         for (auto& i : interfaces()) {
             if (used + 32 > cap) break;
             uint8_t ent[32] = {};
@@ -684,16 +712,43 @@ bool ioctl_hook(kern::Kernel& k, kern::HostFile& f, uint32_t req, uint32_t arg, 
     case 0xc0206917: { int32_t m = 0; reply(&m, 4); break; }                               // SIOCGIFMETRIC
     case 0xc0206933: { int32_t m = (int32_t)i->mtu; reply(&m, 4); break; }                  // SIOCGIFMTU
     case 0xc0206935: { int32_t m = 0; reply(&m, 4); break; }                               // SIOCGIFPHYS
+    case 0xc0206937: { int32_t cap[2] = {0, 0}; reply(cap, 8); break; }                    // SIOCGIFCAP
     case 0xc0206944: { int32_t m[3] = {(int32_t)i->mtu, 72, (int32_t)i->mtu}; reply(m, 12); break; }  // SIOCGIFDEVMTU
     case 0xc0286938:                                                                       // SIOCGIFMEDIA (ifmediareq)
-    case 0xc02c6938: {   // SIOCGIFMEDIA64 (LP64 ifmediareq: 44 bytes, ulist is a u64 at 36). Unhandled, 64-bit
-                         // wifid read no active media and never brought en0 up: Wi-Fi Off, MobileGestalt waits.
+    case 0xc02c6938:                                                                       // SIOCGIFMEDIA64 (LP64 ifmediareq)
+    case 0xc0286948:                                                                       // SIOCGIFXMEDIA (ifmediareq, extended)
+    case 0xc02c6948: {   // SIOCGIFXMEDIA64 (LP64, used by iOS 10-12 configd KernelEventMonitor for en0 Link Active)
         if (!i->has_mac) { r = kern::Ret::fail(EINVAL); break; }
-        int32_t cur = 0x80 /* IFM_IEEE80211 | IFM_AUTO */;
-        uint32_t ulist = req == 0xc02c6938 ? (uint32_t)kern::abi64::win(k.mem().r64(arg + 36)) : rd32(k, arg + 36), cnt = rd32(k, arg + 32);
-        int32_t m[5] = {cur, 0, 3 /* IFM_AVALID | IFM_ACTIVE */, cur, 1};
+        const bool lp64_req = (req == 0xc02c6938 || req == 0xc02c6948);
+        const int32_t cur = 0x80 /* IFM_IEEE80211 | IFM_AUTO */;
+        const int32_t st = wifi::is_associated() ? 3 /* IFM_AVALID | IFM_ACTIVE */ : 1 /* IFM_AVALID */;
+        uint32_t ulist = lp64_req ? (uint32_t)kern::abi64::win(k.mem().r64(arg + 36)) : rd32(k, arg + 36), cnt = rd32(k, arg + 32);
+        int32_t m[5] = {cur, 0, st, cur, 1};
         k.mem().write(arg + 16, m, 20);
         if (ulist && (int32_t)cnt > 0) k.mem().w32(ulist, (uint32_t)cur);
+        r = kern::Ret::ok(0);
+        break;
+    }
+    case 0xc020698a: { int32_t lqm = 100 /* IFNET_LQM_THRESH_GOOD */; reply(&lqm, 4); break; } // SIOCGIFLINKQUALITYMETRIC
+    case 0xc020698e: { uint32_t ef = 0; reply(&ef, 4); break; }                                 // SIOCGIFEFLAGS
+    case 0xc020699f: {                                                                          // SIOCGIFTYPE
+        uint8_t t[4] = {i->type, (uint8_t)(i->has_mac ? 2 /* ETHERNET */ : 1 /* LOOPBACK */),
+                        (uint8_t)(i->has_mac ? 3 /* IFNET_SUBFAMILY_WIFI */ : 0), 0};
+        reply(t, 4);
+        break;
+    }
+    case 0xc02069a0: { uint32_t exp = 0; reply(&exp, 4); break; }                               // SIOCGIFEXPENSIVE: false
+    case 0xc02069ad: { uint32_t ft = i->has_mac ? 2 /* IFRTYPE_FUNCTIONAL_WIFI_INFRA */ : 1; reply(&ft, 4); break; } // SIOCGIFFUNCTIONALTYPE
+    case 0xc01c69c4:                                                                            // SIOCGIFPROTOLIST (ILP32)
+    case 0xc02069c4: {                                                                          // SIOCGIFPROTOLIST (LP64)
+        uint32_t cnt = rd32(k, arg + 16);
+        uint32_t list_ptr = req == 0xc02069c4 ? (uint32_t)kern::abi64::win(k.mem().r64(arg + 24)) : rd32(k, arg + 24);
+        if (list_ptr && cnt >= 1) {
+            uint32_t proto = 2 /* PF_INET */;
+            k.mem().w32(list_ptr, proto);
+        }
+        uint32_t out_cnt = 1;
+        k.mem().w32(arg + 16, out_cnt);
         r = kern::Ret::ok(0);
         break;
     }
@@ -706,6 +761,17 @@ bool ioctl_hook(kern::Kernel& k, kern::HostFile& f, uint32_t req, uint32_t arg, 
         r = kern::Ret::ok(0);
     }
     return true;
+}
+
+void post_link_event(bool up) {
+    // KEV_DL_LINK_ON (13) / KEV_DL_LINK_OFF (12): vendor=1 (APPLE), class=2 (NETWORK), subclass=2 (DL).
+    // struct net_event_data { uint32_t if_family; uint32_t if_unit; char if_name[4]; }
+    uint8_t d[12] = {};
+    uint32_t fam = 2 /* APPLE_IF_FAM_ETHERNET */, unit = 0;
+    memcpy(d + 0, &fam, 4);
+    memcpy(d + 4, &unit, 4);
+    d[8] = 'e'; d[9] = 'n';
+    post_kev(1, 2, 2, up ? 13 : 12, d, sizeof d);
 }
 
 void post_kev(uint32_t vendor, uint32_t cls, uint32_t subcls, uint32_t code, const void* data, size_t n) {

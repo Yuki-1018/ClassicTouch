@@ -48,7 +48,7 @@ const char* base(const std::string& exe) {
 }
 
 uint64_t gate_ns() {
-    static const uint64_t g = (uint64_t)env_int("PURPLISH_QOS_GATE_S", "IOSUSER_QOS_GATE_S", 3) * 1000000000ull;
+    static const uint64_t g = (uint64_t)env_int("PURPLISH_QOS_GATE_S", "IOSUSER_QOS_GATE_S", 1) * 1000000000ull;
     return g;
 }
 

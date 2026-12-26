@@ -144,7 +144,10 @@ BuildResult build_root(const BuildOptions& o) {
     std::string tmpdir = o.tmpdir.empty() ? o.outdir + "/.tmp" : o.tmpdir;
     ::mkdir(tmpdir.c_str(), 0755);
     std::string dmg = tmpdir + "/root.dmg";
-    if (!zip.extract(*de, dmg, [&](uint64_t d, uint64_t t) { return prog("unzip", d, t); }, &err)) return fail(err);
+    if (!zip.extract(*de, dmg, [&](uint64_t d, uint64_t t) { return prog("unzip", d, t); }, &err)) {
+        if (!o.keep_dmg) { ::unlink(dmg.c_str()); ::rmdir(tmpdir.c_str()); }
+        return fail(err);
+    }
 
     bool ok = extract_dmg(dmg, o.keys, o.outdir, &R.stats, o.progress, &err);
     if (!o.keep_dmg) { ::unlink(dmg.c_str()); ::rmdir(tmpdir.c_str()); }

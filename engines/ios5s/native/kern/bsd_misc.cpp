@@ -426,6 +426,15 @@ static Ret sysctl_mib(Kernel& k, const int* mib, uint32_t namelen, const uint32_
         auto v = net::route_sysctl(mib[3], mib[4], mib[5]);   // net/: lo0 (+ en0 unless --net off)
         return put_out(k, a[2], a[3], v.data(), (uint32_t)v.size());
     }
+    if (namelen == 6 && mib[0] == 4 && mib[1] == 18 && mib[2] == 0 && mib[3] == 2) {  // CTL_NET.PF_LINK.NETLINK_GENERIC.IFMIB_IFDATA
+        std::vector<uint8_t> v;
+        if (!net::ifmib_sysctl(mib[4], mib[5], v)) return Ret::fail(ENOENT);
+        return put_out(k, a[2], a[3], v.data(), (uint32_t)v.size());
+    }
+    if (namelen == 5 && mib[0] == 4 && mib[1] == 18 && mib[2] == 0 && mib[3] == 1 && mib[4] == 1) {  // IFMIB_SYSTEM.IFMIB_IFCOUNT
+        int32_t cnt = net::ifmib_count();
+        return put_out(k, a[2], a[3], &cnt, sizeof cnt);
+    }
     if (std::vector<uint8_t> kp; kern_proc_sysctl(k, mib, namelen, kp)) {   // kern.proc.pid / .all (kern/proc.cpp)
         return put_out(k, a[2], a[3], kp.data(), (uint32_t)kp.size());
     }

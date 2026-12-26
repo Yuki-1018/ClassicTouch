@@ -361,6 +361,8 @@ static UIViewController *TopPresentedViewController(UIViewController *root) {
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSString *> *cachedBootromPaths;
 @property (nonatomic, assign) BOOL hasLoadedBootromCache;
 @property (nonatomic, strong, nullable) UIView *emptyStateView;
+- (BOOL)isIOS5sStockBaseValidAtDir:(NSString *)stockDir;
+- (void)cleanupRedundantExtractedStorageInBackground;
 
 @end
 
@@ -1729,13 +1731,17 @@ static UIViewController *TopPresentedViewController(UIViewController *root) {
                                                                     preferredStyle:UIAlertControllerStyleActionSheet];
     for (CatalogEntry *ce in filtered) {
         NSString *existing = [self.mainVC findExistingIPSWForEntryId:ce.entryId];
+        BOOL isIOS5sPrepared = ([ce.platform isEqualToString:@"ios5s"] || [ce.entryId hasPrefix:@"ios5s-"]) &&
+                               [self.mainVC hasPreparedBaseForEntryId:ce.entryId];
         int64_t dlBytes = [self.mainVC remainingDownloadBytesForEntry:ce];
-        NSString *tag = existing
-            ? [NSString stringWithFormat:@" [%@]", L(@"downloaded_badge")]
-            : [NSString stringWithFormat:@" (%.0f MB)", (double)dlBytes / (1024.0 * 1024.0)];
+        NSString *tag = isIOS5sPrepared
+            ? L(@"tag_ready")
+            : (existing
+                ? [NSString stringWithFormat:@" [%@]", L(@"downloaded_badge")]
+                : [NSString stringWithFormat:@" (%.0f MB)", (double)dlBytes / (1024.0 * 1024.0)]);
         NSString *btnTitle = [NSString stringWithFormat:@"%@ (%@)%@", [self.mainVC formattedOSVersion:ce.version forPlatform:ce.platform], ce.build, tag];
         [versionSelect addAction:[UIAlertAction actionWithTitle:btnTitle style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            if (existing) {
+            if (existing || isIOS5sPrepared) {
                 UIAlertController *redl = [UIAlertController alertControllerWithTitle:L(@"redownload_ipsw_title")
                                                                               message:[NSString stringWithFormat:L(@"redownload_ipsw_msg"), [self.mainVC formattedOSVersion:ce.version forPlatform:ce.platform], ce.build]
                                                                        preferredStyle:UIAlertControllerStyleAlert];
@@ -2220,6 +2226,7 @@ static __weak MainViewController *sCurrentMainVC = nil;
             for (void (^waiter)(void) in waiters) {
                 waiter();
             }
+            [ms cleanupRedundantExtractedStorageInBackground];
         });
     });
 
@@ -2650,6 +2657,10 @@ static __weak MainViewController *sCurrentMainVC = nil;
 }
 
 - (int64_t)remainingDownloadBytesForEntry:(CatalogEntry *)ce {
+    if (([ce.platform isEqualToString:@"ios5s"] || [ce.entryId hasPrefix:@"ios5s-"]) &&
+        [self hasPreparedBaseForEntryId:ce.entryId]) {
+        return 0;
+    }
     if ([ce.platform isEqualToString:@"firefoxos"]) {
         int64_t total = 0;
         if (![self findExistingGonkBaseZip]) total += ce.gonkBytes;
@@ -2850,6 +2861,147 @@ static __weak MainViewController *sCurrentMainVC = nil;
     return [json[@"fxos_prep_version"] integerValue] >= minVersion;
 }
 
+- (BOOL)isIOS5sStockBaseValidAtDir:(NSString *)stockDir {
+    if (stockDir.length == 0) return NO;
+    NSFileManager *fm = [NSFileManager defaultManager];
+    BOOL (^nonEmptyFile)(NSString *, unsigned long long) = ^BOOL(NSString *relPath, unsigned long long minBytes) {
+        NSString *p = [stockDir stringByAppendingPathComponent:relPath];
+        NSString *resolved = [p stringByResolvingSymlinksInPath];
+        NSDictionary *attrs = [fm attributesOfItemAtPath:resolved error:nil];
+        if (!attrs || ![attrs[NSFileType] isEqualToString:NSFileTypeRegular]) return NO;
+        return [attrs fileSize] >= minBytes;
+    };
+    if (!nonEmptyFile(@"rootfs/sbin/launchd", 4096)) return NO;
+    if (!nonEmptyFile(@"rootfs/usr/lib/dyld", 4096)) return NO;
+    if (!nonEmptyFile(@"DeviceTree.bin", 4096)) return NO;
+    BOOL hasCache = nonEmptyFile(@"rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64", 64ULL * 1024ULL * 1024ULL) ||
+                    nonEmptyFile(@"rootfs/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e", 64ULL * 1024ULL * 1024ULL);
+    return hasCache;
+}
+
+- (BOOL)isPathInsideManagedFirmwareDirs:(NSString *)path {
+    if (path.length == 0) return NO;
+    NSString *stdPath = [path stringByStandardizingPath];
+    NSArray<NSString *> *managed = @[
+        [[self firmwaresDirectory] stringByStandardizingPath],
+        [[self legacyIPSWDirectory] stringByStandardizingPath]
+    ];
+    for (NSString *dir in managed) {
+        if (dir.length == 0) continue;
+        NSString *prefix = [dir hasSuffix:@"/"] ? dir : [dir stringByAppendingString:@"/"];
+        if ([stdPath hasPrefix:prefix]) return YES;
+    }
+    return NO;
+}
+
+- (void)cleanupRedundantIOS5sStorageForEntryId:(NSString *)entryId
+                                       urlName:(nullable NSString *)urlName
+                                         build:(nullable NSString *)build
+                                      ipswPath:(nullable NSString *)ipswPath {
+    if (entryId.length == 0 || ![entryId hasPrefix:@"ios5s-"]) return;
+    NSString *stockId = [entryId hasSuffix:@"-jb"] ? [entryId substringToIndex:entryId.length - 3] : entryId;
+    NSString *stockDir = [[self basesDirectory] stringByAppendingPathComponent:stockId];
+    if (![self isIOS5sStockBaseValidAtDir:stockDir]) return;
+
+    NSFileManager *fm = [NSFileManager defaultManager];
+    unsigned long long freedBytes = 0;
+
+    // 1. Remove any leftover extraction scratch (.tmp/root.dmg) inside the stock base.
+    NSString *tmpDir = [stockDir stringByAppendingPathComponent:@".tmp"];
+    if ([fm fileExistsAtPath:tmpDir]) {
+        NSDictionary *dmgAttrs = [fm attributesOfItemAtPath:[tmpDir stringByAppendingPathComponent:@"root.dmg"] error:nil];
+        freedBytes += [dmgAttrs fileSize];
+        [fm removeItemAtPath:tmpDir error:nil];
+    }
+
+    // 2. Remove redundant IPSW copies inside app-managed firmware directories only (never external user paths).
+    NSMutableSet<NSString *> *toRemove = [NSMutableSet set];
+    if (ipswPath.length > 0 && [self isPathInsideManagedFirmwareDirs:ipswPath]) {
+        [toRemove addObject:[ipswPath stringByStandardizingPath]];
+    }
+    NSArray<NSString *> *managedDirs = @[[self firmwaresDirectory], [self legacyIPSWDirectory]];
+    NSString *exactName = [NSString stringWithFormat:@"%@.ipsw", stockId];
+    NSString *buildToken = (build.length > 0) ? [NSString stringWithFormat:@"_%@_", build.lowercaseString] : nil;
+    for (NSString *dir in managedDirs) {
+        if (![fm fileExistsAtPath:dir]) continue;
+        NSArray<NSString *> *files = [fm contentsOfDirectoryAtPath:dir error:nil];
+        for (NSString *f in files) {
+            if (![f.pathExtension.lowercaseString isEqualToString:@"ipsw"]) continue;
+            NSString *lower = f.lowercaseString;
+            BOOL match = [lower isEqualToString:exactName.lowercaseString] ||
+                         (urlName.length > 0 && [lower isEqualToString:urlName.lowercaseString]) ||
+                         (buildToken.length > 0 && [lower containsString:@"_restore.ipsw"] && [lower containsString:buildToken]);
+            if (match) {
+                [toRemove addObject:[[dir stringByAppendingPathComponent:f] stringByStandardizingPath]];
+            }
+        }
+    }
+    for (NSString *p in toRemove) {
+        NSDictionary *attrs = [fm attributesOfItemAtPath:p error:nil];
+        if (!attrs || ![attrs[NSFileType] isEqualToString:NSFileTypeRegular]) continue;
+        unsigned long long sz = [attrs fileSize];
+        if ([fm removeItemAtPath:p error:nil]) {
+            freedBytes += sz;
+            NSLog(@"[StorageCleanup] Removed redundant extracted IPSW: %@ (%.1f MB)", p.lastPathComponent, (double)sz / (1024.0 * 1024.0));
+        }
+    }
+    if (freedBytes > 0) {
+        NSLog(@"[StorageCleanup] Freed %.1f MB for verified base %@", (double)freedBytes / (1024.0 * 1024.0), stockId);
+    }
+}
+
+- (void)cleanupRedundantExtractedStorageInBackground {
+    if (self.isPreparingBase || [IPSWDownloader sharedDownloader].isDownloading) return;
+    NSArray<CatalogEntry *> *entriesSnapshot = [self.catalogEntries copy];
+    NSString *basesRoot = [self basesDirectory];
+    NSArray<NSString *> *managedDirs = @[[self firmwaresDirectory], [self legacyIPSWDirectory]];
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_BACKGROUND, 0), ^{
+        __strong typeof(weakSelf) s = weakSelf;
+        if (!s || s.isPreparingBase || [IPSWDownloader sharedDownloader].isDownloading) return;
+        NSFileManager *fm = [NSFileManager defaultManager];
+        NSMutableDictionary<NSString *, CatalogEntry *> *byId = [NSMutableDictionary dictionary];
+        for (CatalogEntry *ce in entriesSnapshot) {
+            if (ce.entryId.length > 0) byId[ce.entryId] = ce;
+        }
+        NSArray<NSString *> *baseSubs = [fm contentsOfDirectoryAtPath:basesRoot error:nil];
+        for (NSString *sub in baseSubs) {
+            if (![sub hasPrefix:@"ios5s-"] || [sub hasSuffix:@"-jb"]) continue;
+            NSString *stockDir = [basesRoot stringByAppendingPathComponent:sub];
+            if ([s isIOS5sStockBaseValidAtDir:stockDir]) {
+                CatalogEntry *ce = byId[sub];
+                [s cleanupRedundantIOS5sStorageForEntryId:sub
+                                                  urlName:ce.url.lastPathComponent
+                                                    build:ce.build
+                                                 ipswPath:nil];
+            } else {
+                // Incomplete/interrupted extraction: reclaim abandoned .tmp/root.dmg without touching the IPSW.
+                NSString *tmpDir = [stockDir stringByAppendingPathComponent:@".tmp"];
+                if ([fm fileExistsAtPath:tmpDir]) {
+                    [fm removeItemAtPath:tmpDir error:nil];
+                    NSLog(@"[StorageCleanup] Removed abandoned extraction scratch: %@/.tmp", sub);
+                }
+            }
+        }
+        // Reclaim any orphaned temporary download/image files in managed firmware dirs when idle.
+        if (s.isPreparingBase || [IPSWDownloader sharedDownloader].isDownloading) return;
+        for (NSString *dir in managedDirs) {
+            if (![fm fileExistsAtPath:dir]) continue;
+            NSArray<NSString *> *files = [fm contentsOfDirectoryAtPath:dir error:nil];
+            for (NSString *f in files) {
+                NSString *ext = f.pathExtension.lowercaseString;
+                if ([ext isEqualToString:@"part"] || [ext isEqualToString:@"tmp"] || [ext isEqualToString:@"dmg"]) {
+                    NSString *p = [dir stringByAppendingPathComponent:f];
+                    NSDictionary *attrs = [fm attributesOfItemAtPath:p error:nil];
+                    if ([fm removeItemAtPath:p error:nil]) {
+                        NSLog(@"[StorageCleanup] Removed stale temp image: %@ (%.1f MB)", f, (double)[attrs fileSize] / (1024.0 * 1024.0));
+                    }
+                }
+            }
+        }
+    });
+}
+
 - (BOOL)hasPreparedBaseForEntryId:(NSString *)entryId {
     if ([entryId hasPrefix:@"winrt-"] || [entryId hasPrefix:@"chromeos-"]) {
         return YES;
@@ -2857,13 +3009,15 @@ static __weak MainViewController *sCurrentMainVC = nil;
     NSString *base = [[self basesDirectory] stringByAppendingPathComponent:entryId];
     NSFileManager *fm = [NSFileManager defaultManager];
     if ([entryId hasPrefix:@"ios5s-"]) {
-        BOOL baseOk = [fm fileExistsAtPath:[base stringByAppendingPathComponent:@"rootfs/sbin/launchd"]] &&
-                      [fm fileExistsAtPath:[base stringByAppendingPathComponent:@"DeviceTree.bin"]];
-        if (!baseOk) return NO;
         if ([entryId hasSuffix:@"-jb"]) {
-            return [fm fileExistsAtPath:[base stringByAppendingPathComponent:@"jb-overlay/Applications/Cydia.app/Info.plist"]];
+            NSString *stockId = [entryId substringToIndex:entryId.length - 3];
+            NSString *stockDir = [[self basesDirectory] stringByAppendingPathComponent:stockId];
+            if (![self isIOS5sStockBaseValidAtDir:stockDir]) return NO;
+            return [fm fileExistsAtPath:[base stringByAppendingPathComponent:@"rootfs/sbin/launchd"]] &&
+                   [fm fileExistsAtPath:[base stringByAppendingPathComponent:@"DeviceTree.bin"]] &&
+                   [fm fileExistsAtPath:[base stringByAppendingPathComponent:@"jb-overlay/Applications/Cydia.app/Info.plist"]];
         }
-        return YES;
+        return [self isIOS5sStockBaseValidAtDir:base];
     }
     if ([entryId hasPrefix:@"ut-virt-"]) {
         return [fm fileExistsAtPath:[base stringByAppendingPathComponent:@"rootfs.ext4"]] &&
@@ -3899,6 +4053,15 @@ static __weak MainViewController *sCurrentMainVC = nil;
         return;
     }
 
+    // For iPhone 5s Cydia/JB bases: reuse an already-extracted stock base with zero IPSW re-download.
+    BOOL isIOS5sEntry = ([entry.platform isEqualToString:@"ios5s"] || [entry.entryId hasPrefix:@"ios5s-"]);
+    if (isIOS5sEntry && installCydia && [self hasPreparedBaseForEntryId:entry.entryId]) {
+        [self prepareBaseWithIPSW:nil entry:entry installCydia:YES completion:^{
+            [self instantiateContainerWithId:cid name:containerName baseId:baseId entry:entry];
+        }];
+        return;
+    }
+
     // Check if IPSW already exists locally
     NSString *localIPSW = [self findExistingIPSWForEntryId:entry.entryId];
     if (localIPSW) {
@@ -4275,12 +4438,16 @@ static void firmware_progress_callback(int pct, const char *step_name) {
     self.progressDetailLabel.text = [NSString stringWithFormat:@"%@ (%d%%)", localized, pct];
 }
 
-- (void)prepareBaseWithIPSW:(NSURL *)ipswURL entry:(CatalogEntry *)entry installCydia:(BOOL)installCydia completion:(void(^)(void))completion {
+- (void)prepareBaseWithIPSW:(nullable NSURL *)ipswURL entry:(CatalogEntry *)entry installCydia:(BOOL)installCydia completion:(void(^)(void))completion {
     if (self.isPreparingBase) {
         NSLog(@"[MainViewController] Ignoring overlapping prepareBaseWithIPSW for %@", entry.entryId);
         return;
     }
-    if (ipswURL.path.length == 0 || ![[NSFileManager defaultManager] fileExistsAtPath:ipswURL.path]) {
+    BOOL isIOS5s = ([entry.platform isEqualToString:@"ios5s"] || [entry.entryId hasPrefix:@"ios5s-"]);
+    NSString *basesRootPre = [self basesDirectory];
+    NSString *stockDirPre = [basesRootPre stringByAppendingPathComponent:entry.entryId];
+    BOOL ios5sStockAlreadyReady = isIOS5s && installCydia && [self isIOS5sStockBaseValidAtDir:stockDirPre];
+    if (!ios5sStockAlreadyReady && (ipswURL.path.length == 0 || ![[NSFileManager defaultManager] fileExistsAtPath:ipswURL.path])) {
         [_notifyHaptic notificationOccurred:UINotificationFeedbackTypeError];
         NSString *msg = [NSString stringWithFormat:L(@"firmware_err_ipsw_not_found_fmt"), ipswURL.path ?: @"(null)"];
         UIAlertController *fail = [UIAlertController alertControllerWithTitle:L(@"storage_build_failed")
@@ -4292,7 +4459,6 @@ static void firmware_progress_callback(int pct, const char *step_name) {
     }
 
     self.isPreparingBase = YES;
-    BOOL isIOS5s = ([entry.platform isEqualToString:@"ios5s"] || [entry.entryId hasPrefix:@"ios5s-"]);
     BOOL isFirefoxOS = !isIOS5s && ([entry.platform isEqualToString:@"firefoxos"] || [entry.entryId hasPrefix:@"fxos-"]);
     BOOL isAndroid = !isIOS5s && (isFirefoxOS || ([entry.platform isEqualToString:@"android"] || [entry.entryId hasPrefix:@"android-"]));
     NSString *baseId = (!isAndroid && installCydia) ? [NSString stringWithFormat:@"%@-jb", entry.entryId] : entry.entryId;
@@ -4343,9 +4509,7 @@ static void firmware_progress_callback(int pct, const char *step_name) {
                 : @"Extracting APFS...";
             NSFileManager *bgFm = [NSFileManager defaultManager];
             NSString *extractTarget = installCydia ? stockDir : outDir;
-            BOOL stockAlreadyReady = installCydia &&
-                [bgFm fileExistsAtPath:[stockDir stringByAppendingPathComponent:@"rootfs/sbin/launchd"]] &&
-                [bgFm fileExistsAtPath:[stockDir stringByAppendingPathComponent:@"DeviceTree.bin"]];
+            BOOL stockAlreadyReady = installCydia && [self isIOS5sStockBaseValidAtDir:stockDir];
             BOOL ok = YES;
             if (!stockAlreadyReady) {
                 [bgFm removeItemAtPath:extractTarget error:nil];
@@ -4366,6 +4530,13 @@ static void firmware_progress_callback(int pct, const char *step_name) {
                     });
                     return YES;
                 } error:&ios5sErr];
+            }
+            if (ok && [self isIOS5sStockBaseValidAtDir:stockDir]) {
+                // Extraction verified intact: immediately free the redundant 2.5-3.5 GB IPSW copy in Firmwares/.
+                [self cleanupRedundantIOS5sStorageForEntryId:entry.entryId
+                                                     urlName:entry.url.lastPathComponent
+                                                       build:entry.build
+                                                    ipswPath:ipswURL.path];
             }
             if (ok && installCydia) {
                 // Share read-only rootfs & DeviceTree.bin via symlinks (0 extra GB) and build arm64 Bootstrap + Cydia in jb-overlay/.

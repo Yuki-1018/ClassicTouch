@@ -64,7 +64,7 @@ static void seed_ios12_lightweight(const std::string& overlay) {
             char buf[512] = {};
             size_t n = fread(buf, 1, sizeof(buf) - 1, rf);
             fclose(rf);
-            if (n > 0 && strstr(buf, "ct-prune-v8") != nullptr) need_write = false;
+            if (n > 0 && strstr(buf, "ct-prune-v9") != nullptr) need_write = false;
         }
         if (need_write) {
             static const char* kPruned[] = {
@@ -78,6 +78,7 @@ static void seed_ios12_lightweight(const std::string& overlay) {
                 // CTServerConnection lookup error-spins when disabled (run #283/#286).
                 "com.apple.CoreAuthentication.daemon",
                 "com.apple.CrashHousekeeping",
+                "com.apple.DumpBasebandCrash",
                 "com.apple.DumpPanic",
                 "com.apple.Maps.mapspushd",
                 "com.apple.MobileAccessoryUpdater",
@@ -120,7 +121,8 @@ static void seed_ios12_lightweight(const std::string& overlay) {
                 // 1.3M launchd lookups when the daemon is disabled (run #284 xpc-spin).
                 "com.apple.cache_delete",
                 "com.apple.calaccessd",
-                "com.apple.captiveagent",
+                // com.apple.captiveagent NOT pruned: configd CaptiveNetworkSupport probes
+                // captive.apple.com via captiveagent before marking en0 Online / Not Captive.
                 "com.apple.carkitd",
                 "com.apple.ckkeyrolld",
                 "com.apple.cloudd",
@@ -163,6 +165,7 @@ static void seed_ios12_lightweight(const std::string& overlay) {
                 "com.apple.medialibraryd",
                 "com.apple.mediaremoted",
                 "com.apple.mediastream.mstreamd",
+                "com.apple.backupd",
                 "com.apple.mobile.backupd",
                 "com.apple.mobile.cache_delete_app_container_caches",
                 "com.apple.mobile.cache_delete_mobile_backup",
@@ -219,6 +222,7 @@ static void seed_ios12_lightweight(const std::string& overlay) {
                 "com.apple.tipsd",
                 "com.apple.touchsetupd",
                 "com.apple.voiced",
+                "com.apple.voicemail.vmd",
                 "com.apple.wcd",
                 "com.apple.wifiFirmwareLoaderLegacy",
                 "com.apple.wifivelocityd",
@@ -226,7 +230,7 @@ static void seed_ios12_lightweight(const std::string& overlay) {
             };
             std::string xml =
                 "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-                "<!-- ct-prune-v8 -->\n"
+                "<!-- ct-prune-v9 -->\n"
                 "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
                 "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
                 "<plist version=\"1.0\">\n<dict>\n";

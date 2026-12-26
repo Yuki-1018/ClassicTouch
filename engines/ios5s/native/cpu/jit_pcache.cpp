@@ -274,7 +274,7 @@ void writer_main() {
         fwrite(it.body.data(), 1, it.body.size(), r_f);
         r_idx.push_back({it.r.desc, r_off});
         r_off += it.r.total;
-        static const uint64_t cap = [] { const char* e = getenv("IOSUSER_JIT_PCACHE_MAX_MB"); return (uint64_t)(e ? atol(e) : 384) << 20; }();
+        static const uint64_t cap = [] { const char* e = getenv("IOSUSER_JIT_PCACHE_MAX_MB"); return (uint64_t)(e ? atol(e) : 256) << 20; }();
         if (r_off > cap) r_on = false;
     }
 }
@@ -417,7 +417,7 @@ void jit_pcache_init(const std::string& path) {
     r_writer = std::thread(writer_main);
     dynarmic_pcache_record = record_hook;
     const char* e = getenv("IOSUSER_JIT_PCACHE_RECORD_S");
-    const double secs = e ? atof(e) : 180;   // capture boot + SpringBoard + UIKit + Setup; writer runs at BACKGROUND QoS
+    const double secs = e ? atof(e) : 95;   // capture boot + SpringBoard + UIKit + Setup before Memory Warning; writer runs at BACKGROUND QoS
     fprintf(stderr, "[pcache] recording system code to %s for %.0f s\n", tmp.c_str(), secs);
     static std::atomic<unsigned> gen{0};
     const unsigned my = ++gen;

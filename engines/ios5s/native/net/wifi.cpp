@@ -126,10 +126,13 @@ std::vector<uint8_t> entitlements_of(const std::string& host_path) {
 
 kern::Kernel* g_k = nullptr;
 std::atomic<int> g_scan_next{0};
-// iOS 3 (config().known_network): the card starts unassociated; WiFiManager's autojoin scans,
-// finds the known network and associates (SET ASSOCIATE), which links at once.
-std::atomic<bool> g_assoc{false};
-bool associated() { return !config().known_network || g_assoc.load(); }
+// Association state: -1 = initial (!config().known_network), 0 = disassociated, 1 = associated.
+std::atomic<int> g_assoc{-1};
+std::atomic<bool> g_link_posted{false};
+bool associated() {
+    int st = g_assoc.load(std::memory_order_relaxed);
+    return st < 0 ? !config().known_network : (st != 0);
+}
 
 // The entitlements dictionary as IOKit XML (<dict>...</dict>, what IOCFUnserialize reads), or "".
 std::string entitlements_xml(const std::string& exe) {
@@ -169,7 +172,13 @@ struct AmfiClient : kern::iokit::UserClient {
 
 }  // namespace
 
-void attach(kern::Kernel& k) { g_k = &k; }
+void attach(kern::Kernel& k) {
+    g_k = &k;
+    g_assoc.store(-1, std::memory_order_relaxed);
+    g_link_posted.store(false, std::memory_order_relaxed);
+}
+
+bool is_associated() { return associated(); }
 
 kern::Ret csops_entitlements(kern::Kernel& k, const uint32_t* a) {
     int pid = (int)a[0];
@@ -221,33 +230,41 @@ kern::Ret ioctl80211(kern::Kernel& k, const char* ifname, bool get, uint32_t a) 
             if (config().known_network) post_wifi_status(10, nullptr, 0);
         }
         if (type == 20 && config().known_network) {   // ASSOCIATE: done at once (ASSOCIATE_RESULT reads success)
-            g_assoc = true;
+            g_assoc = 1;
             post_wifi_status(9, nullptr, 0);    // ASSOC_DONE
             post_wifi_status(2, nullptr, 0);    // SSID_CHANGED
             post_wifi_status(3, nullptr, 0);    // BSSID_CHANGED
             post_wifi_status(4, nullptr, 0);    // LINK_CHANGED
+            post_link_event(true);
         }
-        if (type == 22 && config().known_network && g_assoc.exchange(false)) {   // DISASSOCIATE
+        if (type == 22 && config().known_network && g_assoc.exchange(0) == 1) {   // DISASSOCIATE
             post_wifi_status(4, nullptr, 0);
+            post_link_event(false);
         }
-        // iOS 4/6 (wifid adopts the boot association): a user join ("Other...", Setup, a rejoin after a
-        // drop) is DISASSOCIATE then ASSOCIATE, and wifid waits for the driver's kernel events. Without
-        // them the join sat at "Joining..." forever. The card never really leaves the network, so post
-        // what a real driver posts: link down on DISASSOCIATE; on ASSOCIATE, SSID/BSSID changed,
-        // ASSOC_DONE (status 0) and link up at -45 dBm.
+        // iOS 4+/10-12: keep g_assoc in sync with DISASSOCIATE/ASSOCIATE and notify both the
+        // 802.11 event stream (wifid) and KEV_DL_LINK_ON/OFF (configd KernelEventMonitor) so
+        // configd, IPConfiguration, and wifid never desynchronize on link state.
         if (!config().known_network && (type == 22 || type == 20)) {
             uint8_t ev[48] = {'e', 'n', '0'};
             int32_t rssi = -45;
             if (type == 22) {
-                uint32_t down = 1;
-                memcpy(ev + 16, &down, 4);
-                post_kev(1, 6, 1, 4, ev, sizeof ev);    // LINK_CHANGED: down
+                bool was = associated();
+                g_assoc = 0;
+                if (was) {
+                    uint32_t down = 1;
+                    memcpy(ev + 16, &down, 4);
+                    post_kev(1, 6, 1, 4, ev, sizeof ev);    // LINK_CHANGED: down
+                    post_link_event(false);                 // KEV_DL_LINK_OFF (en0)
+                }
             } else {
-                post_kev(1, 6, 1, 2, ev, 16);           // SSID_CHANGED
-                post_kev(1, 6, 1, 3, ev, 16);           // BSSID_CHANGED
-                post_kev(1, 6, 1, 9, ev, sizeof ev);    // ASSOC_DONE: status 0 (success) at 16
+                g_assoc = 1;
+                g_link_posted = true;
+                post_kev(1, 6, 1, 2, ev, 16);               // SSID_CHANGED
+                post_kev(1, 6, 1, 3, ev, 16);               // BSSID_CHANGED
+                post_kev(1, 6, 1, 9, ev, sizeof ev);        // ASSOC_DONE: status 0 (success) at 16
                 memcpy(ev + 20, &rssi, 4);
-                post_kev(1, 6, 1, 4, ev, sizeof ev);    // LINK_CHANGED: up, rssi at 20
+                post_kev(1, 6, 1, 4, ev, sizeof ev);        // LINK_CHANGED: up, rssi at 20
+                post_link_event(true);                      // KEV_DL_LINK_ON (en0)
             }
         }
         return kern::Ret::ok(0);
@@ -259,18 +276,18 @@ kern::Ret ioctl80211(kern::Kernel& k, const char* ifname, bool get, uint32_t a) 
     // 201 (iOS 4) / 103 (iOS 6 wifid, polled with a 140-byte buffer): the associated network as one
     // apple80211_scan_result (Apple80211CopyCurrentNetwork).
     if (type == 201 || type == 103) g_scan_next = 0;
-    // iOS 6 wifid takes the link's RSSI only from APPLE80211_M_LINK_CHANGED (4): payload ifname[16],
+    // iOS 6+ wifid takes the link's RSSI only from APPLE80211_M_LINK_CHANGED (4): payload ifname[16],
     // is_linkdown (u32) at 16, rssi (i32) at 20 (__WiFiDeviceProcessLinkEvent: "Initializing lqm rssi
     // value"); it computes SCALED_RSSI from it and SpringBoard draws ceil(3 * scaled) Wi-Fi bars.
-    // en0 is associated from boot here, so no link event ever came and the bars sat at the 1-bar
-    // floor. Post one link-up at the first current-network poll, as the driver does on association.
-    static std::atomic<bool> link_posted{false};
-    if (type == 103 && !link_posted.exchange(true)) {
+    // en0 is associated from boot here, so post both LINK_CHANGED(up) and KEV_DL_LINK_ON on the first
+    // current-network poll so wifid and configd both see en0 active immediately.
+    if (type == 103 && !g_link_posted.exchange(true)) {
         uint8_t ev[48] = {'e', 'n', '0'};
         int32_t down = 0, rssi = -45;
         memcpy(ev + 16, &down, 4);
         memcpy(ev + 20, &rssi, 4);
         post_kev(1, 6, 1, 4, ev, sizeof ev);
+        post_link_event(true);
     }
     if (type == 11 || type == 201 || type == 103) {   // SCAN_RESULT / CURRENT_NETWORK: one apple80211_scan_result per call,
                         // then EIO ends the list (Apple80211 treats any other errno as a failed scan)
