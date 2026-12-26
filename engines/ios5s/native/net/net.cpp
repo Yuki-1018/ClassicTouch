@@ -193,6 +193,11 @@ void bpf_write(Emu* e, const uint8_t* p, size_t n) {
     const Config& c = config();
     bool answer = (t & c.mask) == (c.addr & c.mask) && t != c.addr;
     if (c.trace) fprintf(stderr, "[net] bpf ARP who-has %u.%u.%u.%u -> %s\n", t >> 24, (t >> 16) & 255, (t >> 8) & 255, t & 255, answer ? "reply" : "no reply");
+    else {
+        static std::atomic<int> arp_log{0};
+        if (arp_log.fetch_add(1) < 16)
+            fprintf(stderr, "[net] bpf ARP who-has %u.%u.%u.%u -> %s\n", t >> 24, (t >> 16) & 255, (t >> 8) & 255, t & 255, answer ? "reply" : "no reply");
+    }
     if (!answer) return;
     uint8_t f[42];
     memcpy(f, p + 6, 6); memcpy(f + 6, kRouterMac, 6); f[12] = 0x08; f[13] = 0x06;
@@ -732,9 +737,11 @@ bool ioctl_hook(kern::Kernel& k, kern::HostFile& f, uint32_t req, uint32_t arg, 
     case 0xc020698a: { int32_t lqm = 100 /* IFNET_LQM_THRESH_GOOD */; reply(&lqm, 4); break; } // SIOCGIFLINKQUALITYMETRIC
     case 0xc020698e: { uint32_t ef = 0; reply(&ef, 4); break; }                                 // SIOCGIFEFLAGS
     case 0xc020699f: {                                                                          // SIOCGIFTYPE
-        uint8_t t[4] = {i->type, (uint8_t)(i->has_mac ? 2 /* ETHERNET */ : 1 /* LOOPBACK */),
-                        (uint8_t)(i->has_mac ? 3 /* IFNET_SUBFAMILY_WIFI */ : 0), 0};
-        reply(t, 4);
+        // XNU struct ifreq_type (verified from iOS 11 configd @ 0x4b8cc & iOS 12 configd @ 0x4aac4):
+        // three uint32_t fields at ifr+16 (+0x10), ifr+20 (+0x14), ifr+24 (+0x18).
+        uint32_t t[3] = {i->type, i->has_mac ? 2u /* IFRTYPE_FAMILY_ETHERNET */ : 1u /* IFRTYPE_FAMILY_LOOPBACK */,
+                         i->has_mac ? 3u /* IFRTYPE_SUBFAMILY_WIFI */ : 0u /* IFRTYPE_SUBFAMILY_ANY */};
+        reply(t, sizeof t);
         break;
     }
     case 0xc02069a0: { uint32_t exp = 0; reply(&exp, 4); break; }                               // SIOCGIFEXPENSIVE: false
@@ -760,6 +767,16 @@ bool ioctl_hook(kern::Kernel& k, kern::HostFile& f, uint32_t req, uint32_t arg, 
         if (req == 0xc0206988) { int32_t z = 0; k.mem().write(arg + 16, &z, 4); }   // SIOCGIFWAKEFLAGS: none
         r = kern::Ret::ok(0);
     }
+    {
+        static std::atomic<int> io_log{0};
+        if (!config().trace && io_log.fetch_add(1) < 60 &&
+            (req == 0xc0286938 || req == 0xc02c6938 || req == 0xc0286948 || req == 0xc02c6948 ||
+             req == 0xc020699f || req == 0xc020698a || req == 0xc020698e || req == 0xc02069ad ||
+             req == 0xc02069c4 || req == 0xc01c69c4 || req == 0xc0206921 || req == 0xc0206911 ||
+             req == 0xc0206937 || (req & 0xff) == 26 /* SIOCAIFADDR */ || (req & 0xff) == 16 /* SIOCSIFFLAGS */)) {
+            fprintf(stderr, "[net] ioctl pid=%d if=%s req=0x%08x -> %d\n", k.task().pid, name, req, r.err);
+        }
+    }
     return true;
 }
 
@@ -771,6 +788,9 @@ void post_link_event(bool up) {
     memcpy(d + 0, &fam, 4);
     memcpy(d + 4, &unit, 4);
     d[8] = 'e'; d[9] = 'n';
+    static std::atomic<int> lnk_log{0};
+    if (lnk_log.fetch_add(1) < 16)
+        fprintf(stderr, "[net] post_link_event(%s)\n", up ? "ON" : "OFF");
     post_kev(1, 2, 2, up ? 13 : 12, d, sizeof d);
 }
 
@@ -791,6 +811,11 @@ void post_kev(uint32_t vendor, uint32_t cls, uint32_t subcls, uint32_t code, con
         if (send(e->peer, m.data(), m.size(), MSG_DONTWAIT) > 0) sent++;
     }
     if (config().trace) fprintf(stderr, "[net] kernel event vendor %u class %u subclass %u code %u -> %d sockets\n", vendor, cls, subcls, code, sent);
+    else if (vendor == 1 && cls == 2 && subcls == 2) {
+        static std::atomic<int> kev_log{0};
+        if (kev_log.fetch_add(1) < 16)
+            fprintf(stderr, "[net] kev dl code=%u -> %d sockets\n", code, sent);
+    }
 }
 
 void post_wifi_status(uint32_t type, const void* data, size_t n) {

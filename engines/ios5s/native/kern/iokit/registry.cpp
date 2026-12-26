@@ -808,14 +808,15 @@ struct KeyStoreClient : UserClient {
         // iOS 7-9 pass *nout >= 1 (1 scalar out: 3 = kMobileKeyBagDisabled, 1 = locked, 0 = unlocked, 7 = bio).
         // iOS 10-12 pass *nout == 0 and a 4096-byte output struct expecting a DER CONSTRUCTED SET (0x31) of
         // CONSTRUCTED SEQUENCE (0x30) { UTF8String(0x0c) key, INTEGER(0x02) value } pairs parsed by MobileKeyBag
-        // (ss=lockState, sls=bagState, sb=backoff, sfa=failedAttempts, sgs=gracePeriod, sas=assertionState,
-        // sgpe=gracePeriodEnabled, srcd=recoveryDelay, sr=recovery). Returning an empty struct caused iOS 10
-        // SpringBoard (SBFMobileKeyBag) to treat lockState as 0 (passcode enabled) and show a passcode screen on Setup.
+        // (sub_1837f2694): out[0x0]=ss (lock state bitmask: 4=unlocked since boot), out[0x4]=sls
+        // (MKBGetDeviceLockState return value: 3=kMobileKeyBagDisabled, 1=locked, 0=unlocked, 7=bio),
+        // sb=backoff, sfa=failedAttempts, sgs=gracePeriod, sas=assertionState, sgpe=gracePeriodEnabled,
+        // srcd=recoveryDelay, sr=recovery.
         if (sel == 17 || sel == 35) {
-            const uint32_t ss = !passcode ? 3u : locked ? 1u : (sel == 35 && bio) ? 7u : 0u;
-            const uint32_t sls = !passcode ? 4u : ((locked ? 1u : 0u) | (once ? 4u : 0u));
+            const uint32_t ss = !passcode ? 4u : ((locked ? 1u : 0u) | (once ? 4u : 0u));
+            const uint32_t sls = !passcode ? 3u : locked ? 1u : (sel == 35 && bio) ? 7u : 0u;
             if (*nout >= 1) {
-                out[0] = ss;
+                out[0] = sls;
                 if (sout) *sout = 0;
                 return kIOReturnSuccess;
             }
