@@ -248,6 +248,7 @@ do_diagnose() {
     case "$(git log -1 --format=%B 2>/dev/null || true)" in
         *"[diag30]"*) DIAG_SECS=30; export IOSUSER_WAITDUMP=15 IOSUSER_DUMP_THREADS=1 ;;
         *"[diag90]"*) DIAG_SECS=90; export IOSUSER_WAITDUMP=45 IOSUSER_DUMP_THREADS=1 ;;
+        *"[diag180]"*) DIAG_SECS=180 ;;
     esac
     export DIAG_IOS
     echo "diagnose iOS $DIAG_IOS"
@@ -352,7 +353,63 @@ for idx, l in enumerate(lines):
 crashes = crashes[-20:]
 dyld_gl = cnt(r'\[dyld\] open .*OpenGLES\.framework/OpenGLES')
 pngs = sorted(os.listdir('build/diagnose/png')) if os.path.isdir('build/diagnose/png') else []
-png_best = max((os.path.getsize(os.path.join('build/diagnose/png', f)) for f in pngs if f.endswith('.png')), default=0)
+png_best_path = max((os.path.join('build/diagnose/png', f) for f in pngs if f.endswith('.png')), key=os.path.getsize, default='')
+png_best = os.path.getsize(png_best_path) if png_best_path else 0
+wifi_cur = cnt(r'\[wifi\].*CURRENT_NETWORK')
+wifi_disassoc = cnt(r'\[wifi\].*DISASSOCIATE')
+wifi_scan = cnt(r'\[wifi\].*SCAN_RESULT')
+png_hlines = ""
+if png_best_path and png_best > 10000:
+    try:
+        import struct, zlib
+        raw = open(png_best_path, 'rb').read()
+        pos, w, h, idat = 8, 0, 0, bytearray()
+        while pos < len(raw):
+            ln, ty = struct.unpack('>I4s', raw[pos:pos+8])
+            if ty == b'IHDR': w, h = struct.unpack('>II', raw[pos+8:pos+16])
+            elif ty == b'IDAT': idat.extend(raw[pos+8:pos+8+ln])
+            pos += 12 + ln
+        dec = zlib.decompress(bytes(idat))
+        bpp = (len(dec) // h - 1) // w
+        stride = w * bpp
+        prev = bytearray(stride)
+        rows = []
+        for y in range(h):
+            ft = dec[y * (stride + 1)]
+            cur = bytearray(dec[y * (stride + 1) + 1 : (y + 1) * (stride + 1)])
+            if ft == 1:
+                for i in range(bpp, stride): cur[i] = (cur[i] + cur[i - bpp]) & 0xff
+            elif ft == 2:
+                for i in range(stride): cur[i] = (cur[i] + prev[i]) & 0xff
+            elif ft == 3:
+                for i in range(stride): cur[i] = (cur[i] + ((cur[i - bpp] if i >= bpp else 0) + prev[i]) // 2) & 0xff
+            elif ft == 4:
+                for i in range(stride):
+                    a = cur[i - bpp] if i >= bpp else 0
+                    b = prev[i]
+                    c = prev[i - bpp] if i >= bpp else 0
+                    p = a + b - c
+                    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                    pr = a if pa <= pb and pa <= pc else (b if pb <= pc else c)
+                    cur[i] = (cur[i] + pr) & 0xff
+            rows.append(bytes(cur))
+            prev = cur
+        # Report non-white horizontal bands/lines across the screen (y=0..h)
+        bands = []
+        for y in range(h):
+            r = rows[y]
+            nonwhite = [x for x in range(w) if r[x*bpp] < 245 or r[x*bpp+1] < 245 or r[x*bpp+2] < 245]
+            if len(nonwhite) >= 20:
+                if bands and y == bands[-1][1] + 1:
+                    bands[-1][1] = y
+                    bands[-1][2] = min(bands[-1][2], nonwhite[0])
+                    bands[-1][3] = max(bands[-1][3], nonwhite[-1])
+                    bands[-1][4] = max(bands[-1][4], len(nonwhite))
+                else:
+                    bands.append([y, y, nonwhite[0], nonwhite[-1], len(nonwhite), (r[nonwhite[len(nonwhite)//2]*bpp], r[nonwhite[len(nonwhite)//2]*bpp+1], r[nonwhite[len(nonwhite)//2]*bpp+2])])
+        png_hlines = ";".join(f"y{b[0]}-{b[1]}:x{b[2]}-{b[3]}(n{b[4]},rgb{b[5][0]}/{b[5][1]}/{b[5][2]})" for b in bands[:12])
+    except Exception as ex:
+        png_hlines = f"err:{ex}"
 
 summary = [
     f"first_frame={ff_m.group(1) if ff_m else 'none'}",
@@ -364,8 +421,11 @@ summary = [
     f"sb_term={sb_term}",
     f"setup_term={setup_term}",
     f"png_best={png_best}",
+    f"wifi={wifi_cur}/{wifi_scan}/dis{wifi_disassoc}",
     f"bootlog_lines={len(lines)}",
 ]
+if png_hlines:
+    summary.append(f"png_bands={png_hlines}")
 if dt_m:
     summary.append(f"dt={dt_m.group(0)[:120]}")
 print("::notice::DIAG " + " ".join(summary))

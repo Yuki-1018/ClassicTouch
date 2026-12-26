@@ -247,7 +247,8 @@ bool enter_kevents(Kernel& k, Task& t, cpu::Cpu& c, const Thread& th, uint32_t e
             // 0x1807f3e30, iOS12 notifyd death). ext_ok stays false; the
             // fudwl log below records would-be ext passes for evidence.
             (void)dq_busy;
-            if (t.exe.find("/fud") != std::string::npos) {
+            static const bool fud_vlog = getenv("IOSUSER_VERBOSE_LOG") != nullptr;
+            if (fud_vlog && t.exe.find("/fud") != std::string::npos) {
                 static std::atomic<int> fudgate_log{0};
                 if (fudgate_log.fetch_add(1) < 80) {
                     uint64_t cur = 0;
