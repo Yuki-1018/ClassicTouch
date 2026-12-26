@@ -333,6 +333,7 @@ Node& build_tree() {
     rwint(kn, 0x10c, "progressmeterenable", 1);
     lint(kn, 0x10d, "darkboot", [] { return (int64_t)0; });
     lint(kn, 0x10e, "memorystatus_vm_pressure_level", [] { return (int64_t)1; });
+    lint(kn, 0x10f, "min_audio_buffer_usec", [] { return (int64_t)2902; });   // 128 frames @ 44.1 kHz (mediaserverd)
     {
         Node& tty = nd(kn, 69, "tty");
         lint(tty, 1, "ptmx_max", [] { return (int64_t)127; });

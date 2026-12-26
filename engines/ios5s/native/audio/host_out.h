@@ -30,5 +30,9 @@ void prepare_session();
 // The guest mic path the codec's input DataSource selects: true for the bottom mic alone ('imic', which the guest
 // lifts by +20 dB, so the host feed is trimmed by that much), false for Siri's smic + fmic pair (no lift).
 void capture_set_boosted_path(bool boosted);
+// iOS AVAudioSession lifecycle hooks (called from host_in.mm notification observers): pause/resume or
+// rebuild the RemoteIO output unit across phone calls, app backgrounding, route changes, and media resets.
+void handle_interruption(bool began);
+void handle_media_reset();
 
 }  // namespace audio::host

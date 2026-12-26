@@ -798,22 +798,61 @@ struct KeyStoreClient : UserClient {
             }
             return kIOReturnSuccess;
         }
-        bool passcode = false, locked = false, once = false;
+        bool passcode = false, locked = false, once = false, bio = false;
         if (soft) {
             SoftAks& k = soft_aks();
             std::lock_guard<std::mutex> g(k.mu);
-            passcode = k.bags[0].pass, locked = k.locked, once = k.unlocked_once;
+            passcode = k.bags[0].pass, locked = k.locked, once = k.unlocked_once, bio = k.bio;
         }
-        // MKBGetDeviceLockState: 3 kMobileKeyBagDisabled (no passcode), else 1 locked / 0 unlocked.
-        if (sel == 17 && *nout >= 1) out[0] = !passcode ? 3 : locked ? 1 : 0;
-        // Extended lock state (35; MKBGetDeviceLockState with ExtendedDeviceLockState): as 17, plus 7 after an unlock
-        // by a fingerprint match.
-        if (soft && sel == 35 && *nout >= 1) {
-            bool bio;
-            { SoftAks& k = soft_aks(); std::lock_guard<std::mutex> g(k.mu); bio = k.bio; }
-            out[0] = !passcode ? 3 : locked ? 1 : bio ? 7 : 0;
-            if (sout) *sout = 0;
-            return kIOReturnSuccess;
+        // Device lock state: selector 17 (aks_get_device_state) and selector 35 (aks_get_extended_device_state).
+        // iOS 7-9 pass *nout >= 1 (1 scalar out: 3 = kMobileKeyBagDisabled, 1 = locked, 0 = unlocked, 7 = bio).
+        // iOS 10-12 pass *nout == 0 and a 4096-byte output struct expecting a DER CONSTRUCTED SET (0x31) of
+        // CONSTRUCTED SEQUENCE (0x30) { UTF8String(0x0c) key, INTEGER(0x02) value } pairs parsed by MobileKeyBag
+        // (ss=lockState, sls=bagState, sb=backoff, sfa=failedAttempts, sgs=gracePeriod, sas=assertionState,
+        // sgpe=gracePeriodEnabled, srcd=recoveryDelay, sr=recovery). Returning an empty struct caused iOS 10
+        // SpringBoard (SBFMobileKeyBag) to treat lockState as 0 (passcode enabled) and show a passcode screen on Setup.
+        if (sel == 17 || sel == 35) {
+            const uint32_t ss = !passcode ? 3u : locked ? 1u : (sel == 35 && bio) ? 7u : 0u;
+            const uint32_t sls = !passcode ? 4u : ((locked ? 1u : 0u) | (once ? 4u : 0u));
+            if (*nout >= 1) {
+                out[0] = ss;
+                if (sout) *sout = 0;
+                return kIOReturnSuccess;
+            }
+            if (sout_p && sout && *sout >= 91) {
+                auto append_kv = [](std::vector<uint8_t>& body, const char* key, uint8_t val) {
+                    const uint8_t klen = (uint8_t)strlen(key);
+                    body.push_back(0x30);                      // DER CONSTRUCTED SEQUENCE
+                    body.push_back((uint8_t)(2 + klen + 3));
+                    body.push_back(0x0c);                      // DER UTF8String
+                    body.push_back(klen);
+                    body.insert(body.end(), key, key + klen);
+                    body.push_back(0x02);                      // DER INTEGER
+                    body.push_back(0x01);
+                    body.push_back(val);
+                };
+                std::vector<uint8_t> body;
+                body.reserve(96);
+                append_kv(body, "ss", (uint8_t)ss);
+                append_kv(body, "sls", (uint8_t)sls);
+                append_kv(body, "sb", 0);
+                append_kv(body, "sfa", 0);
+                append_kv(body, "sgs", 0);
+                append_kv(body, "sas", 0);
+                append_kv(body, "sgpe", 0);
+                append_kv(body, "srcd", 0);
+                append_kv(body, "sr", 0);
+                std::vector<uint8_t> der;
+                der.reserve(2 + body.size());
+                der.push_back(0x31);                           // DER CONSTRUCTED SET
+                der.push_back((uint8_t)body.size());
+                der.insert(der.end(), body.begin(), body.end());
+                if (*sout >= der.size()) {
+                    memcpy(sout_p, der.data(), der.size());
+                    *sout = der.size();
+                    return kIOReturnSuccess;
+                }
+            }
         }
         if (sel == 7 && *nout >= 1 && passcode) {   // aks_get_lock_state with a passcode: bit 0 locked, bit 2 unlocked since boot
             out[0] = (locked ? 1 : 0) | (once ? 4 : 0);

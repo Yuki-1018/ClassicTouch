@@ -224,6 +224,8 @@ void capture_stop() {}
 bool capture_starting() { return false; }
 void prepare_session() {}
 void capture_set_boosted_path(bool) {}
+void handle_interruption(bool) {}
+void handle_media_reset() {}
 }  // namespace audio::host
 
 namespace audio::aac {

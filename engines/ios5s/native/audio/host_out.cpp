@@ -79,8 +79,12 @@ void report() {
 // render callback and the host's audio I/O thread stop, as an idle iPhone's audio hardware does) and started
 // again by the next start(); it stays initialized, so a restart is quick. IOSUSER_AUDIO_IDLE_PAUSE_S=0 = never.
 bool g_running = false;                          // (g_mu) AudioOutputUnitStart done, not paused
+uint32_t g_rate = 44100;                         // (g_mu) last opened sample rate (for media reset rebuild)
 std::chrono::steady_clock::time_point g_quiet{};  // (g_mu) when guest I/O last stopped
+bool g_idle_watch_started = false;
 void idle_watch() {
+    if (g_idle_watch_started) return;
+    g_idle_watch_started = true;
     static const int secs = [] { const char* e = getenv("IOSUSER_AUDIO_IDLE_PAUSE_S"); return e ? atoi(e) : 30; }();
     if (secs <= 0) return;
     std::thread([] {
@@ -127,6 +131,7 @@ bool open_unit_locked(uint32_t rate) {
         g_unit = nullptr;
         return false;
     }
+    g_rate = rate;
     g_running = true;
     g_quiet = std::chrono::steady_clock::now();
     idle_watch();
@@ -169,5 +174,33 @@ void stop() {
 }
 
 void set_gain(float g) { g_gain.store(g, std::memory_order_relaxed); }
+
+void handle_interruption(bool began) {
+    std::lock_guard<std::mutex> g(g_mu);
+    if (!g_unit) return;
+    if (began) {
+        if (g_running) {
+            AudioOutputUnitStop(g_unit);
+            g_running = false;
+        }
+    } else {
+        if (!g_running && g_active.load(std::memory_order_acquire)) {
+            if (AudioOutputUnitStart(g_unit) == noErr) g_running = true;
+        }
+    }
+}
+
+void handle_media_reset() {
+    std::lock_guard<std::mutex> g(g_mu);
+    if (g_unit) {
+        AudioOutputUnitStop(g_unit);
+        AudioComponentInstanceDispose(g_unit);
+        g_unit = nullptr;
+        g_running = false;
+    }
+    if (g_active.load(std::memory_order_acquire)) {
+        open_unit_locked(g_rate);
+    }
+}
 
 }  // namespace audio::host

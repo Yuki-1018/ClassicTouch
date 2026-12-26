@@ -54,6 +54,7 @@ float mic_gain() {
 const float g_mic_trim = mic_gain();
 std::atomic<float> g_mic_gain{g_mic_trim};
 std::atomic<int> g_starting{0};   // capture_start()s queued and not yet done
+std::atomic<uint64_t> g_capture_gen{0};   // bumped on every capture_start / capture_stop to cancel stale async retries
 
 // One buffer of mono frames into the ring at the write cursor (g_in_mu held).
 void write_locked(const int16_t* src, uint32_t n) {
@@ -161,8 +162,10 @@ void stop_locked() {
 }  // namespace
 
 namespace {
-void start_now(int16_t* ring, uint32_t ring_frames, uint32_t rate, uint64_t t0, double ticks_per_frame) {
+dispatch_queue_t mic_queue();
+void start_now(int16_t* ring, uint32_t ring_frames, uint32_t rate, uint64_t t0, double ticks_per_frame, uint64_t gen) {
     std::lock_guard<std::mutex> g(g_in_mu);
+    if (gen != g_capture_gen.load(std::memory_order_acquire)) return;
     stop_locked();
     if (const char* w = getenv("IOSUSER_AUDIO_MIC_WAV"); w && load_wav(w, rate)) {
         g_in = In{ring, ring_frames, t0, ticks_per_frame};
@@ -183,6 +186,24 @@ void start_now(int16_t* ring, uint32_t ring_frames, uint32_t rate, uint64_t t0, 
     // Input needs PlayAndRecord; keep sound on the speaker (not the receiver), mixable, and Bluetooth
     // headphones on A2DP (HFP would drop output quality for the whole app).
     AVAudioSession* av = [AVAudioSession sharedInstance];
+    AVAudioSessionRecordPermission perm = [av recordPermission];
+    if (perm == AVAudioSessionRecordPermissionDenied) {
+        fprintf(stderr, "[audio] mic: microphone permission denied in iOS Settings; guest records silence\n");
+        return;
+    }
+    if (perm == AVAudioSessionRecordPermissionUndetermined) {
+        [av requestRecordPermission:^(BOOL granted) {
+            if (!granted) {
+                fprintf(stderr, "[audio] mic: user declined microphone permission\n");
+                return;
+            }
+            if (gen != g_capture_gen.load(std::memory_order_acquire)) return;
+            dispatch_async(mic_queue(), ^{
+                start_now(ring, ring_frames, rate, t0, ticks_per_frame, gen);
+            });
+        }];
+        return;
+    }
     NSError* err = nil;
     if (![av.category isEqualToString:AVAudioSessionCategoryPlayAndRecord] && ![av setCategory:AVAudioSessionCategoryPlayAndRecord
               withOptions:AVAudioSessionCategoryOptionDefaultToSpeaker | AVAudioSessionCategoryOptionMixWithOthers |
@@ -230,10 +251,11 @@ dispatch_queue_t mic_queue() {
 
 void capture_start(int16_t* ring, uint32_t ring_frames, uint32_t rate, uint64_t t0, double ticks_per_frame) {
     memset(ring, 0, (size_t)ring_frames * 4);   // silence until the host mic's first buffer
+    const uint64_t gen = g_capture_gen.fetch_add(1, std::memory_order_acq_rel) + 1;
     g_starting++;
     dispatch_async(mic_queue(), ^{
         uint64_t a = mach_absolute_time();
-        start_now(ring, ring_frames, rate, t0, ticks_per_frame);
+        start_now(ring, ring_frames, rate, t0, ticks_per_frame, gen);
         g_starting--;
         if (g_trace) {
             mach_timebase_info_data_t tb;
@@ -248,7 +270,44 @@ bool capture_starting() { return g_starting.load() > 0; }
 void prepare_session() {
 #if TARGET_OS_IPHONE
     AVAudioSession* av = [AVAudioSession sharedInstance];
-    if ([av.category isEqualToString:AVAudioSessionCategoryPlayAndRecord]) return;
+    static dispatch_once_t obs_once;
+    dispatch_once(&obs_once, ^{
+        NSNotificationCenter* nc = [NSNotificationCenter defaultCenter];
+        [nc addObserverForName:AVAudioSessionInterruptionNotification
+                        object:av
+                         queue:nil
+                    usingBlock:^(NSNotification* note) {
+            NSUInteger type = [note.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue];
+            if (type == AVAudioSessionInterruptionTypeBegan) {
+                handle_interruption(true);
+            } else if (type == AVAudioSessionInterruptionTypeEnded) {
+                [[AVAudioSession sharedInstance] setActive:YES error:nil];
+                handle_interruption(false);
+            }
+        }];
+        [nc addObserverForName:AVAudioSessionRouteChangeNotification
+                        object:av
+                         queue:nil
+                    usingBlock:^(NSNotification* note) {
+            NSUInteger reason = [note.userInfo[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue];
+            if (reason == AVAudioSessionRouteChangeReasonOldDeviceUnavailable ||
+                reason == AVAudioSessionRouteChangeReasonNewDeviceAvailable) {
+                [[AVAudioSession sharedInstance] setActive:YES error:nil];
+                handle_interruption(false);
+            }
+        }];
+        [nc addObserverForName:AVAudioSessionMediaServicesWereResetNotification
+                        object:av
+                         queue:nil
+                    usingBlock:^(NSNotification*) {
+            prepare_session();
+            handle_media_reset();
+        }];
+    });
+    if ([av.category isEqualToString:AVAudioSessionCategoryPlayAndRecord]) {
+        [av setActive:YES error:nil];
+        return;
+    }
     NSError* err = nil;
     if (![av setCategory:AVAudioSessionCategoryPlayAndRecord
               withOptions:AVAudioSessionCategoryOptionDefaultToSpeaker | AVAudioSessionCategoryOptionMixWithOthers |
@@ -267,6 +326,7 @@ void capture_set_boosted_path(bool boosted) {
 }
 
 void capture_stop() {
+    g_capture_gen.fetch_add(1, std::memory_order_acq_rel);
     dispatch_async(mic_queue(), ^{
         std::lock_guard<std::mutex> g(g_in_mu);
         stop_locked();
