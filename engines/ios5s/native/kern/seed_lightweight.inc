@@ -64,7 +64,7 @@ static void seed_ios12_lightweight(const std::string& overlay) {
             char buf[512] = {};
             size_t n = fread(buf, 1, sizeof(buf) - 1, rf);
             fclose(rf);
-            if (n > 0 && strstr(buf, "ct-prune-v9") != nullptr) need_write = false;
+            if (n > 0 && strstr(buf, "ct-prune-v10") != nullptr) need_write = false;
         }
         if (need_write) {
             static const char* kPruned[] = {
@@ -160,7 +160,9 @@ static void seed_ios12_lightweight(const std::string& overlay) {
                 "com.apple.logd",
                 "com.apple.magicswitchd.companion",
                 "com.apple.managedconfiguration.mdmd",
-                "com.apple.managedconfiguration.profiled",
+                // com.apple.managedconfiguration.profiled NOT pruned: wifid, Setup.app, and lsd
+                // spin infinitely looking up com.apple.managedconfiguration.profiled.public
+                // (boot16.log: 16 threads xpc-spin, launchd mach-spin n=200001).
                 "com.apple.mediaanalysisd",
                 "com.apple.medialibraryd",
                 "com.apple.mediaremoted",
@@ -230,7 +232,7 @@ static void seed_ios12_lightweight(const std::string& overlay) {
             };
             std::string xml =
                 "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-                "<!-- ct-prune-v9 -->\n"
+                "<!-- ct-prune-v10 -->\n"
                 "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
                 "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
                 "<plist version=\"1.0\">\n<dict>\n";
@@ -333,13 +335,15 @@ static void seed_ios12_lightweight(const std::string& overlay) {
                 "\t</dict>\n"
                 "</dict>\n</plist>\n";
         }
+        mkdir((overlay + "/private/var/mobile/Library/UserConfigurationProfiles").c_str(), 0755);
 #ifdef __APPLE__
         // Guest files/dirs without com.purplish.attr appear owned by uid 0 (root);
-        // cfprefsd and mobileactivationd (UserName=mobile) require mobile (501) ownership.
+        // cfprefsd, profiled, and mobileactivationd (UserName=mobile) require mobile (501) ownership.
         for (const char* md : {"/private/var/mobile",
                                "/private/var/mobile/Library",
                                "/private/var/mobile/Library/Preferences",
-                               "/private/var/mobile/Library/mad"}) {
+                               "/private/var/mobile/Library/mad",
+                               "/private/var/mobile/Library/UserConfigurationProfiles"}) {
             uint32_t da[3] = {501, 501, 0755};
             setxattr((overlay + md).c_str(), "com.purplish.attr", da, sizeof da, 0, XATTR_NOFOLLOW);
         }
