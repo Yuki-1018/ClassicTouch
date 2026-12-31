@@ -786,7 +786,8 @@ bool ioctl_hook(kern::Kernel& k, kern::HostFile& f, uint32_t req, uint32_t arg, 
 }
 
 void post_link_event(bool up) {
-    // KEV_DL_LINK_ON (13) / KEV_DL_LINK_OFF (12): vendor=1 (APPLE), class=2 (NETWORK), subclass=2 (DL).
+    // KEV_DL_LINK_ON (13) / KEV_DL_LINK_OFF (12): vendor=1 (APPLE), class=1 (KEV_NETWORK_CLASS), subclass=2 (KEV_DL_SUBCLASS).
+    // Verified from boot17.log: configd registers SIOCSKEVFILT v=1 c=1 s=0.
     // struct net_event_data { uint32_t if_family; uint32_t if_unit; char if_name[4]; }
     uint8_t d[12] = {};
     uint32_t fam = 2 /* APPLE_IF_FAM_ETHERNET */, unit = 0;
@@ -796,7 +797,7 @@ void post_link_event(bool up) {
     static std::atomic<int> lnk_log{0};
     if (lnk_log.fetch_add(1) < 16)
         fprintf(stderr, "[net] post_link_event(%s)\n", up ? "ON" : "OFF");
-    post_kev(1, 2, 2, up ? 13 : 12, d, sizeof d);
+    post_kev(1, 1, 2, up ? 13 : 12, d, sizeof d);
 }
 
 void post_kev(uint32_t vendor, uint32_t cls, uint32_t subcls, uint32_t code, const void* data, size_t n) {
@@ -816,7 +817,7 @@ void post_kev(uint32_t vendor, uint32_t cls, uint32_t subcls, uint32_t code, con
         if (send(e->peer, m.data(), m.size(), MSG_DONTWAIT) > 0) sent++;
     }
     if (config().trace) fprintf(stderr, "[net] kernel event vendor %u class %u subclass %u code %u -> %d sockets\n", vendor, cls, subcls, code, sent);
-    else if (vendor == 1 && cls == 2 && subcls == 2) {
+    else if (vendor == 1 && cls == 1 && subcls == 2) {
         static std::atomic<int> kev_log{0};
         if (kev_log.fetch_add(1) < 16)
             fprintf(stderr, "[net] kev dl code=%u -> %d sockets\n", code, sent);

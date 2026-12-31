@@ -30,6 +30,7 @@
 
 namespace kern {
 void wq_enqueue_workloop_kevents(Kernel& k, Task& t, uint64_t wlh_id, std::vector<Task::WqKevEvent> batch);
+void wq_enqueue_workloop_kevents_locked(Kernel& k, Task& t, uint64_t wlh_id, std::vector<Task::WqKevEvent> batch);
 void wq_cancel_workloop_events(Kernel& k, Task& t, uint64_t wlh_id);
 void wq_cancel_workloop_events_locked(Task& t, uint64_t wlh_id);
 void wq_cancel_kevent(Kernel& k, Task& t, uint64_t wlh_id, int16_t filter, uint64_t ident, uint64_t udata, bool match_udata);
@@ -233,7 +234,10 @@ void soft_ready(Kq& kq, std::vector<GKevent>& out, size_t max) {
     for (auto& kn : kq.soft) {
         if (!kn.enabled || !kn.pending || out.size() >= max) continue;
         uint16_t fl = kn.flags;
-        if (kn.filter == EVFILT_PROC && (kn.pend_fflags & NOTE_EXIT)) fl |= EV_EOF;
+        if (kn.filter == EVFILT_PROC && (kn.pend_fflags & NOTE_EXIT)) {
+            fl |= EV_EOF | EV_ONESHOT;
+            kn.flags |= EV_ONESHOT;
+        }
         GKevent ev{kn.ident, kn.filter, fl, kn.pend_fflags, kn.data, kn.udata};
         ev.qos = kn.qos;
         out.push_back(ev);
@@ -737,8 +741,10 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
             const bool vanish_ok = (c.flags & 0x0300u) != 0;
             bool port_gone = false;
             int nd_en = -1, nd_kfd = kqfd;
+            bool found_other_wlh = false;
+            std::unique_lock<std::mutex> del_lk(k.ipc.mu, std::defer_lock);
             if (c.flags & EV_DELETE) {
-                std::lock_guard<std::mutex> ilk(k.ipc.mu);
+                del_lk.lock();
                 port_gone = (k.task().space.find((uint32_t)c.ident) == nullptr);
             }
             {
@@ -760,7 +766,7 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                             auto oit = std::find_if(ov.begin(), ov.end(), [&](const MachKnote& n) {
                                 return n.name == c.ident && (!udata_spec || n.udata == c.udata);
                             });
-                            if (oit != ov.end()) { ov.erase(oit); found_other = true; break; }
+                            if (oit != ov.end()) { ov.erase(oit); found_other = true; found_other_wlh = true; break; }
                         }
                         if (!found_other && !vanish_ok && !port_gone && !(c.flags & EV_ADD)) err = ENOENT;
                     }
@@ -837,7 +843,7 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                             k.task().pid, k.task().exe.c_str(), (unsigned long long)c.ident, c.flags,
                             (unsigned long long)c.udata, err, kqfd, (unsigned long long)wlh_id);
             }
-            if (c.flags & EV_DELETE) wq_cancel_kevent(k, k.task(), wlh_id, c.filter, c.ident, c.udata, udata_spec);
+            if (c.flags & EV_DELETE) wq_cancel_kevent_locked(k.task(), wlh_id, c.filter, c.ident, c.udata, udata_spec, found_other_wlh);
             if ((err || (c.flags & EV_RECEIPT)) && (!err_events || err)) {
                 if (!emit(make_err(c, err), err)) break;
             } else if ((c.flags & EV_RECEIPT) && !err_events) {
@@ -1092,8 +1098,12 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
         if (c.filter == EVFILT_PROC || c.filter == EVFILT_SIGNAL || c.filter == kEVFILT_VM) {
             int32_t err = 0;
             const bool udata_spec = (c.flags & 0x0100u) != 0;
+            bool found_other_wlh = false;
+            std::unique_lock<std::mutex> del_lk(k.ipc.mu, std::defer_lock);
+            if (c.flags & EV_DELETE) del_lk.lock();
             if (c.filter == EVFILT_PROC && (c.flags & EV_ADD)) {
-                std::lock_guard<std::mutex> g(k.ipc.mu);
+                std::unique_lock<std::mutex> add_lk(k.ipc.mu, std::defer_lock);
+                if (!del_lk.owns_lock()) add_lk.lock();
                 Task* t = k.find_task((int)(uint32_t)c.ident);
                 if (!t || t->zombie) err = ESRCH;
             }
@@ -1116,7 +1126,7 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                             auto oit = std::find_if(ov.begin(), ov.end(), [&](const SoftKnote& n) {
                                 return n.filter == c.filter && n.ident == c.ident && (!udata_spec || n.udata == c.udata);
                             });
-                            if (oit != ov.end()) { ov.erase(oit); found_other = true; break; }
+                            if (oit != ov.end()) { ov.erase(oit); found_other = true; found_other_wlh = true; break; }
                         }
                         if (!found_other && !(c.flags & 0x0300u) && c.filter != EVFILT_PROC) err = ENOENT;
                     }
@@ -1133,13 +1143,15 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                     } else err = ENOENT;
                 }
             }
-            if (c.flags & EV_DELETE) wq_cancel_kevent(k, k.task(), wlh_id, c.filter, c.ident, c.udata, udata_spec);
+            if (c.flags & EV_DELETE) wq_cancel_kevent_locked(k.task(), wlh_id, c.filter, c.ident, c.udata, udata_spec, found_other_wlh);
             if ((err || (c.flags & EV_RECEIPT)) && (!err_events || err)) {
                 if (!emit(make_err(c, err), err)) break;
             }
             continue;
         }
         uintptr_t ident = (uintptr_t)c.ident;
+        std::unique_lock<std::mutex> host_del_lk(k.ipc.mu, std::defer_lock);
+        if (c.flags & EV_DELETE) host_del_lk.lock();
         if (fd_filter(c.filter)) {
             int h = (c.ident >> 32) ? -1 : k.hfd((uint32_t)c.ident);
             if (h < 0) {
@@ -1151,7 +1163,7 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
                             k.task().pid, (unsigned long long)k.thread().tid, c.filter, (unsigned long long)c.ident, c.flags,
                             f ? "yes" : "no", f ? f->fd : -1, f ? f->gpath.c_str() : "");
                 }
-                if (c.flags & EV_DELETE) wq_cancel_kevent(k, k.task(), wlh_id, c.filter, c.ident, c.udata, (c.flags & 0x0100u) != 0);
+                if (c.flags & EV_DELETE) wq_cancel_kevent_locked(k.task(), wlh_id, c.filter, c.ident, c.udata, (c.flags & 0x0100u) != 0, false);
                 if ((e || (c.flags & EV_RECEIPT)) && (!err_events || e)) {
                     if (!emit(make_err(c, e), e)) break;
                 }
@@ -1221,7 +1233,7 @@ int apply_qos_changes_locked_none(Kernel& k, int kqfd, uint32_t ch_addr, uint32_
             }
         }
         if (c.flags & EV_DELETE) {
-            wq_cancel_kevent(k, k.task(), wlh_id, c.filter, c.ident, c.udata, (c.flags & 0x0100u) != 0);
+            wq_cancel_kevent_locked(k.task(), wlh_id, c.filter, c.ident, c.udata, (c.flags & 0x0100u) != 0, false);
         }
         if ((err || (c.flags & EV_RECEIPT)) && (!err_events || err)) {
             if (!emit(make_err(c, err), err)) break;
@@ -1261,8 +1273,10 @@ void wq_kq_loop(Kernel* k, Task* t, int wq_kqfd, int w) {
         for (const auto& [wlh_id, kqfd] : targets) {
             std::vector<Task::WqKevEvent> batch;
             bool from_ipc = false, ate_ready = false;
+            // Hold k->ipc.mu across pick + non-blocking host fetch + enqueue so EV_DELETE
+            // cannot free ev.udata (libdispatch dispatch_unote_t) between pick and enqueue.
+            std::unique_lock<std::mutex> lk(k->ipc.mu);
             {
-                std::unique_lock<std::mutex> lk(k->ipc.mu);
                 std::lock_guard<std::mutex> g(g_mu);
                 auto kit = g_kqs.find(kqfd);
                 if (kit == g_kqs.end()) continue;
@@ -1346,7 +1360,10 @@ void wq_kq_loop(Kernel* k, Task* t, int wq_kqfd, int w) {
                     ev.ident = kn.ident;
                     ev.filter = kn.filter;
                     ev.flags = kn.flags;
-                    if (kn.filter == EVFILT_PROC && (kn.pend_fflags & NOTE_EXIT)) ev.flags |= EV_EOF;
+                    if (kn.filter == EVFILT_PROC && (kn.pend_fflags & NOTE_EXIT)) {
+                        ev.flags |= EV_EOF | EV_ONESHOT;
+                        kn.flags |= EV_ONESHOT;
+                    }
                     ev.qos = kn.qos;
                     ev.udata = kn.udata;
                     ev.fflags = kn.pend_fflags;
@@ -1363,44 +1380,44 @@ void wq_kq_loop(Kernel* k, Task* t, int wq_kqfd, int w) {
                 struct kevent hev[16];
                 int want = (int)(16 - batch.size());
                 int n = hostio::kevent(kqfd, nullptr, 0, hev, want, &zero);
-                for (int i = 0; i < n; i++) {
-                    if (hev[i].filter == EVFILT_USER && (hev[i].ident == kWakeIdent || hev[i].ident == kReadyIdent)) { ate_ready = true; continue; }
-                    uint64_t ident = (uint64_t)hev[i].ident;
-                    uint32_t qos = 0;
-                    uint16_t extra_fl = 0;
-                    {
-                        std::lock_guard<std::mutex> g(g_mu);
-                        auto kit = g_kqs.find(kqfd);
-                        if (kit == g_kqs.end()) break;
-                        if (fd_filter(hev[i].filter)) {
-                            auto& regs = kit->second.regs;
-                            auto it = std::find_if(regs.begin(), regs.end(), [&](const FdReg& r) { return r.hfd == (int)hev[i].ident && r.filter == hev[i].filter; });
-                            if (it == regs.end()) continue;
-                            ident = (uint64_t)(uint32_t)it->gfd;
-                            qos = it->qos;
-                            extra_fl = (uint16_t)(it->flags & 0x0100u);
-                            if (hev[i].flags & EV_ONESHOT) regs.erase(it);
-                        } else {
-                            auto qit = kit->second.qos_map.find({hev[i].filter, ident});
-                            if (qit != kit->second.qos_map.end()) qos = qit->second;
-                            auto xit = kit->second.xflags_map.find({hev[i].filter, ident});
-                            if (xit != kit->second.xflags_map.end()) extra_fl = xit->second;
+                if (n > 0) {
+                    std::lock_guard<std::mutex> g(g_mu);
+                    auto kit = g_kqs.find(kqfd);
+                    if (kit != g_kqs.end()) {
+                        for (int i = 0; i < n; i++) {
+                            if (hev[i].filter == EVFILT_USER && (hev[i].ident == kWakeIdent || hev[i].ident == kReadyIdent)) { ate_ready = true; continue; }
+                            uint64_t ident = (uint64_t)hev[i].ident;
+                            uint32_t qos = 0;
+                            uint16_t extra_fl = 0;
+                            if (fd_filter(hev[i].filter)) {
+                                auto& regs = kit->second.regs;
+                                auto it = std::find_if(regs.begin(), regs.end(), [&](const FdReg& r) { return r.hfd == (int)hev[i].ident && r.filter == hev[i].filter; });
+                                if (it == regs.end()) continue;
+                                ident = (uint64_t)(uint32_t)it->gfd;
+                                qos = it->qos;
+                                extra_fl = (uint16_t)(it->flags & 0x0100u);
+                                if (hev[i].flags & EV_ONESHOT) regs.erase(it);
+                            } else {
+                                auto qit = kit->second.qos_map.find({hev[i].filter, ident});
+                                if (qit != kit->second.qos_map.end()) qos = qit->second;
+                                auto xit = kit->second.xflags_map.find({hev[i].filter, ident});
+                                if (xit != kit->second.xflags_map.end()) extra_fl = xit->second;
+                            }
+                            Task::WqKevEvent ev{};
+                            ev.ident = ident;
+                            ev.filter = hev[i].filter;
+                            ev.flags = (uint16_t)((hev[i].flags & ~EV_RECEIPT) | extra_fl);
+                            ev.qos = qos;
+                            ev.udata = (uint64_t)(uintptr_t)hev[i].udata;
+                            ev.fflags = hev[i].fflags;
+                            ev.data = (int64_t)hev[i].data;
+                            batch.push_back(ev);
                         }
                     }
-                    Task::WqKevEvent ev{};
-                    ev.ident = ident;
-                    ev.filter = hev[i].filter;
-                    ev.flags = (uint16_t)((hev[i].flags & ~EV_RECEIPT) | extra_fl);
-                    ev.qos = qos;
-                    ev.udata = (uint64_t)(uintptr_t)hev[i].udata;
-                    ev.fflags = hev[i].fflags;
-                    ev.data = (int64_t)hev[i].data;
-                    batch.push_back(ev);
                 }
             }
             if (!batch.empty()) {
                 {
-                    std::lock_guard<std::mutex> lk(k->ipc.mu);
                     std::lock_guard<std::mutex> g(g_mu);
                     auto kit = g_kqs.find(kqfd);
                     if (kit != g_kqs.end()) {
@@ -1416,13 +1433,14 @@ void wq_kq_loop(Kernel* k, Task* t, int wq_kqfd, int w) {
                         if ((ev.qos & 0x02000000u) || ev.udata == 0xfffffffffffffff8ull) mgr_batch.push_back(std::move(ev));
                         else anon_batch.push_back(std::move(ev));
                     }
-                    if (!mgr_batch.empty()) wq_enqueue_workloop_kevents(*k, *t, 0, std::move(mgr_batch));
-                    if (!anon_batch.empty()) wq_enqueue_workloop_kevents(*k, *t, 0, std::move(anon_batch));
+                    if (!mgr_batch.empty()) wq_enqueue_workloop_kevents_locked(*k, *t, 0, std::move(mgr_batch));
+                    if (!anon_batch.empty()) wq_enqueue_workloop_kevents_locked(*k, *t, 0, std::move(anon_batch));
                 } else {
-                    wq_enqueue_workloop_kevents(*k, *t, wlh_id, std::move(batch));
+                    wq_enqueue_workloop_kevents_locked(*k, *t, wlh_id, std::move(batch));
                 }
                 any_dispatched = true;
             }
+            lk.unlock();
             if (ate_ready) any_ate_ready = true;
         }
         if (any_dispatched || any_ate_ready) continue;

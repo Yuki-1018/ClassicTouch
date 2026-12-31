@@ -50,6 +50,8 @@ struct WqWlhBatch {
 };
 // Per-task queue of pending kevent/workloop batches (protected by k.ipc.mu).
 std::unordered_map<Task*, std::deque<WqWlhBatch>> g_wq_batches;
+// Newly spawned worker batches waiting for their host thread to acquire k.ipc.mu (protected by k.ipc.mu).
+std::unordered_map<Task*, std::vector<std::weak_ptr<WqWlhBatch>>> g_inflight_batches;
 // Per-thread active workloop_id and serialized servicer key (protected by k.ipc.mu).
 std::unordered_map<uint64_t, uint64_t> g_thr_wlh;
 std::unordered_map<uint64_t, std::pair<Task*, uint64_t>> g_thr_skey;
@@ -386,10 +388,26 @@ bool spawn_wq_thread_kev(Kernel& k, Task& t, WqWlhBatch batch) {
     auto bptr = std::make_shared<WqWlhBatch>(std::move(batch));
     bool ser = bptr->serialized();
     uint64_t skey = bptr->key();
+    {
+        auto& inf = g_inflight_batches[&t];
+        inf.erase(std::remove_if(inf.begin(), inf.end(), [](const std::weak_ptr<WqWlhBatch>& w) { return w.expired(); }), inf.end());
+        inf.push_back(bptr);
+    }
     Thread* nt = k.create_thread(t, true, [&k, &t, box, entry, bptr, ser, skey](cpu::Cpu& c) {
         std::unique_lock<std::mutex> lk(k.ipc.mu);
+        {
+            auto iit = g_inflight_batches.find(&t);
+            if (iit != g_inflight_batches.end()) {
+                auto& inf = iit->second;
+                inf.erase(std::remove_if(inf.begin(), inf.end(), [&](const std::weak_ptr<WqWlhBatch>& w) {
+                    auto sp = w.lock();
+                    return !sp || sp == bptr;
+                }), inf.end());
+                if (inf.empty()) g_inflight_batches.erase(iit);
+            }
+        }
         if (ser) g_thr_skey[(*box)->tid] = {&t, skey};
-        if (!enter_kevents(k, t, c, **box, entry, bptr->wlh_id, bptr->events, false, lk)) {
+        if (bptr->events.empty() || !enter_kevents(k, t, c, **box, entry, bptr->wlh_id, bptr->events, false, lk)) {
             release_servicer_locked(k, (*box)->tid);
             (*box)->terminate = true;
             t.wq_threads--; (*box)->wq_counted = false;
@@ -593,35 +611,48 @@ Ret sys_workq_kernreturn(Kernel& k, const uint32_t* a) {
 }  // namespace
 
 void wq_cancel_kevent_locked(Task& t, uint64_t wlh_id, int16_t filter, uint64_t ident, uint64_t udata, bool match_udata, bool any_wlh) {
+    size_t nd_before = 0, nd_after = 0;
     auto it = g_wq_batches.find(&t);
-    if (it == g_wq_batches.end()) {
-        nd_ring_log(t, "can wlh=0x%llx filt=%d ident=0x%llx udata=0x%llx any=%d rm=0 nobatch=1",
-                    (unsigned long long)wlh_id, filter, (unsigned long long)ident,
-                    (unsigned long long)udata, (int)any_wlh);
-        return;
-    }
-    size_t nd_before = 0;
-    for (auto& b : it->second) nd_before += b.events.size();
-    auto& bq = it->second;
-    for (auto bi = bq.begin(); bi != bq.end();) {
-        if (any_wlh || bi->wlh_id == wlh_id) {
-            auto& evs = bi->events;
-            evs.erase(std::remove_if(evs.begin(), evs.end(), [&](const Task::WqKevEvent& e) {
-                if (e.filter != filter || e.ident != ident) return false;
-                if (match_udata && e.udata != udata) return false;
-                return true;
-            }), evs.end());
-            if (evs.empty()) { bi = bq.erase(bi); continue; }
+    if (it != g_wq_batches.end()) {
+        for (auto& b : it->second) nd_before += b.events.size();
+        auto& bq = it->second;
+        for (auto bi = bq.begin(); bi != bq.end();) {
+            if (any_wlh || bi->wlh_id == wlh_id) {
+                auto& evs = bi->events;
+                evs.erase(std::remove_if(evs.begin(), evs.end(), [&](const Task::WqKevEvent& e) {
+                    if (e.filter != filter || e.ident != ident) return false;
+                    if (match_udata && e.udata != udata) return false;
+                    return true;
+                }), evs.end());
+                if (evs.empty()) { bi = bq.erase(bi); continue; }
+            }
+            ++bi;
         }
-        ++bi;
-    }
-    {
-        size_t nd_after = 0;
         for (auto& b : bq) nd_after += b.events.size();
-        nd_ring_log(t, "can wlh=0x%llx filt=%d ident=0x%llx udata=0x%llx any=%d rm=%zu",
-                    (unsigned long long)wlh_id, filter, (unsigned long long)ident,
-                    (unsigned long long)udata, (int)any_wlh, nd_before - nd_after);
     }
+    auto iit = g_inflight_batches.find(&t);
+    if (iit != g_inflight_batches.end()) {
+        auto& inf = iit->second;
+        for (auto wi = inf.begin(); wi != inf.end();) {
+            auto sp = wi->lock();
+            if (!sp) { wi = inf.erase(wi); continue; }
+            if (any_wlh || sp->wlh_id == wlh_id) {
+                size_t bsz = sp->events.size();
+                nd_before += bsz;
+                sp->events.erase(std::remove_if(sp->events.begin(), sp->events.end(), [&](const Task::WqKevEvent& e) {
+                    if (e.filter != filter || e.ident != ident) return false;
+                    if (match_udata && e.udata != udata) return false;
+                    return true;
+                }), sp->events.end());
+                nd_after += sp->events.size();
+            }
+            ++wi;
+        }
+        if (inf.empty()) g_inflight_batches.erase(iit);
+    }
+    nd_ring_log(t, "can wlh=0x%llx filt=%d ident=0x%llx udata=0x%llx any=%d rm=%zu",
+                (unsigned long long)wlh_id, filter, (unsigned long long)ident,
+                (unsigned long long)udata, (int)any_wlh, nd_before - nd_after);
 }
 
 void wq_cancel_kevent(Kernel& k, Task& t, uint64_t wlh_id, int16_t filter, uint64_t ident, uint64_t udata, bool match_udata) {
@@ -632,16 +663,31 @@ void wq_cancel_kevent(Kernel& k, Task& t, uint64_t wlh_id, int16_t filter, uint6
 void wq_cancel_workloop_events_locked(Task& t, uint64_t wlh_id) {
     if (!wlh_id) return;
     auto it = g_wq_batches.find(&t);
-    if (it == g_wq_batches.end()) return;
-    auto& bq = it->second;
-    for (auto bi = bq.begin(); bi != bq.end();) {
-        if (bi->wlh_id == wlh_id) {
-            auto& evs = bi->events;
-            evs.erase(std::remove_if(evs.begin(), evs.end(),
-                      [](const Task::WqKevEvent& e) { return e.filter == -17; }), evs.end());
-            if (evs.empty()) { bi = bq.erase(bi); continue; }
+    if (it != g_wq_batches.end()) {
+        auto& bq = it->second;
+        for (auto bi = bq.begin(); bi != bq.end();) {
+            if (bi->wlh_id == wlh_id) {
+                auto& evs = bi->events;
+                evs.erase(std::remove_if(evs.begin(), evs.end(),
+                          [](const Task::WqKevEvent& e) { return e.filter == -17; }), evs.end());
+                if (evs.empty()) { bi = bq.erase(bi); continue; }
+            }
+            ++bi;
         }
-        ++bi;
+    }
+    auto iit = g_inflight_batches.find(&t);
+    if (iit != g_inflight_batches.end()) {
+        auto& inf = iit->second;
+        for (auto wi = inf.begin(); wi != inf.end();) {
+            auto sp = wi->lock();
+            if (!sp) { wi = inf.erase(wi); continue; }
+            if (sp->wlh_id == wlh_id) {
+                sp->events.erase(std::remove_if(sp->events.begin(), sp->events.end(),
+                                 [](const Task::WqKevEvent& e) { return e.filter == -17; }), sp->events.end());
+            }
+            ++wi;
+        }
+        if (inf.empty()) g_inflight_batches.erase(iit);
     }
 }
 
@@ -727,9 +773,8 @@ void wq_dump_state_locked(Task& t) {
     }
 }
 
-void wq_enqueue_workloop_kevents(Kernel& k, Task& t, uint64_t wlh_id, std::vector<Task::WqKevEvent> batch) {
+void wq_enqueue_workloop_kevents_locked(Kernel& k, Task& t, uint64_t wlh_id, std::vector<Task::WqKevEvent> batch) {
     if (batch.empty()) return;
-    std::lock_guard<std::mutex> lk(k.ipc.mu);
     if (t.exiting || !t.wqthread) return;
     static const bool trace_ld = getenv("IOSUSER_TRACE_LD") != nullptr;
     if (trace_ld && t.exe.find("lockdownd") != std::string::npos) {
@@ -754,6 +799,12 @@ void wq_enqueue_workloop_kevents(Kernel& k, Task& t, uint64_t wlh_id, std::vecto
     // Kick even when this batch is queued behind a running servicer: other ready
     // batches may still need a thread, and the servicer's return path kicks again.
     wq_kick_ready_locked(k, t);
+}
+
+void wq_enqueue_workloop_kevents(Kernel& k, Task& t, uint64_t wlh_id, std::vector<Task::WqKevEvent> batch) {
+    if (batch.empty()) return;
+    std::lock_guard<std::mutex> lk(k.ipc.mu);
+    wq_enqueue_workloop_kevents_locked(k, t, wlh_id, std::move(batch));
 }
 
 void wq_enqueue_kevents(Kernel& k, Task& t, std::vector<Task::WqKevEvent> batch) {
