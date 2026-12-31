@@ -236,6 +236,15 @@ Ret sys_write(Kernel& k, const uint32_t* a) {
                                memmem(buf.data(), (size_t)n, "FatalError", 10));
         if (echo || fatal)
             fprintf(stderr, "[stderr %d] %.*s\n", k.task().pid, (int)std::min<ssize_t>(n, 1024), (const char*)buf.data());
+        else if (k.task().exe.find("configd") != std::string::npos ||
+                 k.task().exe.find("captiveagent") != std::string::npos ||
+                 k.task().exe.find("mDNSResponder") != std::string::npos ||
+                 k.task().exe.find("wifid") != std::string::npos ||
+                 k.task().exe.find("/Setup") != std::string::npos) {
+            static std::atomic<int> se_net{0};
+            if (se_net.fetch_add(1) < 24)
+                fprintf(stderr, "[stderr-net %d] %.*s\n", k.task().pid, (int)std::min<ssize_t>(n, 400), (const char*)buf.data());
+        }
     }
     return n < 0 ? Ret::fail(errno) : Ret::ok(n);
 }
@@ -288,6 +297,15 @@ Ret sys_writev(Kernel& k, const uint32_t* a) {
                                all.find("FatalError") != std::string::npos);
         if (echo || fatal)
             fprintf(stderr, "[stderr %d] %.*s\n", k.task().pid, (int)std::min<size_t>(all.size(), 1024), all.data());
+        else if (k.task().exe.find("configd") != std::string::npos ||
+                 k.task().exe.find("captiveagent") != std::string::npos ||
+                 k.task().exe.find("mDNSResponder") != std::string::npos ||
+                 k.task().exe.find("wifid") != std::string::npos ||
+                 k.task().exe.find("/Setup") != std::string::npos) {
+            static std::atomic<int> sev_net{0};
+            if (sev_net.fetch_add(1) < 24)
+                fprintf(stderr, "[stderr-net %d] %.*s\n", k.task().pid, (int)std::min<size_t>(all.size(), 400), all.data());
+        }
     }
     return n < 0 ? Ret::fail(errno) : Ret::ok(n);
 }

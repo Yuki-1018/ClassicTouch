@@ -398,10 +398,13 @@ Ret sys_sysctl(Kernel& k, const uint32_t* a) {
     int mib[12] = {};
     for (uint32_t i = 0; i < namelen; i++) mib[i] = (int)k.mem().r32(a[0] + 4 * i);
     Ret r = sysctl_mib(k, mib, namelen, a);
-    if (r.err == ENOENT && k.trace) {
-        fprintf(stderr, "[sysctl] %d mib", k.task().pid);
-        for (uint32_t i = 0; i < namelen; i++) fprintf(stderr, " %d", mib[i]);
-        fprintf(stderr, " -> ENOENT\n");
+    if (r.err == ENOENT && (k.trace || (mib[0] == 4 /* CTL_NET */))) {
+        static std::atomic<int> net_sc_log{0};
+        if (k.trace || net_sc_log.fetch_add(1) < 24) {
+            fprintf(stderr, "[sysctl] %d mib", k.task().pid);
+            for (uint32_t i = 0; i < namelen; i++) fprintf(stderr, " %d", mib[i]);
+            fprintf(stderr, " -> ENOENT\n");
+        }
     }
     return r;
 }
@@ -424,6 +427,9 @@ Ret sysctlbyname_impl(Kernel& k, const uint32_t* a) {
 static Ret sysctl_mib(Kernel& k, const int* mib, uint32_t namelen, const uint32_t* a) {
     if (namelen == 6 && mib[0] == 4 && mib[1] == 17 && mib[2] == 0 && mib[4] >= 1 && mib[4] <= 3) {  // CTL_NET.PF_ROUTE: DUMP/FLAGS/IFLIST
         auto v = net::route_sysctl(mib[3], mib[4], mib[5]);   // net/: lo0 (+ en0 unless --net off)
+        static std::atomic<int> rt_sc_log{0};
+        if (a[2] && rt_sc_log.fetch_add(1) < 16)
+            fprintf(stderr, "[net-rtsc] pid=%d af=%d op=%d arg=%d -> %zuB\n", k.task().pid, mib[3], mib[4], mib[5], v.size());
         return put_out(k, a[2], a[3], v.data(), (uint32_t)v.size());
     }
     if (namelen == 6 && mib[0] == 4 && mib[1] == 18 && mib[2] == 0 && mib[3] == 2) {  // CTL_NET.PF_LINK.NETLINK_GENERIC.IFMIB_IFDATA

@@ -52,6 +52,14 @@ void guest_tcp_port_clear() {
 
 namespace {
 
+static inline bool is_net_diag_exe(const std::string& exe) {
+    return exe.find("configd") != std::string::npos ||
+           exe.find("captiveagent") != std::string::npos ||
+           exe.find("mDNSResponder") != std::string::npos ||
+           exe.find("wifid") != std::string::npos ||
+           exe.find("/Setup") != std::string::npos;
+}
+
 // Guest sockaddr -> host sockaddr (AF_UNIX: guest path -> path relative to the overlay root).
 // *err (if given) says why it failed: EINVAL, or ENOENT for a name that does not exist (see below).
 bool sa_in(Kernel& k, uint32_t addr, uint32_t len, sockaddr_storage& out, socklen_t& olen, bool create, int* err = nullptr) {
@@ -273,6 +281,11 @@ Ret sys_socket(Kernel& k, const uint32_t* a) {
 #endif
     int s = hostio::socket(dom, (int)a[1], (int)a[2]);
     if (k.trace || s < 0) fprintf(stderr, "[net] %d socket(%u, %u, %u) = %d\n", k.task().pid, a[0], a[1], a[2], s);
+    else if ((dom == AF_INET || dom == AF_INET6) && is_net_diag_exe(k.task().exe)) {
+        static std::atomic<int> ns_log{0};
+        if (ns_log.fetch_add(1) < 32)
+            fprintf(stderr, "[net-s] pid=%d sock(%d,%u,%u)=%d\n", k.task().pid, dom, a[1], a[2], s);
+    }
     if (s < 0) return Ret::fail(errno);
     { std::lock_guard<std::mutex> g(g_peer_mu); g_fd_peer.erase(s); }
     host_nosigpipe(s);
@@ -363,6 +376,18 @@ Ret sys_connect(Kernel& k, const uint32_t* a) {
         note_unix_connect_abort(unix_key, k.task().pid, s);
     }
     if (k.trace || r < 0) fprintf(stderr, "[net] %d connect(family %d) -> %d %s\n", k.task().pid, sa.ss_family, r, r < 0 ? strerror(err) : "");
+    else if (sa.ss_family == AF_UNIX && is_net_diag_exe(k.task().exe)) {
+        const auto& u = (const sockaddr_un&)sa;
+        if (strstr(u.sun_path, "mDNS") || strstr(u.sun_path, "captive") || strstr(u.sun_path, "configd") || strstr(u.sun_path, "network")) {
+            static std::atomic<int> uc_log{0};
+            if (uc_log.fetch_add(1) < 24)
+                fprintf(stderr, "[net-uc] pid=%d %s -> %d %s\n", k.task().pid, u.sun_path, r, r < 0 ? strerror(err) : "ok");
+        }
+    } else if ((sa.ss_family == AF_INET || sa.ss_family == AF_INET6) && is_net_diag_exe(k.task().exe)) {
+        static std::atomic<int> ic_log{0};
+        if (ic_log.fetch_add(1) < 24)
+            fprintf(stderr, "[net-ic] pid=%d fam=%d -> %d %s\n", k.task().pid, sa.ss_family, r, r < 0 ? strerror(err) : "ok");
+    }
     return r < 0 ? Ret::fail(err) : Ret::ok(0);
 }
 
@@ -509,6 +534,11 @@ Ret sys_setsockopt(Kernel& k, const uint32_t* a) {
     // Emulated PF_ROUTE / PF_SYSTEM sockets sit on a host datagram stand-in that rejects options the real
     // protocol accepts: the guest sees success (no option state is kept).
     if (auto f = k.task().fds.get((int)a[0]); f && f->net) return Ret::ok(0);
+    if (!k.trace && is_net_diag_exe(k.task().exe)) {
+        static std::atomic<int> so_err_log{0};
+        if (so_err_log.fetch_add(1) < 32)
+            fprintf(stderr, "[net-so] pid=%d lvl=0x%x opt=0x%x -> %d %s\n", k.task().pid, a[1], a[2], e, strerror(e));
+    }
     return Ret::fail(e);
 }
 
@@ -586,6 +616,13 @@ Ret sys_sendto(Kernel& k, const uint32_t* a) {
         std::string t((const char*)buf.data(), std::min<uint32_t>(a[2], 600));
         for (char& c : t) if ((unsigned char)c < 32) c = ' ';
         fprintf(stderr, "[syslog %d] %s\n", k.task().pid, t.c_str());
+    } else if (is_net_diag_exe(k.task().exe) && a[2] && (!has || sa.ss_family == AF_UNIX)) {
+        static std::atomic<int> net_sl_log{0};
+        if (net_sl_log.fetch_add(1) < 40) {
+            std::string t((const char*)buf.data(), std::min<uint32_t>(a[2], 400));
+            for (char& c : t) if ((unsigned char)c < 32) c = ' ';
+            fprintf(stderr, "[syslog-net %d] %s\n", k.task().pid, t.c_str());
+        }
     }
     static const bool logEcho = getenv("IOSUSER_ECHO_ASL") != nullptr;   // syslog datagrams (iPhone OS 2 syslog()); README debug aids
     if (logEcho && a[2] > 3 && ((const char*)buf.data())[0] == '<') {
@@ -612,6 +649,15 @@ Ret sys_sendto(Kernel& k, const uint32_t* a) {
     }
 #endif
     ssize_t n = hostio::sendto(s, buf.data(), a[2], sfl, has ? (sockaddr*)&sa : nullptr, has ? l : 0);
+    if (has && (sa.ss_family == AF_INET || sa.ss_family == AF_INET6)) {
+        static std::atomic<int> st_log{0};
+        if (st_log.fetch_add(1) < 24) {
+            const uint8_t* p = (const uint8_t*)&sa;
+            uint16_t port = (uint16_t)(p[2] << 8 | p[3]);
+            fprintf(stderr, "[net-tx] pid=%d sendto fam=%d port=%u len=%u -> %zd%s%s\n",
+                    k.task().pid, sa.ss_family, port, a[2], n, n < 0 ? " " : "", n < 0 ? strerror(errno) : "");
+        }
+    }
     if (n < 0) {
         int e = errno;
 #ifndef __APPLE__
@@ -717,6 +763,15 @@ Ret sys_sendmsg(Kernel& k, const uint32_t* a) {
         m.msg_controllen = g.controllen;
     }
     ssize_t n = hostio::sendmsg(s, &m, (int)a[2]);
+    if (m.msg_name && (sa.ss_family == AF_INET || sa.ss_family == AF_INET6)) {
+        static std::atomic<int> sm_log{0};
+        if (sm_log.fetch_add(1) < 24) {
+            const uint8_t* p = (const uint8_t*)&sa;
+            uint16_t port = (uint16_t)(p[2] << 8 | p[3]);
+            fprintf(stderr, "[net-tx] pid=%d sendmsg fam=%d port=%u iov=%u -> %zd%s%s\n",
+                    k.task().pid, sa.ss_family, port, g.iovlen, n, n < 0 ? " " : "", n < 0 ? strerror(errno) : "");
+        }
+    }
     if (n < 0) {
         int e = errno;
         if (m.msg_name && (sa.ss_family == AF_INET || sa.ss_family == AF_INET6) && e != EAGAIN && e != EWOULDBLOCK && e != ENOBUFS) {

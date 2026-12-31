@@ -278,6 +278,13 @@ std::vector<uint8_t> route_reply(const uint8_t* m, size_t n) {
             r = lookup(rs, d);
         }
         if (config().trace) fprintf(stderr, "[net] route RTM_GET pid %d seq %d family %u dst 0x%08x -> %s\n", pid, seq, fam, d, r ? r->ifc->name : "ESRCH");
+        else {
+            static std::atomic<int> rt_log{0};
+            if (rt_log.fetch_add(1) < 20)
+                fprintf(stderr, "[net-rt] GET pid=%d fam=%u dst=%u.%u.%u.%u -> %s\n",
+                        pid, fam, d >> 24, (d >> 16) & 255, (d >> 8) & 255, d & 255,
+                        r ? r->ifc->name : "ESRCH");
+        }
         if (!r) {
             std::vector<uint8_t> out(m, m + n);
             int32_t e = ESRCH;
@@ -298,6 +305,10 @@ std::vector<uint8_t> route_reply(const uint8_t* m, size_t n) {
         fprintf(stderr, "[net] route type %u pid %d seq %d echoed:", type, pid, seq);
         for (size_t i = 0; i < n && i < 160; i += 4) fprintf(stderr, " %08x", *(const uint32_t*)(m + i));
         fprintf(stderr, "\n");
+    } else {
+        static std::atomic<int> rte_log{0};
+        if (rte_log.fetch_add(1) < 12)
+            fprintf(stderr, "[net-rt] type=%u pid=%d len=%zu\n", type, pid, n);
     }
     return out;
 }
@@ -770,6 +781,11 @@ bool ioctl_hook(kern::Kernel& k, kern::HostFile& f, uint32_t req, uint32_t arg, 
         // that are really actions (SIOCPROTOATTACH(_IN6), SIOCPROTODETACH_IN6, SIOCLL_START/STOP,
         // SIOCAUTOCONF_*) or zero-valued gets (SIOCGIFWAKEFLAGS): accepted, the buffer left as is.
         if (config().trace) fprintf(stderr, "[net] %d ioctl 0x%08x (%s) accepted\n", k.task().pid, req, name);
+        else {
+            static std::atomic<int> def_io_log{0};
+            if (def_io_log.fetch_add(1) < 32)
+                fprintf(stderr, "[net-io] pid=%d if=%s req=0x%08x (def)\n", k.task().pid, name, req);
+        }
         if (req == 0xc0206988) { int32_t z = 0; k.mem().write(arg + 16, &z, 4); }   // SIOCGIFWAKEFLAGS: none
         r = kern::Ret::ok(0);
     }
