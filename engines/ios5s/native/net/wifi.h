@@ -15,6 +15,9 @@ void register_amfi();   // AppleMobileFileIntegrity (entitlements); registered w
 // main.cpp, once the kernel exists (AppleMobileFileIntegrity looks tasks up by audit-token pid).
 void attach(kern::Kernel& k);
 bool is_associated();
+// Replay initial Wi-Fi / DL link events once a matching PF_SYSTEM filter is installed (fixes race where
+// wifid polls CURRENT_NETWORK before registering SIOCSKEVFILT v=1 c=6 s=1, leaving lqm RSSI unset).
+void on_kev_filter_installed(uint32_t vendor, uint32_t cls, uint32_t subcls);
 kern::Ret ioctl80211(kern::Kernel& k, const char* ifname, bool get, uint32_t req_addr);
 
 // csops(pid, CS_OPS_ENTITLEMENTS_BLOB = 7, buf, size): the target's entitlements blob from its

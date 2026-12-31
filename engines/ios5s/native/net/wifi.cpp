@@ -128,10 +128,25 @@ kern::Kernel* g_k = nullptr;
 std::atomic<int> g_scan_next{0};
 // Association state: -1 = initial (!config().known_network), 0 = disassociated, 1 = associated.
 std::atomic<int> g_assoc{-1};
-std::atomic<bool> g_link_posted{false};
+std::atomic<bool> g_wifi_link_posted{false};
+std::atomic<bool> g_dl_link_posted{false};
 bool associated() {
     int st = g_assoc.load(std::memory_order_relaxed);
     return st < 0 ? !config().known_network : (st != 0);
+}
+void post_initial_wifi_link() {
+    if (!associated() || g_wifi_link_posted.load(std::memory_order_relaxed)) return;
+    uint8_t ev[48] = {'e', 'n', '0'};
+    int32_t down = 0, rssi = -45;
+    memcpy(ev + 16, &down, 4);
+    memcpy(ev + 20, &rssi, 4);
+    if (post_kev(1, 6, 1, 4, ev, sizeof ev) > 0)
+        g_wifi_link_posted.store(true, std::memory_order_relaxed);
+}
+void post_initial_dl_link() {
+    if (!associated() || g_dl_link_posted.load(std::memory_order_relaxed)) return;
+    if (post_link_event(true) > 0)
+        g_dl_link_posted.store(true, std::memory_order_relaxed);
 }
 
 // The entitlements dictionary as IOKit XML (<dict>...</dict>, what IOCFUnserialize reads), or "".
@@ -175,10 +190,17 @@ struct AmfiClient : kern::iokit::UserClient {
 void attach(kern::Kernel& k) {
     g_k = &k;
     g_assoc.store(-1, std::memory_order_relaxed);
-    g_link_posted.store(false, std::memory_order_relaxed);
+    g_wifi_link_posted.store(false, std::memory_order_relaxed);
+    g_dl_link_posted.store(false, std::memory_order_relaxed);
 }
 
 bool is_associated() { return associated(); }
+
+void on_kev_filter_installed(uint32_t vendor, uint32_t cls, uint32_t subcls) {
+    if (!associated() || (vendor && vendor != 1)) return;
+    if ((!cls || cls == 6) && (!subcls || subcls == 1)) post_initial_wifi_link();
+    if ((!cls || cls == 1) && (!subcls || subcls == 2)) post_initial_dl_link();
+}
 
 kern::Ret csops_entitlements(kern::Kernel& k, const uint32_t* a) {
     int pid = (int)a[0];
@@ -250,6 +272,8 @@ kern::Ret ioctl80211(kern::Kernel& k, const char* ifname, bool get, uint32_t a) 
             if (type == 22) {
                 bool was = associated();
                 g_assoc = 0;
+                g_wifi_link_posted.store(false, std::memory_order_relaxed);
+                g_dl_link_posted.store(false, std::memory_order_relaxed);
                 if (was) {
                     uint32_t down = 1;
                     memcpy(ev + 16, &down, 4);
@@ -258,13 +282,12 @@ kern::Ret ioctl80211(kern::Kernel& k, const char* ifname, bool get, uint32_t a) 
                 }
             } else {
                 g_assoc = 1;
-                g_link_posted = true;
                 post_kev(1, 6, 1, 2, ev, 16);               // SSID_CHANGED
                 post_kev(1, 6, 1, 3, ev, 16);               // BSSID_CHANGED
                 post_kev(1, 6, 1, 9, ev, sizeof ev);        // ASSOC_DONE: status 0 (success) at 16
                 memcpy(ev + 20, &rssi, 4);
-                post_kev(1, 6, 1, 4, ev, sizeof ev);        // LINK_CHANGED: up, rssi at 20
-                post_link_event(true);                      // KEV_DL_LINK_ON (en0)
+                g_wifi_link_posted.store(post_kev(1, 6, 1, 4, ev, sizeof ev) > 0, std::memory_order_relaxed); // LINK_CHANGED: up, rssi at 20
+                g_dl_link_posted.store(post_link_event(true) > 0, std::memory_order_relaxed);                // KEV_DL_LINK_ON (en0)
             }
         }
         return kern::Ret::ok(0);
@@ -279,15 +302,12 @@ kern::Ret ioctl80211(kern::Kernel& k, const char* ifname, bool get, uint32_t a) 
     // iOS 6+ wifid takes the link's RSSI only from APPLE80211_M_LINK_CHANGED (4): payload ifname[16],
     // is_linkdown (u32) at 16, rssi (i32) at 20 (__WiFiDeviceProcessLinkEvent: "Initializing lqm rssi
     // value"); it computes SCALED_RSSI from it and SpringBoard draws ceil(3 * scaled) Wi-Fi bars.
-    // en0 is associated from boot here, so post both LINK_CHANGED(up) and KEV_DL_LINK_ON on the first
-    // current-network poll so wifid and configd both see en0 active immediately.
-    if (type == 103 && !g_link_posted.exchange(true)) {
-        uint8_t ev[48] = {'e', 'n', '0'};
-        int32_t down = 0, rssi = -45;
-        memcpy(ev + 16, &down, 4);
-        memcpy(ev + 20, &rssi, 4);
-        post_kev(1, 6, 1, 4, ev, sizeof ev);
-        post_link_event(true);
+    // en0 is associated from boot here, so post both LINK_CHANGED(up) and KEV_DL_LINK_ON once
+    // matching PF_SYSTEM sockets exist (and replay in on_kev_filter_installed if wifid registers
+    // SIOCSKEVFILT v=1 c=6 s=1 after its first CURRENT_NETWORK poll, as seen in boot18.log).
+    if (type == 103) {
+        post_initial_wifi_link();
+        post_initial_dl_link();
     }
     if (type == 11 || type == 201 || type == 103) {   // SCAN_RESULT / CURRENT_NETWORK: one apple80211_scan_result per call,
                         // then EIO ends the list (Apple80211 treats any other errno as a failed scan)

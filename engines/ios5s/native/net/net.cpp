@@ -666,6 +666,7 @@ bool ioctl_hook(kern::Kernel& k, kern::HostFile& f, uint32_t req, uint32_t arg, 
                 if (kf_log.fetch_add(1) < 12)
                     fprintf(stderr, "[net] %d SIOCSKEVFILT v=%u c=%u s=%u\n", k.task().pid, e->kev[0], e->kev[1], e->kev[2]);
             }
+            wifi::on_kev_filter_installed(e->kev[0], e->kev[1], e->kev[2]);
         } else if (nr == 3 && e && arg) {   // SIOCGKEVFILT
             k.mem().write(arg, e->kev, 12);
         } else if (nr == 4 && arg) {        // SIOCGKEVVENDOR {u32 code; char string[200]}: "com.apple" = KEV_VENDOR_APPLE
@@ -785,7 +786,7 @@ bool ioctl_hook(kern::Kernel& k, kern::HostFile& f, uint32_t req, uint32_t arg, 
     return true;
 }
 
-void post_link_event(bool up) {
+int post_link_event(bool up) {
     // KEV_DL_LINK_ON (13) / KEV_DL_LINK_OFF (12): vendor=1 (APPLE), class=1 (KEV_NETWORK_CLASS), subclass=2 (KEV_DL_SUBCLASS).
     // Verified from boot17.log: configd registers SIOCSKEVFILT v=1 c=1 s=0.
     // struct net_event_data { uint32_t if_family; uint32_t if_unit; char if_name[4]; }
@@ -797,10 +798,10 @@ void post_link_event(bool up) {
     static std::atomic<int> lnk_log{0};
     if (lnk_log.fetch_add(1) < 16)
         fprintf(stderr, "[net] post_link_event(%s)\n", up ? "ON" : "OFF");
-    post_kev(1, 1, 2, up ? 13 : 12, d, sizeof d);
+    return post_kev(1, 1, 2, up ? 13 : 12, d, sizeof d);
 }
 
-void post_kev(uint32_t vendor, uint32_t cls, uint32_t subcls, uint32_t code, const void* data, size_t n) {
+int post_kev(uint32_t vendor, uint32_t cls, uint32_t subcls, uint32_t code, const void* data, size_t n) {
     // kern_event_msg {total_size, vendor_code, kev_class, kev_subclass, id, event_code, data...}
     static std::atomic<uint32_t> id{1};
     std::vector<uint8_t> m(24 + ((n + 3) & ~size_t(3)), 0);
@@ -821,7 +822,12 @@ void post_kev(uint32_t vendor, uint32_t cls, uint32_t subcls, uint32_t code, con
         static std::atomic<int> kev_log{0};
         if (kev_log.fetch_add(1) < 16)
             fprintf(stderr, "[net] kev dl code=%u -> %d sockets\n", code, sent);
+    } else if (vendor == 1 && cls == 6 && subcls == 1) {
+        static std::atomic<int> wkev_log{0};
+        if (wkev_log.fetch_add(1) < 16)
+            fprintf(stderr, "[net] kev wifi code=%u -> %d sockets\n", code, sent);
     }
+    return sent;
 }
 
 void post_wifi_status(uint32_t type, const void* data, size_t n) {
@@ -1119,7 +1125,9 @@ size_t dns_reply(int pid, uint8_t* p, size_t n, size_t cap, const void* from, un
     const uint8_t* sa = (const uint8_t*)from;
     if ((sa[1] != AF_INET && sa[1] != AF_INET6) || be16(sa + 2) != 53) return n;
     const bool lg = log_on(), blk = block_updates(), wx = weather::enabled(), sr = siri::enabled();
-    if (!lg && !blk && !wx && !sr) return n;
+    static std::atomic<int> dns_diag{0};
+    const bool diag = !lg && dns_diag.load(std::memory_order_relaxed) < 24;
+    if (!lg && !diag && !blk && !wx && !sr) return n;
     if (!(p[2] & 0x80) || be16(p + 4) != 1) return n;   // an answer with one question
     std::string name;
     size_t q = dns_name(p, n, 12, &name);
@@ -1158,7 +1166,7 @@ size_t dns_reply(int pid, uint8_t* p, size_t n, size_t cap, const void* from, un
         fprintf(stderr, "[net] dns %d %s type %u -> %s stand-in %s\n", pid, name.c_str(), qtype, what, qtype == 1 ? ip(standin).c_str() : "(no AAAA)");
         return need;
     }
-    if (!lg) return n;
+    if (!lg && !diag) return n;
     std::string ips;
     size_t off = qend;
     for (unsigned i = 0, an = be16(p + 6); i < an && off < n; i++) {
@@ -1176,12 +1184,16 @@ size_t dns_reply(int pid, uint8_t* p, size_t n, size_t cap, const void* from, un
         }
         off += rdlen;
     }
-    fprintf(stderr, "[net] dns %d %s type %u -> rcode %u, %u answers%s%s\n", pid, name.c_str(), qtype, p[3] & 0xf, be16(p + 6), ips.empty() ? "" : " ", ips.c_str());
+    if (lg || dns_diag.fetch_add(1) < 24)
+        fprintf(stderr, "[net] dns %d %s type %u -> rcode %u, %u answers%s%s\n", pid, name.c_str(), qtype, p[3] & 0xf, be16(p + 6), ips.empty() ? "" : " ", ips.c_str());
     return n;
 }
 
 void log_connect(int pid, const void* sa, unsigned len, int r, int err) {
-    if (!log_on() || len < 8) return;
+    if (len < 8) return;
+    const bool lg = log_on();
+    static std::atomic<int> conn_diag{0};
+    if (!lg && conn_diag.load(std::memory_order_relaxed) >= 24) return;
     const uint8_t* p = (const uint8_t*)sa;
     if (p[1] != AF_INET && p[1] != AF_INET6) return;
     char addr[64] = "?";
@@ -1190,15 +1202,18 @@ void log_connect(int pid, const void* sa, unsigned len, int r, int err) {
         uint32_t be;
         memcpy(&be, p + 4, 4);
         uint32_t a = ntohl(be);
+        if (!lg && (a >> 24) == 127) return;
         snprintf(addr, sizeof addr, "%s", ip(a).c_str());
         std::lock_guard<std::mutex> g(g_dns_mu);
         for (auto it = g_dns_names.rbegin(); it != g_dns_names.rend(); ++it)
             if (it->first == a) { name = it->second; break; }
     } else if (len >= 24) {
+        if (!lg && IN6_IS_ADDR_LOOPBACK((const in6_addr*)(p + 8))) return;
         inet_ntop(AF_INET6, p + 8, addr, sizeof addr);
     }
-    fprintf(stderr, "[net] connect %d %s:%u%s%s -> %s\n", pid, addr, be16(p + 2), name.empty() ? "" : " ", name.c_str(),
-            r < 0 && err != EINPROGRESS ? strerror(err) : "ok");
+    if (lg || conn_diag.fetch_add(1) < 24)
+        fprintf(stderr, "[net] connect %d %s:%u%s%s -> %s\n", pid, addr, be16(p + 2), name.empty() ? "" : " ", name.c_str(),
+                r < 0 && err != EINPROGRESS ? strerror(err) : "ok");
 }
 
 // A new UDP socket in place of defunct host fd `hfd` (bound to `ss`): Failed = nothing changed; Unbound = the

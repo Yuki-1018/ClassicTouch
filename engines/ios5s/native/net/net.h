@@ -87,10 +87,10 @@ bool open_hook(kern::Kernel& k, const std::string& path, int flags, kern::Ret& r
 inline constexpr const char* kWifiStatusDev = "apple80211_status0";
 // Queue an Apple80211 event (APPLE80211_M_*: 4 LINK_CHANGED, 9 ASSOC_DONE, 10 SCAN_DONE) on every open status device.
 void post_wifi_status(uint32_t type, const void* data, size_t n);
-// Queue a kernel event on every PF_SYSTEM socket whose SIOCSKEVFILT filter matches.
-void post_kev(uint32_t vendor, uint32_t cls, uint32_t subcls, uint32_t code, const void* data, size_t n);
+// Queue a kernel event on every PF_SYSTEM socket whose SIOCSKEVFILT filter matches. Returns delivery count.
+int post_kev(uint32_t vendor, uint32_t cls, uint32_t subcls, uint32_t code, const void* data, size_t n);
 // Queue KEV_DL_LINK_ON (13) or KEV_DL_LINK_OFF (12) for en0 so configd updates State:/Network/Interface/en0/Link.
-void post_link_event(bool up);
+int post_link_event(bool up);
 // ioctl on any fd: interface / kernel-event / 802.11 requests. Returns true when handled.
 bool ioctl_hook(kern::Kernel& k, kern::HostFile& f, uint32_t req, uint32_t arg, kern::Ret& r);
 
