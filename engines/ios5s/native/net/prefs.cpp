@@ -57,14 +57,56 @@ void seed_preferences(const std::string& overlay) {
     CFDictionaryRef have_ns = (CFDictionaryRef)CFDictionaryGetValue(prefs, ns_key);
     CFRelease(ns_key);
     bool replacing = have_ns && CFGetTypeID(have_ns) == CFDictionaryGetTypeID();
+    const Config& c = config();
     if (replacing) {
         CFStringRef id = S(kServiceID);
         bool ours = CFDictionaryContainsKey(have_ns, id);
+        if (ours) {
+            // Keep guest DNS ServerAddresses aligned with the live host DNS across reboots so
+            // stale router IPs from an older network do not leave mDNSResponder timing out (boot19).
+            CFMutableDictionaryRef ns_mut = CFDictionaryCreateMutableCopy(nullptr, 0, have_ns);
+            CFTypeRef svc_val = CFDictionaryGetValue(ns_mut, id);
+            bool updated = false;
+            if (!c.dns.empty() && svc_val && CFGetTypeID(svc_val) == CFDictionaryGetTypeID()) {
+                CFArrayRef want = A(c.dns);
+                CFStringRef dns_k = S("DNS"), sa_k = S("ServerAddresses");
+                CFTypeRef cur_dns = CFDictionaryGetValue((CFDictionaryRef)svc_val, dns_k);
+                CFTypeRef cur_sa = (cur_dns && CFGetTypeID(cur_dns) == CFDictionaryGetTypeID())
+                    ? CFDictionaryGetValue((CFDictionaryRef)cur_dns, sa_k) : nullptr;
+                if (!cur_sa || !CFEqual(cur_sa, want)) {
+                    CFMutableDictionaryRef svc_mut = CFDictionaryCreateMutableCopy(nullptr, 0, (CFDictionaryRef)svc_val);
+                    CFMutableDictionaryRef dns_mut = (cur_dns && CFGetTypeID(cur_dns) == CFDictionaryGetTypeID())
+                        ? CFDictionaryCreateMutableCopy(nullptr, 0, (CFDictionaryRef)cur_dns) : D();
+                    CFDictionarySetValue(dns_mut, sa_k, want);
+                    CFDictionarySetValue(svc_mut, dns_k, dns_mut);
+                    CFDictionarySetValue(ns_mut, id, svc_mut);
+                    put(prefs, "NetworkServices", ns_mut);
+                    CFRelease(dns_mut);
+                    CFRelease(svc_mut);
+                    updated = true;
+                } else {
+                    CFRelease(ns_mut);
+                }
+                CFRelease(sa_k);
+                CFRelease(dns_k);
+                CFRelease(want);
+            } else {
+                CFRelease(ns_mut);
+            }
+            CFRelease(id);
+            if (updated) {
+                CFDataRef out = CFPropertyListCreateData(nullptr, prefs, kCFPropertyListXMLFormat_v1_0, 0, nullptr);
+                if (out) {
+                    if (FILE* f = fopen(path.c_str(), "wb")) { fwrite(CFDataGetBytePtr(out), 1, (size_t)CFDataGetLength(out), f); fclose(f); }
+                    CFRelease(out);
+                }
+                fprintf(stderr, "[net] updated %s DNS -> %s%s\n", path.c_str(), c.dns[0].c_str(), c.dns.size() > 1 ? " ..." : "");
+            }
+            CFRelease(prefs);
+            return;
+        }
         CFRelease(id);
-        if (ours) { CFRelease(prefs); return; }
     }
-
-    const Config& c = config();
     CFMutableDictionaryRef svc = D();
     {
         CFMutableDictionaryRef ifd = D();

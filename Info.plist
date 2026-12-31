@@ -99,6 +99,8 @@
 	<string>Camera is used for virtual guest camera capture.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Location is used for virtual guest GPS services.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Local network access is used for virtual guest DNS and Wi-Fi networking.</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

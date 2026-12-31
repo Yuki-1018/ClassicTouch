@@ -976,18 +976,27 @@ void rewrite_connect(void* sa, unsigned len) {
     uint32_t be;
     memcpy(&be, p + 4, 4);
     if (port53(p)) {   // a DNS server the guest was given -> the host's current one in that slot
+        const uint32_t orig = ntohl(be);
+        uint32_t dst = orig;
         std::lock_guard<std::mutex> g(g_follow_mu);
         if (g_follow) {
             refresh_dns_locked(false);
-            auto it = std::find(g_guest_dns.begin(), g_guest_dns.end(), ntohl(be));
+            auto it = std::find(g_guest_dns.begin(), g_guest_dns.end(), orig);
             if (it != g_guest_dns.end()) {
                 if (g_cur_dns != g_guest_dns) {
-                    be = htonl(g_cur_dns[(size_t)(it - g_guest_dns.begin()) % g_cur_dns.size()]);
+                    dst = g_cur_dns[(size_t)(it - g_guest_dns.begin()) % g_cur_dns.size()];
+                    be = htonl(dst);
                     memcpy(p + 4, &be, 4);
                 }
+                static std::atomic<int> dtx_log{0};
+                if (dtx_log.fetch_add(1) < 16)
+                    fprintf(stderr, "[net] dns-tx %s -> %s\n", ip(orig).c_str(), ip(dst).c_str());
                 return;
             }
         }
+        static std::atomic<int> dtx_un_log{0};
+        if (dtx_un_log.fetch_add(1) < 16)
+            fprintf(stderr, "[net] dns-tx %s (unmapped)\n", ip(orig).c_str());
     }
     if (ntohl(be) == config().addr) { be = htonl(0x7f000001); memcpy(p + 4, &be, 4); }
     else if (ntohl(be) == weather::kAddr) {   // Weather's YQL host -> the stand-in server (weather.h)

@@ -617,6 +617,11 @@ Ret sys_sendto(Kernel& k, const uint32_t* a) {
 #ifndef __APPLE__
         if (unix_dgram && (e == EAGAIN || e == EWOULDBLOCK)) e = ENOBUFS;
 #endif
+        if (has && (sa.ss_family == AF_INET || sa.ss_family == AF_INET6) && e != EAGAIN && e != EWOULDBLOCK && e != ENOBUFS) {
+            static std::atomic<int> st_err_log{0};
+            if (st_err_log.fetch_add(1) < 16)
+                fprintf(stderr, "[net] %d sendto(fam %d) -> %d %s\n", k.task().pid, sa.ss_family, e, strerror(e));
+        }
         sigpipe_on_epipe(k, s, e);
         return Ret::fail(e);
     }
@@ -712,7 +717,16 @@ Ret sys_sendmsg(Kernel& k, const uint32_t* a) {
         m.msg_controllen = g.controllen;
     }
     ssize_t n = hostio::sendmsg(s, &m, (int)a[2]);
-    if (n < 0) { int e = errno; sigpipe_on_epipe(k, s, e); return Ret::fail(e); }
+    if (n < 0) {
+        int e = errno;
+        if (m.msg_name && (sa.ss_family == AF_INET || sa.ss_family == AF_INET6) && e != EAGAIN && e != EWOULDBLOCK && e != ENOBUFS) {
+            static std::atomic<int> sm_err_log{0};
+            if (sm_err_log.fetch_add(1) < 16)
+                fprintf(stderr, "[net] %d sendmsg(fam %d) -> %d %s\n", k.task().pid, sa.ss_family, e, strerror(e));
+        }
+        sigpipe_on_epipe(k, s, e);
+        return Ret::fail(e);
+    }
     return Ret::ok(n);
 }
 
