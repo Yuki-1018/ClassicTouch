@@ -795,7 +795,7 @@ bool ioctl_hook(kern::Kernel& k, kern::HostFile& f, uint32_t req, uint32_t arg, 
             (req == 0xc0286938 || req == 0xc02c6938 || req == 0xc0286948 || req == 0xc02c6948 ||
              req == 0xc020699f || req == 0xc020698a || req == 0xc020698e || req == 0xc02069ad ||
              req == 0xc02069c4 || req == 0xc01c69c4 || req == 0xc0206921 || req == 0xc0206911 ||
-             req == 0xc0206937 || (req & 0xff) == 26 /* SIOCAIFADDR */ || (req & 0xff) == 16 /* SIOCSIFFLAGS */)) {
+             req == 0xc0206937 || (req & 0xff) == 26 /* SIOCAIFADDR */ || (req & 0xff) == 25 /* SIOCDIFADDR */ || (req & 0xff) == 16 /* SIOCSIFFLAGS */)) {
             fprintf(stderr, "[net] ioctl pid=%d if=%s req=0x%08x -> %d\n", k.task().pid, name, req, r.err);
         }
     }

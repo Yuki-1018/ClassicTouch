@@ -281,7 +281,8 @@ Ret sys_socket(Kernel& k, const uint32_t* a) {
 #endif
     int s = hostio::socket(dom, (int)a[1], (int)a[2]);
     if (k.trace || s < 0) fprintf(stderr, "[net] %d socket(%u, %u, %u) = %d\n", k.task().pid, a[0], a[1], a[2], s);
-    else if ((dom == AF_INET || dom == AF_INET6) && is_net_diag_exe(k.task().exe)) {
+    else if ((dom == AF_INET || dom == AF_INET6) && is_net_diag_exe(k.task().exe) &&
+             k.task().exe.find("configd") == std::string::npos) {
         static std::atomic<int> ns_log{0};
         if (ns_log.fetch_add(1) < 32)
             fprintf(stderr, "[net-s] pid=%d sock(%d,%u,%u)=%d\n", k.task().pid, dom, a[1], a[2], s);
@@ -453,16 +454,30 @@ Ret sys_setsockopt(Kernel& k, const uint32_t* a) {
         nosigpipe_set(s, on != 0);
         return Ret::ok(0);
     }
-    // IP_BOUND_IF (IPPROTO_IP 25) / IPV6_BOUND_IF (IPPROTO_IPV6 125) carry a guest interface index. Guest en0 is
-    // index 2, which on the host is some other interface (gif0 on macOS): configd's captive-network probe binds
-    // its www.apple.com socket to en0, the host connect failed with ENETUNREACH, and Wi-Fi joins sat at the
-    // spinner (iOS 5/6). Guest lo0 (1) is host lo0; any other index means our en0, which is the host's default
-    // route: accept it without binding.
-    if (((a[1] == 0 && a[2] == 25) || (a[1] == 41 && a[2] == 125)) && a[4] >= 4) {
+    // IP_BOUND_IF (IPPROTO_IP 25) / IP_MULTICAST_IFINDEX (IPPROTO_IP 66) / IPV6_BOUND_IF (IPPROTO_IPV6 125)
+    // carry a guest interface index. Guest en0 is index 2, which on the host is some other interface or
+    // nonexistent (mDNSResponder failed with EADDRNOTAVAIL in boot21.log:1344,1362). Guest lo0 (1) is host
+    // lo0; any other index means our en0 (or 0 = default): accept it without binding.
+    if (((a[1] == 0 && (a[2] == 25 || a[2] == 66)) || (a[1] == 41 && a[2] == 125)) && a[4] >= 4) {
         uint32_t idx;
         memcpy(&idx, v.data(), 4);
-        if (net::config().trace) fprintf(stderr, "[net] %d setsockopt(%u, BOUND_IF %u)%s\n", k.task().pid, a[1], idx, idx != 1 ? " -> not bound on host" : "");
+        if (net::config().trace) fprintf(stderr, "[net] %d setsockopt(%u, %s %u)%s\n", k.task().pid, a[1], a[2] == 66 ? "MULTICAST_IFINDEX" : "BOUND_IF", idx, idx != 1 ? " -> not bound on host" : "");
         if (idx != 1) return Ret::ok(0);
+    }
+    // IP_MULTICAST_IF (9) / IP_ADD_MEMBERSHIP (12) / IP_DROP_MEMBERSHIP (13) carry en0's fake guest
+    // address (192.168.2.2), which does not exist on the host (boot21.log:1308,1340,1341,1345 ->
+    // EADDRNOTAVAIL). Rewrite config().addr to INADDR_ANY (0) so the host uses its default interface.
+    if (net::enabled() && a[1] == 0) {
+        const uint32_t guest_be = htonl(net::config().addr);
+        if (a[2] == 9 && a[4] >= 4) {
+            uint32_t addr_be;
+            memcpy(&addr_be, v.data(), 4);
+            if (addr_be == guest_be) memset(v.data(), 0, 4);
+        } else if ((a[2] == 12 || a[2] == 13) && a[4] >= 8) {
+            uint32_t if_be;
+            memcpy(&if_be, v.data() + 4, 4);
+            if (if_be == guest_be) memset(v.data() + 4, 0, 4);
+        }
     }
     int r;
 #ifndef __APPLE__
@@ -488,6 +503,16 @@ Ret sys_setsockopt(Kernel& k, const uint32_t* a) {
             case 0x1007: hopt = SO_ERROR; return 1;
             case 0x1008: hopt = SO_TYPE; return 1;
             default: return 0;  // Darwin-only SOL_SOCKET option (SO_TIMESTAMP, SO_NOSIGPIPE, SO_NECP_*, etc.)
+            }
+        }
+        if (lvl == 0 /* IPPROTO_IP */) {
+            hlvl = IPPROTO_IP;
+            switch (opt) {
+            case 9: hopt = IP_MULTICAST_IF; return 1;
+            case 12: hopt = IP_ADD_MEMBERSHIP; return 1;
+            case 13: hopt = IP_DROP_MEMBERSHIP; return 1;
+            case 66: return 0;  // IP_MULTICAST_IFINDEX (Darwin-only)
+            default: break;
             }
         }
         if (lvl == 41 /* IPPROTO_IPV6 */ && opt == 27 /* IPV6_V6ONLY on Darwin */) {
@@ -617,11 +642,27 @@ Ret sys_sendto(Kernel& k, const uint32_t* a) {
         for (char& c : t) if ((unsigned char)c < 32) c = ' ';
         fprintf(stderr, "[syslog %d] %s\n", k.task().pid, t.c_str());
     } else if (is_net_diag_exe(k.task().exe) && a[2] && (!has || sa.ss_family == AF_UNIX)) {
-        static std::atomic<int> net_sl_log{0};
-        if (net_sl_log.fetch_add(1) < 40) {
-            std::string t((const char*)buf.data(), std::min<uint32_t>(a[2], 400));
-            for (char& c : t) if ((unsigned char)c < 32) c = ' ';
-            fprintf(stderr, "[syslog-net %d] %s\n", k.task().pid, t.c_str());
+        size_t lim = std::min<uint32_t>(a[2], 400);
+        bool any_nonspace = false, binary = false;
+        for (size_t i = 0; i < lim; i++) {
+            unsigned char c = ((const unsigned char*)buf.data())[i];
+            if (c >= 33 && c < 127) any_nonspace = true;
+            else if (c < 9 || (c > 13 && c < 32) || c >= 127) binary = true;
+        }
+        if (any_nonspace) {
+            static std::atomic<int> net_sl_log{0};
+            if (net_sl_log.fetch_add(1) < 40) {
+                std::string t((const char*)buf.data(), lim);
+                for (char& c : t) if ((unsigned char)c < 32 || (unsigned char)c >= 127) c = '.';
+                if (binary) {
+                    char hx[48] = {};
+                    size_t n = std::min<size_t>(lim, 12), p = 0;
+                    for (size_t i = 0; i < n; i++) p += (size_t)snprintf(hx + p, sizeof hx - p, "%02x", ((const unsigned char*)buf.data())[i]);
+                    fprintf(stderr, "[syslog-net %d] [%s] %s\n", k.task().pid, hx, t.c_str());
+                } else {
+                    fprintf(stderr, "[syslog-net %d] %s\n", k.task().pid, t.c_str());
+                }
+            }
         }
     }
     static const bool logEcho = getenv("IOSUSER_ECHO_ASL") != nullptr;   // syslog datagrams (iPhone OS 2 syslog()); README debug aids
@@ -650,10 +691,10 @@ Ret sys_sendto(Kernel& k, const uint32_t* a) {
 #endif
     ssize_t n = hostio::sendto(s, buf.data(), a[2], sfl, has ? (sockaddr*)&sa : nullptr, has ? l : 0);
     if (has && (sa.ss_family == AF_INET || sa.ss_family == AF_INET6)) {
-        static std::atomic<int> st_log{0};
-        if (st_log.fetch_add(1) < 24) {
-            const uint8_t* p = (const uint8_t*)&sa;
-            uint16_t port = (uint16_t)(p[2] << 8 | p[3]);
+        const uint8_t* p = (const uint8_t*)&sa;
+        uint16_t port = (uint16_t)(p[2] << 8 | p[3]);
+        static std::atomic<int> st_log{0}, st53_log{0};
+        if ((port == 53 ? st53_log.fetch_add(1) < 24 : st_log.fetch_add(1) < 16)) {
             fprintf(stderr, "[net-tx] pid=%d sendto fam=%d port=%u len=%u -> %zd%s%s\n",
                     k.task().pid, sa.ss_family, port, a[2], n, n < 0 ? " " : "", n < 0 ? strerror(errno) : "");
         }
@@ -764,10 +805,10 @@ Ret sys_sendmsg(Kernel& k, const uint32_t* a) {
     }
     ssize_t n = hostio::sendmsg(s, &m, (int)a[2]);
     if (m.msg_name && (sa.ss_family == AF_INET || sa.ss_family == AF_INET6)) {
-        static std::atomic<int> sm_log{0};
-        if (sm_log.fetch_add(1) < 24) {
-            const uint8_t* p = (const uint8_t*)&sa;
-            uint16_t port = (uint16_t)(p[2] << 8 | p[3]);
+        const uint8_t* p = (const uint8_t*)&sa;
+        uint16_t port = (uint16_t)(p[2] << 8 | p[3]);
+        static std::atomic<int> sm_log{0}, sm53_log{0};
+        if ((port == 53 ? sm53_log.fetch_add(1) < 24 : sm_log.fetch_add(1) < 16)) {
             fprintf(stderr, "[net-tx] pid=%d sendmsg fam=%d port=%u iov=%u -> %zd%s%s\n",
                     k.task().pid, sa.ss_family, port, g.iovlen, n, n < 0 ? " " : "", n < 0 ? strerror(errno) : "");
         }

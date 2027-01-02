@@ -130,6 +130,7 @@ std::atomic<int> g_scan_next{0};
 std::atomic<int> g_assoc{-1};
 std::atomic<bool> g_wifi_link_posted{false};
 std::atomic<bool> g_dl_link_posted{false};
+std::atomic<int> g_disassoc_replays{0};
 bool associated() {
     int st = g_assoc.load(std::memory_order_relaxed);
     return st < 0 ? !config().known_network : (st != 0);
@@ -192,6 +193,7 @@ void attach(kern::Kernel& k) {
     g_assoc.store(-1, std::memory_order_relaxed);
     g_wifi_link_posted.store(false, std::memory_order_relaxed);
     g_dl_link_posted.store(false, std::memory_order_relaxed);
+    g_disassoc_replays.store(0, std::memory_order_relaxed);
 }
 
 bool is_associated() { return associated(); }
@@ -263,23 +265,22 @@ kern::Ret ioctl80211(kern::Kernel& k, const char* ifname, bool get, uint32_t a) 
             post_wifi_status(4, nullptr, 0);
             post_link_event(false);
         }
-        // iOS 4+/10-12: keep g_assoc in sync with DISASSOCIATE/ASSOCIATE and notify both the
-        // 802.11 event stream (wifid) and KEV_DL_LINK_ON/OFF (configd KernelEventMonitor) so
-        // configd, IPConfiguration, and wifid never desynchronize on link state.
+        // iOS 4+/10-12: iOS 11/12 wifid issues SET DISASSOCIATE (22) during startup (boot1..13,
+        // boot21) without ever following it with SET ASSOCIATE (20). Dropping g_assoc to 0 and
+        // posting KEV_DL_LINK_OFF caused configd to receive ENXIO from GET SSID and tear down
+        // en0 via SIOCDIFADDR (boot21:1081), leaving mDNSResponder with no active interface
+        // (kDNSServiceErr_NoSuchRecord). Keep the virtual card associated (matching pre-2b9e02a)
+        // while still delivering LINK_CHANGED(down) to wifid for explicit DISASSOCIATE+ASSOCIATE
+        // join flows, and replay LINK_CHANGED(up) on the next CURRENT_NETWORK poll (capped at 3).
         if (!config().known_network && (type == 22 || type == 20)) {
             uint8_t ev[48] = {'e', 'n', '0'};
             int32_t rssi = -45;
             if (type == 22) {
-                bool was = associated();
-                g_assoc = 0;
-                g_wifi_link_posted.store(false, std::memory_order_relaxed);
-                g_dl_link_posted.store(false, std::memory_order_relaxed);
-                if (was) {
-                    uint32_t down = 1;
-                    memcpy(ev + 16, &down, 4);
-                    post_kev(1, 6, 1, 4, ev, sizeof ev);    // LINK_CHANGED: down
-                    post_link_event(false);                 // KEV_DL_LINK_OFF (en0)
-                }
+                uint32_t down = 1;
+                memcpy(ev + 16, &down, 4);
+                post_kev(1, 6, 1, 4, ev, sizeof ev);        // LINK_CHANGED: down (wifid only)
+                if (g_disassoc_replays.fetch_add(1, std::memory_order_relaxed) < 3)
+                    g_wifi_link_posted.store(false, std::memory_order_relaxed);
             } else {
                 g_assoc = 1;
                 post_kev(1, 6, 1, 2, ev, 16);               // SSID_CHANGED
